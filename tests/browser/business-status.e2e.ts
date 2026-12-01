@@ -29,21 +29,21 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}])test(`bus
  await expect(popup.getByRole('button',{name:/^Revisado/})).toHaveAttribute('aria-pressed','true');
  await expect(popup.getByRole('button',{name:'Guardar',exact:true})).toHaveCount(0);
  await popup.getByRole('button',{name:/^Recontactar/}).click();
- await popup.getByLabel('Fecha de recontacto (opcional)').fill('2026-11-15');
- await expect(popup.getByRole('status')).toContainText('Se va a agendar «Volver a contactar» para el 15 de nov de 2026.');
+ await popup.getByLabel('Fecha de recontacto (opcional)').fill('2099-11-15');
+ await expect(popup.getByRole('status')).toContainText('Se va a agendar «Volver a contactar» para el 15 de nov de 2099.');
  await popup.getByLabel('Fecha de recontacto (opcional)').fill('2020-01-02');
  await expect(popup.getByRole('status')).toContainText('La fecha ya pasó: la tarea va a aparecer como vencida.');
- await popup.getByLabel('Fecha de recontacto (opcional)').fill('2026-11-15');
+ await popup.getByLabel('Fecha de recontacto (opcional)').fill('2099-11-15');
  await expect(popup.getByRole('status')).not.toContainText('La fecha ya pasó');
  await popup.getByRole('button',{name:'Guardar',exact:true}).click();
  await expect(popup).toHaveCount(0);
  const toast=page.locator('[data-sonner-toast]').filter({hasText:'Estado del negocio actualizado'});
- await expect(toast).toContainText('Agendamos «Volver a contactar» para el 15 de nov de 2026.');
+ await expect(toast).toContainText('Agendamos «Volver a contactar» para el 15 de nov de 2099.');
  await expect(toast.getByRole('button',{name:'Ver en Hoy'})).toBeVisible();
  await expect(card).toContainText(/Estado:\s*Recontactar\s*Cambiar/);
- await expect(card.getByText(/Recontactar el 15 de nov de 2026/i)).toBeVisible();
+ await expect(card.getByText(/Recontactar el 15 de nov de 2099/i)).toBeVisible();
  await card.getByRole('button',{name:'Cambiar estado del negocio. Ahora: Recontactar',exact:true}).click();
- await expect(popup.getByLabel('Fecha de recontacto (opcional)')).toHaveValue('15/11/2026');
+ await expect(popup.getByLabel('Fecha de recontacto (opcional)')).toHaveValue('15/11/2099');
  await page.keyboard.press('Escape');
  // Closing without saving must discard the unsaved pick: reopening shows the saved status and no Guardar.
  await card.getByRole('button',{name:'Cambiar estado del negocio. Ahora: Recontactar',exact:true}).click();
@@ -55,7 +55,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}])test(`bus
  await expect(popup.getByRole('button',{name:/^Revisado/})).toHaveAttribute('aria-pressed','false');
  await expect(popup.getByRole('button',{name:'Guardar',exact:true})).toHaveCount(0);
  await page.keyboard.press('Escape');
- expect(writes).toContainEqual({action:'business_status',accountId:'1',status:'recontact',recontactAt:'2026-11-15'});
+ expect(writes).toContainEqual({action:'business_status',accountId:'1',status:'recontact',recontactAt:'2099-11-15'});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
  await page.screenshot({path:`test-results/business-state-${viewport.width}.png`,fullPage:true});
 });

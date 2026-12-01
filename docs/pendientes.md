@@ -6,6 +6,8 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
+- **Spec 110 post MVP:** firma con fecha y versión visibles en el simulador y la guía, con historial de cambios de política (D8); varias filas de complementos y subas; tema de ayuda en la guía de usuario. Después, en una spec aparte, ganancias reales: datos de cobros desde la plataforma Hospeda (API o lectura de su base), marca del admin para fichas, complementos y subas, y vista de liquidación. Promover a `main` cuando el propietario lo pida.
+
 - **Spec 109 «Mis estadísticas» en `staging`:** endpoint #377, página #378 y guía. Falta: medir `my_stats` con datos de volumen real (no hubo `EXPLAIN` con producción) y promover a `main` cuando el propietario lo pida.
 
 - **`/analytics` (admin), problemas conocidos para una spec aparte:** el filtro `responsible` es libre; muestra rankings del equipo; «contactados» cuenta cualquier actividad, no solo contacto real; agrupa por días UTC en vez de días de Argentina; no excluye negocios archivados. Además la métrica `business_status` del MCP agrupa por `commercial_status` y no por el estado de revisión
