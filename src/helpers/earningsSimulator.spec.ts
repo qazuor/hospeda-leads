@@ -117,5 +117,11 @@ describe('earnings simulator: validation',()=>{
  it('exposes only seller commissions (no Hospeda revenue fields)',()=>{
   expect(Object.keys(simulateEarnings({input:preset('low',1)})).sort()).toEqual(['batches','calendar','errors','total','totals']);
  });
+ it('lets sign-ups added after loading a preset pay (presets keep only real dropouts explicit)',()=>{
+  const base=preset('low',1),cells={...base.cells,'lodging:professional':{...base.cells['lodging:professional'],altas:5,fichas:0}};
+  const result=simulateEarnings({input:{...base,cells}});
+  expect(result.errors).toEqual({});
+  expect(result.totals.payment1).toBe(59500+5*17500);
+ });
  it('has nine cells',()=>{expect(CELL_IDS).toHaveLength(9);});
 });

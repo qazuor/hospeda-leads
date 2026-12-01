@@ -7,9 +7,14 @@ export type PresetScenario=Pick<SimulatorInput,'cells'|'complement'|'upgrade'>;
 export type EarningsPreset={readonly id:string;readonly label:string;readonly description:string;readonly scenario:PresetScenario};
 type Vector=Readonly<Partial<Record<CellId,number>>>;
 const AB='lodging:basic',AP='lodging:professional',AR='lodging:premium',EB='experiences:basic',EP='experiences:professional',ER='experiences:premium',CB='dining:basic',CP='dining:professional',CR='dining:premium';
-/** Builds explicit per-cell inputs from milestone vectors; p1 = altas, p3 = p2 unless given, missing cells count as 0. */
+/**
+ * Builds per-cell inputs from milestone vectors (p1 = altas, p3 = p2 unless given, missing cells count as 0).
+ * Only real dropouts stay explicit: a milestone equal to the previous one is left empty so it keeps inheriting
+ * when the seller edits the sign-ups after loading the preset.
+ */
 const build=({altas,p2,p3,p6,fichas}:{altas:Vector;p2?:Vector;p3?:Vector;p6:Vector;fichas:Vector}):Readonly<Partial<Record<CellId,CellInput>>>=>Object.fromEntries(CELL_IDS.map(id=>{
- const a=altas[id]??0,two=p2?.[id]??a;return [id,{altas:a,p1:a,p2:two,p3:p3?.[id]??two,p6:p6[id]??0,fichas:fichas[id]??0}];
+ const a=altas[id]??0,two=p2?.[id]??a,three=p3?.[id]??two,six=p6[id]??0,drop=(value:number,previous:number)=>value===previous?null:value;
+ return [id,{altas:a,p1:null,p2:drop(two,a),p3:drop(three,two),p6:drop(six,three),fichas:fichas[id]??0}];
 }));
 const extras=({complements,upgrades}:{complements:number;upgrades:number}):Pick<PresetScenario,'complement'|'upgrade'>=>({complement:{qty:complements,monthlyAmount:DEFAULT_COMPLEMENT_AMOUNT,paymentNumber:DEFAULT_COMPLEMENT_PAYMENT},upgrade:{qty:upgrades,target:AP,paymentNumber:DEFAULT_UPGRADE_PAYMENT}});
 const fullAltas:Vector={[AB]:12,[AP]:2,[AR]:2,[EB]:6,[EP]:3,[ER]:2,[CB]:5,[CP]:2,[CR]:1};
