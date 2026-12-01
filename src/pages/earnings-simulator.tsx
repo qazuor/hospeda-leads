@@ -39,7 +39,7 @@ const fieldName=(path:string)=>{
  return ({startYear:'Año de inicio',startMonth:'Mes de inicio',salesMonths:'Meses de venta','complement.qty':'Complementos (cantidad)','complement.monthlyAmount':'Complementos (importe)','complement.paymentNumber':'Complementos (número de pago)','upgrade.qty':'Subas (cantidad)','upgrade.target':'Subas (plan nuevo)','upgrade.paymentNumber':'Subas (número de pago)'} as Record<string,string>)[path]??path;
 };
 function Num({value,onChange,label,invalid,prefix}:{value:Field;onChange:(value:Field)=>void;label:string;invalid?:boolean;prefix?:string}){
- return <NumberInput value={value} onChange={next=>onChange(typeof next==='number'?next:'')} allowDecimal={false} allowNegative={false} hideControls min={0} size="xs" inputMode="numeric" aria-label={label} error={invalid} prefix={prefix} thousandSeparator="." decimalSeparator="," classNames={{input:styles.num}}/>;
+ return <NumberInput value={value} onChange={next=>onChange(typeof next==='number'?next:'')} allowDecimal={false} allowNegative={false} hideControls min={0} size="xs" inputMode="numeric" aria-label={label} error={invalid} prefix={prefix} thousandSeparator={prefix?".":undefined} decimalSeparator="," classNames={{input:styles.num}}/>;
 }
 
 /** Earnings simulator: the seller builds a hypothetical scenario and sees the estimated monthly calendar of commissions. */
