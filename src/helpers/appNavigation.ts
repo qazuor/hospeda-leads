@@ -1,4 +1,4 @@
-import { Archive, BookOpen, Presentation, CalendarDays, CheckCheck, Copy, History, Inbox, Mail, RotateCcw, Settings, Store, Trash2, Upload, Workflow, BarChart3, ChartNoAxesCombined } from 'lucide-react';
+import { Archive, BookOpen, Presentation, CalendarDays, CheckCheck, Copy, History, Inbox, Mail, RotateCcw, Settings, Store, Trash2, Upload, Workflow, BarChart3, ChartNoAxesCombined, Calculator, CircleHelp } from 'lucide-react';
 import { VOCAB } from '../content/vocabulary';
 
 /** Destinations in the work section. */
@@ -15,6 +15,8 @@ export const recordNavigation = [
 /** Team tools available to every user. «Material de venta» replaced the old library (spec 89 D1). */
 export const toolNavigation = [
   { url: '/sales-material', label: 'Material de venta', description: 'Fotos, PDF, videos y presentaciones para ofrecer', keywords: 'biblioteca materiales para ofrecer documentos folletos', icon: Presentation },
+  { url: '/earnings/simulator', label: 'Simulador de ganancias', description: 'Calculá cuánto podrías cobrar mes a mes', keywords: 'comisiones cobros ingresos simulación bono', icon: Calculator },
+  { url: '/earnings/guide', label: 'Cómo funcionan las ganancias', description: 'Reglas de comisión, tramos y calendario de cobro', keywords: 'comisiones reglas bono tarifas', icon: CircleHelp },
 ] as const;
 /** Admin-only destinations, including the archived business view. */
 export const adminNavigation = [

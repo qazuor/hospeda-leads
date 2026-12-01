@@ -1,3 +1,7 @@
+## Spec 110 — Simulador de ganancias y guía — 01/12/2026
+
+MVP en `feat/earnings-simulator` (PR a `staging`). Páginas `/earnings/simulator` y `/earnings/guide`, enlazadas entre sí, en Herramientas, para todo usuario logueado. Todo en el cliente: sin endpoints, migraciones ni datos de negocios, y sin ningún dato de lo que cobra Hospeda (decisión D6). Motor puro `src/helpers/earningsSimulator.ts`, política en `earningsPolicy.ts`, presets en `earningsPresets.ts`. Los 15 ejemplos de la guía comercial coinciden mes a mes con el motor (`earningsSimulator.spec.ts`, 44 pruebas). Probado en el navegador a 1366 y 390 px contra la base local sintética: «Tramo máximo» de 1 y 3 meses da $3.082.900 y $9.248.700, sin scroll horizontal.
+
 ## Specs 106 y 107 en producción — 06/11/2026
 
 Promoción `staging` → `main` con [#364](https://github.com/qazuor/hospeda-leads/pull/364) (merge `fd0b80b`), desplegada por Coolify: migraciones 064, 065 y 066 aplicadas, `/_api/health/ready` 200. Respaldo previo verificado en el VPS (`~/backups/hospeda-crm/pre-spec106-107-20261106-175056.dump` + sha256).

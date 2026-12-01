@@ -31,7 +31,7 @@ describe('app navigation',()=>{
   expect(documentTitle({section:'Hoy'})).toBe('Hoy · Hospeda CRM');expect(documentTitle({section:null})).toBe('Hospeda CRM');
  });
  it('lists «Material de venta» as a tool for every user (spec 89)',()=>{
-  expect(toolNavigation.map(({label,url})=>[label,url])).toEqual([['Material de venta','/sales-material']]);
+  expect(toolNavigation.map(({label,url})=>[label,url])).toEqual([['Material de venta','/sales-material'],['Simulador de ganancias','/earnings/simulator'],['Cómo funcionan las ganancias','/earnings/guide']]);
   expect(toolNavigation[0].keywords).toContain('biblioteca');
   expect(sectionTitle({pathname:'/sales-material'})).toBe('Material de venta');
   expect(breadcrumbTrail({pathname:'/sales-material',search:'',isAdmin:false})).toEqual([{label:'Material de venta'}]);
