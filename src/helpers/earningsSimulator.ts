@@ -125,5 +125,5 @@ export function simulateEarnings({input}:{input:SimulatorInput}):SimulatorResult
  return {errors,calendar,totals,total:CONCEPTS.reduce((acc,c)=>acc+totals[c],0),batches};
 }
 
-/** Formats whole pesos for display, e.g. `$ 1.101.500`. */
-export const formatArs=({amount}:{amount:number}):string=>`$ ${amount.toLocaleString('es-AR')}`;
+/** Formats whole pesos for display, e.g. `$ 1.101.500`, with a non-breaking space so the sign never wraps alone. */
+export const formatArs=({amount}:{amount:number}):string=>`$ ${amount.toLocaleString('es-AR')}`;
