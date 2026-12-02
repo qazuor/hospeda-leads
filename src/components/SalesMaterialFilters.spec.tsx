@@ -24,8 +24,8 @@ describe('SalesMaterialFiltersBar',()=>{
  it('spec 102: hides «Vertical» while the catalog is empty',()=>{
   setup(EMPTY_SALES_MATERIAL_FILTERS,true,[]);expect(screen.queryByLabelText('Vertical')).toBeNull();
  });
- it('offers «Archivados» only to admins',()=>{
-  setup(EMPTY_SALES_MATERIAL_FILTERS,false);expect(screen.queryByLabelText('Archivados')).toBeNull();expect(screen.getByLabelText('Internos')).toBeTruthy();cleanup();
-  setup(EMPTY_SALES_MATERIAL_FILTERS,true);expect(screen.getByLabelText('Archivados')).toBeTruthy();
+ it('offers «Ocultos» only to admins and «Para tus redes» to everyone',()=>{
+  setup(EMPTY_SALES_MATERIAL_FILTERS,false);expect(screen.queryByLabelText('Ocultos')).toBeNull();expect(screen.getByLabelText('Internos')).toBeTruthy();expect(screen.getByLabelText('Para tus redes')).toBeTruthy();cleanup();
+  setup(EMPTY_SALES_MATERIAL_FILTERS,true);expect(screen.getByLabelText('Ocultos')).toBeTruthy();
  });
 });

@@ -1,6 +1,7 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MantineProvider} from '@mantine/core';
+import {MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import type {SalesMaterial,SalesMaterialList} from '../endpoints/salesMaterials.schema';
 import {SalesMaterialPanel} from './SalesMaterialPanel';
@@ -17,32 +18,32 @@ beforeEach(()=>{window.matchMedia=vi.fn().mockImplementation(query=>({matches:fa
 // jsdom decodes no media: the backfill would skip every video without this.
 beforeEach(()=>{vi.spyOn(HTMLMediaElement.prototype,'canPlayType').mockReturnValue('maybe');});
 afterEach(()=>{cleanup();vi.clearAllMocks();failedAutoCoverIds.clear()});
-const setup=(admin:boolean,selectedId?:string)=>render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SalesMaterialPanel admin={admin} selectedId={selectedId}/></QueryClientProvider></MantineProvider>);
+const setup=(admin:boolean,selectedId?:string)=>render(<MantineProvider><MemoryRouter><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SalesMaterialPanel admin={admin} selectedId={selectedId}/></QueryClientProvider></MemoryRouter></MantineProvider>);
 describe('SalesMaterialPanel',()=>{
  it('lets a seller open and download the current version without administration actions',async()=>{
   api.list.mockResolvedValue(data([material(),material({id:'m-2',title:'Guía interna',kind:'internal',source:'url',currentVersion:{...version,id:'v-9',url:'https://example.com/guia',fileName:null,mimeType:null,byteSize:null}})]));
   setup(false,'m-2');
   const card=await screen.findByRole('article',{name:'Folleto de tarifas'});
   expect(within(card).getByText('Entregable')).toBeTruthy();expect(within(card).getByText('Folletos')).toBeTruthy();expect(within(card).getByText(/folleto\.pdf · 2 KB · versión 2/)).toBeTruthy();
-  expect(within(card).getByRole('link',{name:'Abrir'}).getAttribute('href')).toBe('/_api/sales_materials/file?versionId=v-2&disposition=inline');
+  expect(within(card).getByRole('link',{name:'Ver'}).getAttribute('href')).toBe('/_api/sales_materials/file?versionId=v-2&disposition=inline');
   fireEvent.click(within(card).getByRole('button',{name:'Más acciones de «Folleto de tarifas»'}));const items=await screen.findAllByRole('menuitem');
   expect(items.map(i=>i.textContent)).toEqual(['Descargar']);expect(items[0].getAttribute('href')).toBe('/_api/sales_materials/file?versionId=v-2&disposition=attachment');
-  const internal=screen.getByRole('article',{name:'Guía interna'});expect(within(internal).getByText('Interno')).toBeTruthy();expect(within(internal).getByText('Solo para vendedores: no se manda a clientes.')).toBeTruthy();
-  expect(within(internal).getByRole('link',{name:'Abrir enlace'})).toBeTruthy();expect(internal.getAttribute('data-selected')).toBe('true');
-  for(const name of ['Nuevo material','Editar','Archivar','Nueva versión','Generar portadas faltantes (1)'])expect(screen.queryByRole('button',{name})).toBeNull();
+  const internal=screen.getByRole('article',{name:'Guía interna'});expect(within(internal).getByText('Uso interno')).toBeTruthy();expect(within(internal).getByText('Uso interno, no se manda.')).toBeTruthy();
+  expect(within(internal).getByRole('link',{name:'Ver'})).toBeTruthy();expect(internal.getAttribute('data-selected')).toBe('true');
+  for(const name of ['Subir material','Editar','Ocultar a vendedores','Reemplazar archivo','Generar portadas faltantes (1)'])expect(screen.queryByRole('button',{name})).toBeNull();
   expect(screen.queryByLabelText('Archivados')).toBeNull();
   expect(api.list).toHaveBeenCalledWith({search:'',categoryIds:undefined,kind:undefined,includeArchived:false});
  });
  it('splits deliverable and internal material into sections, the kind filter keeps one, and sellers never see an internal note',async()=>{
   api.list.mockResolvedValue(data([material({internalNote:'Precio negociable'}),material({id:'m-2',title:'Guía interna',kind:'internal'})]));
   setup(false);
-  const deliverable=await screen.findByRole('heading',{name:'Entregables · para mandar a clientes'});const internal=screen.getByRole('heading',{name:'Uso interno · solo para el equipo'});
+  const deliverable=await screen.findByRole('heading',{name:'Para mandar a los negocios'});const internal=screen.getByRole('heading',{name:'Uso interno · no se manda'});
   expect(deliverable.closest('section')?.contains(screen.getByRole('article',{name:'Folleto de tarifas'}))).toBe(true);
   expect(internal.closest('section')?.contains(screen.getByRole('article',{name:'Guía interna'}))).toBe(true);
   expect(screen.queryByText(/Precio negociable/)).toBeNull();
   fireEvent.click(screen.getByLabelText('Internos'));
-  await waitFor(()=>expect(screen.queryByRole('heading',{name:'Entregables · para mandar a clientes'})).toBeNull());
-  expect(screen.getByRole('heading',{name:'Uso interno · solo para el equipo'})).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole('heading',{name:'Para mandar a los negocios'})).toBeNull());
+  expect(screen.getByRole('heading',{name:'Uso interno · no se manda'})).toBeTruthy();
  });
  it('shows the internal note to admins',async()=>{
   api.list.mockResolvedValue(data([material({internalNote:'Precio negociable'})]));
@@ -52,34 +53,34 @@ describe('SalesMaterialPanel',()=>{
  it('shows administration actions to admins and archives once with the current revision',async()=>{
   api.list.mockResolvedValue(data([material()]));let release!:()=>void;api.post.mockImplementation(()=>new Promise(resolve=>{release=()=>resolve({ok:true,revision:4})}));
   setup(true);
-  expect(await screen.findByRole('button',{name:'Nuevo material'})).toBeTruthy();expect(screen.getByLabelText('Archivados')).toBeTruthy();
+  expect(await screen.findByRole('button',{name:'Subir material'})).toBeTruthy();expect(screen.getByLabelText('Ocultos')).toBeTruthy();
   await screen.findByRole('article',{name:'Folleto de tarifas'});
   const openMenu=async()=>{fireEvent.click(screen.getByRole('button',{name:'Más acciones de «Folleto de tarifas»'}));return screen.findAllByRole('menuitem');};
-  const archive=(await openMenu()).find(i=>i.textContent==='Archivar')!;fireEvent.click(archive);fireEvent.click(archive);
+  const archive=(await openMenu()).find(i=>i.textContent==='Ocultar a vendedores')!;fireEvent.click(archive);fireEvent.click(archive);
   await waitFor(()=>expect(screen.getByText('Archivando material…')).toBeTruthy());
   // While it runs, the other actions are blocked (the menu items too: see SalesMaterialCard.spec).
-  expect((screen.getByRole('button',{name:'Nuevo material'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'Subir material'}) as HTMLButtonElement).disabled).toBe(true);
   release();await waitFor(()=>expect(api.success).toHaveBeenCalledWith('«Folleto de tarifas» quedó archivado. No se borró nada.'));
   expect(api.post).toHaveBeenCalledTimes(1);expect(api.post.mock.calls[0][0]).toEqual({action:'archive',id:'m-1',revision:3});
  });
  it('warns when storage is not configured and disables file links',async()=>{
   api.list.mockResolvedValue(data([material()],false));setup(false);
   expect(await screen.findByText(/Almacenamiento no configurado/)).toBeTruthy();
-  expect(screen.queryByRole('link',{name:'Abrir'})).toBeNull();expect((screen.getByRole('button',{name:'Abrir'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('link',{name:'Ver'})).toBeNull();expect((screen.getByRole('button',{name:'Ver'}) as HTMLButtonElement).disabled).toBe(true);
  });
  it('explains the empty list differently for sellers and admins',async()=>{
   api.list.mockResolvedValue(data([]));setup(false);expect(await screen.findByText(/Lo carga un administrador/)).toBeTruthy();cleanup();
-  setup(true);expect(await screen.findByText(/Usá «Nuevo material» para subir el primero/)).toBeTruthy();
+  setup(true);expect(await screen.findByText(/Usá «Subir material» para subir el primero/)).toBeTruthy();
  });
  it('switches to the compact list, keeps the shared actions and remembers the view',async()=>{
   localStorage.clear();api.list.mockResolvedValue(data([material({internalNote:'Margen aprobado'})]));setup(true);
   fireEvent.click(await screen.findByLabelText('Lista'));const card=screen.getByRole('article',{name:'Folleto de tarifas'});
   expect(card.getAttribute('data-view')).toBe('list');expect(localStorage.getItem('crm-sales-material-view-v1')).toBe('list');
-  expect(within(card).getByRole('link',{name:'Abrir'})).toBeTruthy();expect(within(card).getByRole('button',{name:'Más acciones de «Folleto de tarifas»'})).toBeTruthy();expect(within(card).getByText(/Nota interna/)).toBeTruthy();
+  expect(within(card).getByRole('link',{name:'Ver'})).toBeTruthy();expect(within(card).getByRole('button',{name:'Más acciones de «Folleto de tarifas»'})).toBeTruthy();expect(within(card).getByText(/Nota interna/)).toBeTruthy();
   cleanup();setup(true);await screen.findByRole('article',{name:'Folleto de tarifas'});expect(screen.getByRole('article',{name:'Folleto de tarifas'}).getAttribute('data-view')).toBe('list');
  });
  it('sends the filters to the API',async()=>{
-  api.list.mockResolvedValue(data([]));setup(true);await screen.findByRole('button',{name:'Nuevo material'});
+  api.list.mockResolvedValue(data([]));setup(true);await screen.findByRole('button',{name:'Subir material'});
   fireEvent.click(screen.getByLabelText('Internos'));
   fireEvent.click(screen.getByLabelText('Categorías',{selector:'input'}));fireEvent.click(await screen.findByRole('option',{name:'Folletos',hidden:true}));
   fireEvent.click(screen.getByLabelText('Categorías',{selector:'input'}));fireEvent.click(await screen.findByRole('option',{name:'Videos',hidden:true}));
@@ -113,7 +114,7 @@ describe('SalesMaterialPanel',()=>{
   api.list.mockResolvedValue(data([material({id:'m-a',title:'Sin cat',categories:[]}),material({id:'m-b',title:'Promo',categories:both}),material({id:'m-c',title:'Spot',categories:[both[1]]})]));
   setup(false,'m-b');
   const titles=(await screen.findAllByRole('heading',{level:2})).map(h=>h.textContent);
-  expect(titles).toEqual(['Entregables · para mandar a clientes','Folletos1','Videos2','Sin categoría1']);
+  expect(titles).toEqual(['Para mandar a los negocios','Folletos1','Videos2','Sin categoría1']);
   expect(screen.getAllByRole('article',{name:'Promo'})).toHaveLength(2);expect(document.querySelectorAll('#material-m-b')).toHaveLength(1);
   const videos=screen.getByRole('button',{name:'Videos 2'});expect(videos.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(videos);expect(videos.getAttribute('aria-expanded')).toBe('false');expect(screen.queryByRole('article',{name:'Spot'})).toBeNull();
@@ -126,13 +127,13 @@ describe('SalesMaterialPanel',()=>{
   setup(true);await screen.findByRole('article',{name:'Spot'});
   expect(screen.queryByRole('button',{name:'Limpiar filtros'})).toBeNull();
   fireEvent.change(screen.getByLabelText('Formato'),{target:{value:'video'}});
-  expect(screen.queryByRole('article',{name:'Promo'})).toBeNull();expect(screen.getAllByRole('heading',{level:2}).map(h=>h.textContent)).toEqual(['Entregables · para mandar a clientes','Videos1']);
+  expect(screen.queryByRole('article',{name:'Promo'})).toBeNull();expect(screen.getAllByRole('heading',{level:2}).map(h=>h.textContent)).toEqual(['Para mandar a los negocios','Videos1']);
   fireEvent.click(screen.getByRole('button',{name:'Limpiar filtros'}));
   await waitFor(()=>expect(screen.getAllByRole('article',{name:'Promo'})).toHaveLength(2));expect(screen.queryByRole('button',{name:'Limpiar filtros'})).toBeNull();
   fireEvent.click(screen.getByLabelText('Categorías',{selector:'input'}));fireEvent.click(await screen.findByRole('option',{name:'Videos',hidden:true}));
-  await waitFor(()=>expect(screen.getAllByRole('heading',{level:2}).map(h=>h.textContent)).toEqual(['Entregables · para mandar a clientes','Videos1']));
+  await waitFor(()=>expect(screen.getAllByRole('heading',{level:2}).map(h=>h.textContent)).toEqual(['Para mandar a los negocios','Videos1']));
   fireEvent.click(screen.getByRole('button',{name:'Limpiar filtros'}));
-  fireEvent.click(screen.getByLabelText('Archivados'));
+  fireEvent.click(screen.getByLabelText('Ocultos'));
   await screen.findByRole('article',{name:'Viejo'});expect(screen.queryByRole('article',{name:'Vigente'})).toBeNull();
   expect(api.list).toHaveBeenLastCalledWith({search:'',categoryIds:undefined,kind:undefined,includeArchived:false,status:'archived'});
   fireEvent.click(screen.getByRole('button',{name:'Limpiar filtros'}));
@@ -144,7 +145,7 @@ describe('SalesMaterialPanel',()=>{
   let release!:()=>void;api.missing.mockImplementationOnce(()=>new Promise(resolve=>{release=()=>resolve({ok:true})})).mockResolvedValueOnce({ok:false});
   setup(true);
   const button=await screen.findByRole('button',{name:'Generar portadas faltantes (2)'});fireEvent.click(button);fireEvent.click(button);
-  expect(await screen.findByText('Generando portadas… 1 de 2')).toBeTruthy();expect((screen.getByRole('button',{name:'Nuevo material'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(await screen.findByText('Generando portadas… 1 de 2')).toBeTruthy();expect((screen.getByRole('button',{name:'Subir material'}) as HTMLButtonElement).disabled).toBe(true);
   release();
   await waitFor(()=>expect(api.warning).toHaveBeenCalledWith('Se generó 1 portada. 1 material no se pudo procesar y muestra el dibujo de su formato.',{duration:10000}));expect(api.success).not.toHaveBeenCalled();
   expect(api.missing).toHaveBeenCalledTimes(2);expect(api.missing.mock.calls.map(c=>c[0].material.id)).toEqual(['m-1','m-2']);
@@ -180,8 +181,8 @@ describe('SalesMaterialPanel',()=>{
  });
  it('hands the admin actions to the page header when the page renders one',async()=>{
   api.list.mockResolvedValue(data([material()]));
-  render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SalesMaterialPanel admin header={actions=><header data-testid="page-header">{actions}</header>}/></QueryClientProvider></MantineProvider>);
+  render(<MantineProvider><MemoryRouter><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SalesMaterialPanel admin header={actions=><header data-testid="page-header">{actions}</header>}/></QueryClientProvider></MemoryRouter></MantineProvider>);
   const header=await screen.findByTestId('page-header');
-  await waitFor(()=>expect(within(header).getByRole('button',{name:'Generar portadas faltantes (1)'})).toBeTruthy());expect(within(header).getByRole('button',{name:'Nuevo material'})).toBeTruthy();
+  await waitFor(()=>expect(within(header).getByRole('button',{name:'Generar portadas faltantes (1)'})).toBeTruthy());expect(within(header).getByRole('button',{name:'Subir material'})).toBeTruthy();
  });
 });
