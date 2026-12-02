@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {apiJson} from "../helpers/apiClient";
-import type { Selectable } from "kysely";
-import type { Leads } from "../helpers/schema";
+import type {BusinessListRow} from "../helpers/businessTable";
+import type {BusinessStatus} from "../helpers/businessStatus";
 const listSchema=z.preprocess(value=>{
   if(value===undefined||value===null||value==="")return [];
   if(Array.isArray(value))return value;
@@ -34,7 +34,8 @@ export const advancedFilterField=z.enum([
   "suscripcion","email","telefono","contactPhone","contactEmail","whatsapp","sitioWeb","urlGmap","perfilInstagram","perfilFacebook","perfilAirbnb",
   "perfilBooking","perfilTurismoEntreRios","origen","quienCargo","asignadoA","reviewStatus","fechaCreacion",
   "fechaUltimoContacto","medioContactoPreferido","resultadoUltimoContacto","prioridad","fechaProximaAccion",
-  "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt","notes","deletedAt"
+  "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt","notes","deletedAt",
+  /* Spec 111 */"verified","noAnswerStreak","doNotContact"
 ]);
 export const advancedFilterOperator=z.enum([
   "eq","neq","contains","not_contains","empty","not_empty",
@@ -45,7 +46,7 @@ export const advancedFilterRule=z.object({
   operator:advancedFilterOperator,
   value:z.string().optional(),
   value2:z.string().optional()
-}).refine(rule=>rule.field!=="deletedAt"||["is_true","is_false"].includes(rule.operator),{message:"El filtro de eliminados requiere sí o no"})
+}).refine(rule=>!["deletedAt","verified","doNotContact"].includes(rule.field)||["is_true","is_false"].includes(rule.operator),{message:"Este filtro requiere sí o no"})
   .refine(rule=>!['tipo','subtipo'].includes(rule.field)||['eq','neq','empty','not_empty'].includes(rule.operator),{message:"Tipo y subtipo solo admiten igualdad y vacío."});
 export const advancedFilterGroup=z.object({
   rules:z.array(advancedFilterRule).min(1).max(20)
@@ -86,17 +87,23 @@ export const schema=z.object({
     "sitioWeb","urlGmap","perfilInstagram","perfilFacebook","perfilAirbnb","perfilBooking",
     "perfilTurismoEntreRios","origen","quienCargo","asignadoA","fechaCreacion","fechaUltimoContacto",
     "medioContactoPreferido","resultadoUltimoContacto","prioridad","fechaProximaAccion",
-    "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt"
+    "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt",
+    /* Spec 111 */"verified","noAnswerStreak"
   ]).optional(),
   sortDir:z.enum(["asc","desc"]).optional(),
   anchorAccountId:z.string().regex(/^[0-9]+$/).optional(),alignAnchorPage:z.preprocess(v=>v==='true'?true:v==='false'?false:v,z.boolean()).default(false),
-  page:z.coerce.number().int().min(1).default(1),pageSize:z.coerce.number().int().min(10).max(100).default(50)
+  page:z.coerce.number().int().min(1).default(1),pageSize:z.coerce.number().int().min(10).max(100).default(50),
+  /** Spec 111: admin export (up to 5000 rows, no paging); a seller gets 403. */exportAll:z.preprocess(v=>v==='true'?true:v==='false'?false:v,z.boolean()).default(false)
 });
-export type BusinessTableMetadata={accountTipos?:string[];accountSubtipos?:string[];canModify?:boolean;/** Opportunity rows: the business is archived, so the management is read-only for sellers. */accountArchived?:boolean;canModifyManagement?:boolean;nextActionTitle?:string|null;opportunityId?:string|null;opportunityCount?:number;contactCount?:number;commercialStatus?:"prospect"|"client";isClient?:boolean;businessStatus?:"new"|"reviewed"|"in_management"|"no_follow_up_scheduled"|"recontact"|"archived"|null;reviewStatus?:boolean;doNotContact?:boolean;businessRecontactAt?:string|null;referredToLeandro?:boolean;whatsapp?:string|null;contactPhone?:string|null;contactEmail?:string|null;opportunityValues?:Record<string,string[]>};
-export type OutputType={rows:(Selectable<Leads>&BusinessTableMetadata)[];total:number;page:number;pageSize:number;anchorPage?:number;boardTotals?:{open:number;won:number;lost:number;total:number;groups:{estado:string|null;managementType:string|null;count:number}[]};truncated?:boolean;filters:{
-  ciudades:string[];estados:string[];tipos:string[];businessStatuses:string[];asignados:string[];
-  suscripciones:string[];origenes:string[];quienesCargaron:string[];mediosContacto:string[];creadosPor:string[];
-}};
+/** What each row adds to the projection: stable business id, code, write permission and the «Último contacto» text. */
+export type BusinessTableMetadata={code:string;canModify:boolean;lastContactText:{line:string;detail:string|null}};
+/**
+ * Spec 111 response of the advanced list. The input schema still parses pre-111 fields so saved views keep loading; the server drops the
+ * ones that no longer exist (management stage, priority, profile, «quién cargó», «medio de contacto», recurrent, attachments, «creado por»,
+ * «Revisado», management type, board) and says so with `removedLegacyFilters`.
+ */
+export type OutputType={rows:(BusinessListRow&BusinessTableMetadata)[];total:number;page:number;pageSize:number;anchorPage?:number;truncated?:boolean;removedLegacyFilters?:boolean;
+  filters:{ciudades:string[];tipos:string[];businessStatuses:BusinessStatus[];suscripciones:string[];origenes:string[]}};
 export const getLeads = async (input:z.input<typeof schema>): Promise<OutputType> => {
   const p=schema.parse(input); const qs=new URLSearchParams();
   Object.entries(p).forEach(([k,v])=>{
