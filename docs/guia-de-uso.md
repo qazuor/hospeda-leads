@@ -172,6 +172,33 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Dónde ir:** Agregar negocio (/accounts/new)
 
+### Cómo sabe el CRM si un negocio ya existe
+
+**Cuándo usarlo:** Cuando el CRM no te deja crear un negocio o te muestra negocios parecidos.
+
+1. Al agregar un negocio, el CRM lo compara con todos los negocios cargados, incluidos los archivados. No mira la Papelera.
+2. Datos de contacto: si el teléfono, el WhatsApp, el Instagram o el email son iguales a los de otro negocio (o de una persona de ese negocio), no lo podés crear, sea de la ciudad que sea. El aviso dice “Mismo teléfono”, “Mismo WhatsApp”, “Mismo Instagram” o “Mismo email”.
+3. Los teléfonos se comparan solo por sus números: “03447-421180” y “+54 9 3447 42-1180” son el mismo. El email se compara sin mayúsculas y el Instagram por el usuario, aunque lo pegues como link o con @.
+4. Nombre: el CRM calcula cuánto se parecen los dos nombres, de 0 a 100, y lo muestra como “NN% parecido”. Si llega a 85 y el negocio está en la misma ciudad, no lo podés crear. Si es de otra ciudad, o se parece menos, solo aparece en la lista para que lo revises.
+5. Para comparar nombres, no importan las mayúsculas, las tildes ni la ñ (“Cabañas” y “Cabanas” son iguales), y no cuentan las palabras “de”, “del”, “la”, “las”, “el”, “los”, “y”.
+6. Se compara palabra por palabra, en cualquier orden. Una palabra igual vale 100; una abreviatura de 3 letras o más (“Cab.” por “Cabañas”) vale 90; un error de tipeo chico vale un poco menos según el largo de la palabra; si no, 0. El puntaje es el promedio de las palabras del nombre más corto, y se restan 5 puntos por cada palabra de más del nombre largo (como mucho 20).
+7. Un nombre de una sola palabra solo se compara con otro de una sola palabra, así “Cabañas” no choca con todos los “Cabañas …” de la ciudad. Una palabra con números solo coincide con el mismo número: “Cabañas 2” no es “Cabañas 3”.
+
+**Qué queda al terminar:** Sabés por qué el CRM te frena y qué hacer: pedir el negocio si es el mismo, o pedirle al admin que lo cree si es otro.
+
+**Ejemplo:**
+
+- Contra “Cabañas del Río” en tu ciudad: “Cabañas Rio” o “Rio Cabañas” dan 100%, “Cab. del Río” y “Cabañas del Río Grande” 95%, “cabanios del rio” 88%. Ninguno se puede crear.
+- “Cabañas del Sol” o “Hotel del Río” dan 50%: aparecen como parecidos pero los podés crear. “Hotel” contra “Hostel” da 83%: solo avisa.
+- “Hostería del Río” en otra ciudad con otro teléfono: aunque el nombre sea igual, la podés crear.
+
+**Tené en cuenta:**
+
+- Si te frena pero es otro negocio, usá «Es otro negocio, pedirle al admin». Si el que te frena es un negocio No contactar con el mismo teléfono, no se puede pedir.
+- El aviso nunca muestra quién es el responsable del otro negocio.
+
+**Dónde ir:** Agregar negocio (/accounts/new)
+
 ### La ficha del negocio
 
 **Cuándo usarlo:** Cada vez que vas a contactar o a revisar un negocio.

@@ -9,6 +9,7 @@ import { CityInput } from '../components/CityInput';
 import { QueryErrorNotice } from '../components/QueryErrorNotice';
 import { usePageCrumb } from '../components/AppLayout';
 import { findSimilarBusinesses, DNC_DUPLICATE_MESSAGE, type SimilarCandidate } from '../endpoints/business_duplicate_check.schema';
+import { HelpLink } from '../components/HelpLink';
 import { saveCommercial, type DuplicateBlockedError } from '../endpoints/commercial.schema';
 import { saveBusinessRequest } from '../endpoints/business_requests.schema';
 import { getSettings } from '../endpoints/settings_GET.schema';
@@ -115,7 +116,7 @@ export default function BusinessNewPage() {
   return <main className={styles.page}>
     <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>{VOCAB.myBusinesses}</Link>
     {step === 1 ? <section className={styles.card} aria-labelledby="add-title">
-      <header><h1 id="add-title">{VOCAB.addBusiness}</h1><p className={styles.muted}>Primero buscamos si ya está cargado</p></header>
+      <header><h1 id="add-title">{VOCAB.addBusiness}</h1><p className={styles.muted}>Primero buscamos si ya está cargado <HelpLink topic="duplicates"/></p></header>
       <label className={styles.field}>Nombre, teléfono o Instagram
         <span className={styles.searchBox}><Search size={18} aria-hidden="true"/><Input autoFocus value={q} maxLength={120} placeholder="Ej.: Hostería del Río, 3447 421180 o @hosteriadelrio" onChange={event => { setQ(event.target.value); setBlockedOnCreate(null); if (!askAdminRequest.isPending) { askAdminRequest.reset(); setAdminKey(crypto.randomUUID()); } }}/></span></label>
       {q.trim() && !canSearch({ q }) && <p className={styles.muted}>Seguí escribiendo: buscamos desde 3 letras (o 6 números si es un teléfono).</p>}

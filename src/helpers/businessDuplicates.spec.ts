@@ -39,7 +39,7 @@ describe('word-by-word name match («nombre casi igual», owner decision 2026-12
   expect(businessNamesMatch({a:'Cabañas del Río 2',b:'Cabañas Rio 3'})).toBe(false);
  });
  it('scores names over the shorter one, penalizing extra words a little (the table the owner tunes NAME_BLOCK_SCORE with)',()=>{
-  expect(NAME_BLOCK_SCORE).toBe(80);
+  expect(NAME_BLOCK_SCORE).toBe(85);
   const score=(b:string,a='Cabañas del Río')=>nameSimilarityScore({a,b});
   expect([score('cabanios del rio'),score('Cabañas Rio'),score('Rio Cabañas'),score('Cab. del Río'),score('cabanas del rio')]).toEqual([88,100,100,95,100]);
   expect([score('Complejo Cabañas del Río'),score('Cabañas del Río Grande')]).toEqual([95,95]);
@@ -189,5 +189,18 @@ describe('nameSimilarityScore cost bounds', () => {
     for (let i = 0; i < 50; i++) nameSimilarityScore({ a: long, b: long + ' extra' });
     // Assert
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('duplicate rules in the user guide', () => {
+  it('states the current name block score', async () => {
+    // Arrange
+    const guide = (await import('../content/user-guide.json')).default as { articles: { id: string; steps: string[] }[] }[];
+    // Act
+    const article = guide.flatMap(section => section.articles).find(item => item.id === 'duplicate-rules');
+    // Assert
+    expect(article?.steps.join(' ')).toContain(`llega a ${NAME_BLOCK_SCORE}`);
+    const { HELP_HINTS } = await import('../content/helpHints');
+    expect(HELP_HINTS.duplicates).toContain(`${NAME_BLOCK_SCORE}%`);
   });
 });
