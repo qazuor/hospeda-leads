@@ -1,28 +1,16 @@
 import {sql, type Kysely, type Transaction} from 'kysely';
 import type {DB} from './schema';
+import {canModifyBusiness,isOwnBusiness,type PermissionAccount,type PermissionActor} from './businessPermissions';
 import {DO_NOT_CONTACT_READ_ONLY,DO_NOT_CONTACT_RECORD_DENIED,canRecordDoNotContact} from './doNotContactPermission';
 
-type Actor = {email:string; role:'admin'|'user'};
-type AccountAccess = {assignedUserEmail:string|null; referredToLeandro?:unknown; referredOriginalOwnerEmail?:string|null; archivedAt?:unknown; deletedAt?:unknown; mergedIntoId?:unknown; doNotContact?:unknown};
+type Actor = PermissionActor;
+type AccountAccess = PermissionAccount;
 type Executor = Kysely<DB>|Transaction<DB>;
 
 /** Permission failure; endpoints map it to HTTP 403 with its message. */
 export class CrmForbidden extends Error {}
 
-/**
- * Spec 111 permission matrix: a business is the seller's own when she is its responsible, or its original owner while it is referred to
- * Leandro (`effectiveSellerEmail`). Ownership never depends on tasks or communications.
- */
-export function isOwnBusiness(user:Actor|undefined, account:AccountAccess|undefined):boolean {
-  if(!user||!account||!user.email)return false;
-  return account.assignedUserEmail===user.email || (!!account.referredToLeandro && account.referredOriginalOwnerEmail===user.email);
-}
-
-/** Decision 1C: a No contactar business is read-only for its responsible seller; only an admin modifies it (and lifts the block). */
-export function canModifyBusiness(user:Actor|undefined, account:AccountAccess|undefined):boolean {
-  return !!user && !!account && !account.deletedAt && !account.mergedIntoId &&
-    (user.role==='admin' || (!account.archivedAt && !account.doNotContact && isOwnBusiness(user,account)));
-}
+export {isOwnBusiness,canModifyBusiness};
 
 /** Strict read guard used by every write path: trashed businesses are closed to everyone, archived ones to sellers. */
 export function assertAccountReadable(user:Actor, account:AccountAccess):void {

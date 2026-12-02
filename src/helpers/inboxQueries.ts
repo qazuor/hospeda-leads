@@ -158,7 +158,7 @@ export async function queryInboxBusinesses(user:InboxUser,seesAll:boolean,filter
  JOIN crm_accounts a ON a.id=t.account_id
  LEFT JOIN counts c ON c.account_id=t.account_id
  LEFT JOIN unread u ON u.account_id=t.account_id
- WHERE (${filter==='all'} OR coalesce(c.n,0)>0)
+ WHERE (${filter==='all'} OR (${filter==='unread'} AND coalesce(u.n,0)>0) OR (${filter==='pending'} AND coalesce(c.n,0)>0))
   ${cursor?sql`AND (t.at,t.account_id)<(${cursor.at}::text::timestamptz,${cursor.id}::bigint)`:sql``}
  ORDER BY t.at DESC,t.account_id DESC
  LIMIT ${limit+1}`.execute(db);
@@ -189,7 +189,7 @@ export async function queryInboxThreads(user:InboxUser,accountId:string){
 // Every row of one conversation shares the same business, so the endpoint's access check covers them all.
 // Inbound rows carry everything the shared inbound actions need (subject, automatic flag, linked message, reply
 // availability), so the Bandeja never depends on the 200-row window of GET /_api/communication.
-export async function queryInboxThreadEvents(accountId:string,channel:string,replySql:ReturnType<typeof inboxReplyAvailability>,includeVoided:boolean,cursor:{at:string;id:string;kind:'in'|'out'}|undefined,limit:number){
+export async function queryInboxThreadEvents(accountId:string,channel:string|undefined,replySql:ReturnType<typeof inboxReplyAvailability>,includeVoided:boolean,cursor:{at:string;id:string;kind:'in'|'out'}|undefined,limit:number){
  return sql`WITH events AS (
   SELECT 'out'::text AS kind,m.id::text AS id,coalesce(m.last_interaction_at,m.created_at) AS at,m.channel,m.status,coalesce(m.body,'') AS text,m.summary,m.owner_email AS "authorEmail",
    NULL::text AS "fromName",NULL::text AS "fromAddress",false AS pending,false AS dismissed,
@@ -198,7 +198,7 @@ export async function queryInboxThreadEvents(accountId:string,channel:string,rep
    ar.id::text AS "autoRegistrationId",ar.user_email AS "autoRegistrationUserEmail",${instagramOutboundSql('m')} AS "isInstagram",m.external_id AS "externalId",m.destination_detail AS "destinationDetail",m.owner_email AS "ownerEmail",CASE WHEN m.external_id IS NOT NULL AND EXISTS(SELECT 1 FROM crm_communication_journal j WHERE j.entity_type='interaction' AND j.entity_id=m.id::text AND j.action IN ('contact_completed','contact_resolved') AND j.triggered_by_email='userscript') THEN 'userscript' WHEN m.external_id IS NOT NULL AND EXISTS(SELECT 1 FROM crm_communication_journal j WHERE j.entity_type='interaction' AND j.entity_id=m.id::text AND j.action IN ('contact_completed','contact_resolved') AND j.triggered_by_email='instagram-webhook') THEN 'instagram' ELSE 'manual' END AS "confirmationSource"
   FROM crm_messages m
   LEFT JOIN LATERAL (SELECT r.id,r.user_email FROM crm_auto_registrations r WHERE r.message_id=m.id AND r.voided_at IS NULL LIMIT 1) ar ON true
-  WHERE m.account_id=${accountId} AND m.channel=${channel}
+  WHERE m.account_id=${accountId} ${channel?sql`AND m.channel=${channel}`:sql``}
    AND ${detailOutbound('m',includeVoided)}
   UNION ALL
   SELECT 'in',i.id::text,i.received_at,i.channel,i.status,i.text_body,NULL::text,NULL::text,i.from_name,i.from_address,
@@ -207,7 +207,7 @@ export async function queryInboxThreadEvents(accountId:string,channel:string,rep
   FROM crm_inbound_messages i
   JOIN crm_accounts a ON a.id=i.account_id
   LEFT JOIN LATERAL (SELECT r.id,r.user_email FROM crm_auto_registrations r WHERE r.inbound_id=i.id AND r.voided_at IS NULL LIMIT 1) ar ON true
-  WHERE i.account_id=${accountId} AND i.channel=${channel}
+  WHERE i.account_id=${accountId} ${channel?sql`AND i.channel=${channel}`:sql``}
    AND ${detailInbound('i',includeVoided)} -- dismissed messages are visible only in detail
  )
  SELECT events.*,${cursorAt(sql`events.at`)} AS "cursorAt" FROM events

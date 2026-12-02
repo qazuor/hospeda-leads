@@ -1,6 +1,7 @@
 import {get as searchGET} from '../endpoints/search';
 import {mcpRoutes} from './mcp/routes';
 import {handle as businessListDefaults} from '../endpoints/business_list_defaults';
+import {handle as businessRemoved} from '../endpoints/business_removed';
 import {handle as businessColumnGroups} from '../endpoints/business_column_groups';
 import {handle as businessSimilarGET} from '../endpoints/business_duplicate_check';
 import {handle as businessCommunicationPOST} from '../endpoints/business_communication_POST';
@@ -163,6 +164,7 @@ app.get("/_api/leads_duplicates", (c) => h9(c.req.raw));
 app.get("/_api/leads", (c) => h10(c.req.raw));
 app.get("/_api/live_version", (c) => h20(c.req.raw));
 app.get('/_api/business_list_defaults',c=>businessListDefaults(c.req.raw));
+app.get('/_api/business_removed',c=>businessRemoved(c.req.raw));
 app.post('/_api/business_list_defaults',c=>businessListDefaults(c.req.raw));
 app.get('/_api/business_column_groups',c=>businessColumnGroups(c.req.raw));
 app.post('/_api/business_column_groups',c=>businessColumnGroups(c.req.raw));

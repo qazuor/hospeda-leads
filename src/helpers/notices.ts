@@ -7,16 +7,11 @@ import type {DB,CrmNoticeKind} from './schema';
  * No email in 111 (D24).
  */
 
-import {noticeKinds} from './workflowCatalogs';
+import {noticeKinds,noticeKindLabels} from './workflowCatalogs';
 import {plural} from '../content/vocabulary';
-export {noticeKinds};
+export {noticeKinds,noticeKindLabels};
 /** A notice kind as stored in `crm_notices.kind`. */
 export type NoticeKind=(typeof noticeKinds)[number];
-/** Text of each event in Configuración → Avisos. */
-export const noticeKindLabels:Readonly<Record<NoticeKind,string>>={
- business_replied:'Un negocio te responde',task_assigned:'El admin te asigna una tarea',tasks_today:'Tenés tareas para hoy',task_overdue:'Una tarea se venció',
- sale_decided:'El admin confirma una venta',request_decided:'Te aprueban o rechazan un pedido de negocio',business_assigned:'Te asignan un negocio nuevo',
-};
 /** Stored preferences: kind → enabled. */
 export type NoticePreferences=Partial<Record<NoticeKind,boolean>>;
 /** A notice as the API returns it. */
