@@ -1,24 +1,22 @@
 import {sql,type RawBuilder} from 'kysely';
 import type {InboxUser} from './inboxTypes';
 import {db} from './db';
-import {normalizeSearchSql} from './searchSql';
 import {instagramInboundSql,instagramOutboundSql} from './instagramChannelSql';
 import {inboundAwaitingReviewSql} from './inboundReview';
-import {argentinaInstant} from './workDates';
 import superjson from 'superjson';
 import {getServerUserSession} from './getServerUserSession';
 import {CrmForbidden,assertAccountViewable} from './crmPermissions';
 import {crmError,fallbackStatus} from './crmErrors';
 import {ZodError} from 'zod';
-import {inboxBusinessesInput,inboxThreadsInput,inboxThreadInput,inboxSearchInput} from '../endpoints/inbox.schema';
-import {buildInboxSnippet,decodeInboxCursor,encodeInboxCursor,escapeLikePattern,inboxSearchLength,INBOX_SEARCH_MIN} from '../endpoints/inboxPure';
+import {inboxBusinessesInput,inboxThreadsInput,inboxThreadInput} from '../endpoints/inbox.schema';
+import {decodeInboxCursor,encodeInboxCursor} from '../endpoints/inboxPure';
 import {inboxReplyAvailability} from './inboxReplyAvailability';
 import {smtpConfigured} from './smtpTransport';
 
 /** A business that does not exist: 404. */
 export class InboxNotFound extends Error {}
 const json=(value:unknown,status=200)=>new Response(superjson.stringify(value),{status,headers:{'Content-Type':'application/json'}});
-const badRequest=(error:unknown)=>error instanceof ZodError||error instanceof Error&&(error.message==='Cursor inválido.'||error.message==='Rango de fechas inválido.');
+const badRequest=(error:unknown)=>error instanceof ZodError||error instanceof Error&&(error.message==='Cursor inválido.');
 const fail=(error:unknown)=>json({error:crmError(error)},error instanceof Error&&error.name==='NotAuthenticatedError'?401:error instanceof CrmForbidden?403:error instanceof InboxNotFound?404:badRequest(error)?400:fallbackStatus(error));
 async function auth(request:Request){return getServerUserSession(request);}
 const params=(request:Request)=>Object.fromEntries(new URL(request.url).searchParams);
@@ -69,25 +67,6 @@ export async function inboxThread(request:Request){try{
  return json({rows:visible,nextCursor:items.length>a.limit&&last?encodeInboxCursor({at:String(last.cursorAt),id:String(last.id),kind:String(last.kind) as 'in'|'out'}):null});
 }catch(e){return fail(e);}}
 
-export async function inboxSearch(request:Request){try{
- const {user}=await auth(request),a=inboxSearchInput.parse(params(request)),cursor=decodeInboxCursor(a.cursor),term=a.q.trim(),all=a.scope==='all'&&user.role==='admin';
- if(cursor&&String(cursor.kind)==='business')throw new Error('Cursor inválido.');
- if(inboxSearchLength(term)<INBOX_SEARCH_MIN)return json({rows:[],nextCursor:null,queryTooShort:true});if(a.from&&a.to&&a.from>a.to)throw new Error('Rango de fechas inválido.');
- const result=await queryInboxSearch(
-  user,all,term,a.direction,a.channel,a.from,a.to,
-  cursor?{at:cursor.at,id:cursor.id,kind:cursor.kind as 'in'|'out'}:undefined,a.limit
- );
- // Raw sql results go through CamelCasePlugin too, so every column is read by its camelCase alias.
- const allRows=result.rows as Record<string,unknown>[];
- const rows=allRows.slice(0,a.limit).map(row=>({
-  kind:row.kind,id:row.id,accountId:row.accountId,accountName:row.accountName,
-  channel:row.channel,isInstagram:row.isInstagram===true,at:row.at,snippet:buildInboxSnippet(String(row.text??''),term)
- }));
- const last=allRows[a.limit-1];
- return json({rows,nextCursor:allRows.length>a.limit&&last?encodeInboxCursor({
-  at:String(last.cursorAt),id:String(last.id),kind:String(last.kind) as 'in'|'out'
- }):null,queryTooShort:false});
-}catch(e){return fail(e);}}
 
 /**
  * Shared literal predicates keep every inbox query on the same status rules. A voided automatic registration (migration 042)
@@ -216,35 +195,3 @@ export async function queryInboxThreadEvents(accountId:string,channel:string|und
  LIMIT ${limit+1}`.execute(db);
 }
 
-export async function queryInboxSearch(user:InboxUser,seesAll:boolean,query:string,direction:string,channel:string|undefined,from:string|undefined,to:string|undefined,cursor:{at:string;id:string;kind:'in'|'out'}|undefined,limit:number){
- const nextDay=(day:string)=>{const date=new Date(`${day}T12:00:00Z`);date.setUTCDate(date.getUTCDate()+1);return date.toISOString().slice(0,10);};
- const fromAt=from?argentinaInstant(`${from}T00:00`):null,toAt=to?argentinaInstant(`${nextDay(to)}T00:00`):null;
- // The term is a literal substring: %, _ and \ are escaped so they never act as LIKE wildcards. Both sides keep the
- // normalizeSearchSql() expression of migration 043, so the trigram indexes still apply.
- const pattern=normalizeSearchSql(sql<string>`${'%'+escapeLikePattern(query)+'%'}`);
- const matches=(column:string)=>sql<boolean>`${normalizeSearchSql(sql<string>`${sql.ref(column)}`)} LIKE ${pattern} ESCAPE '\\'`;
- return sql`WITH hits AS (
-  SELECT 'out'::text AS kind,m.id::text AS id,m.account_id,m.channel,coalesce(m.last_interaction_at,m.created_at) AS at,
-   coalesce(m.subject,'')||' '||coalesce(m.body,'')||' '||coalesce(m.summary,'') AS text,${instagramOutboundSql('m')} AS is_instagram
-  FROM crm_messages m
-  WHERE ${includedOutbound('m')} AND (${direction!=='in'})
-   AND (${channel??null}::text IS NULL OR m.channel=${channel??null})
-   AND (${fromAt}::timestamptz IS NULL OR coalesce(m.last_interaction_at,m.created_at)>=${fromAt})
-   AND (${toAt}::timestamptz IS NULL OR coalesce(m.last_interaction_at,m.created_at)<${toAt})
-   AND (${matches('m.subject')} OR ${matches('m.body')} OR ${matches('m.summary')})
-  UNION ALL
-  SELECT 'in',i.id::text,i.account_id,i.channel,i.received_at,coalesce(i.subject,'')||' '||coalesce(i.text_body,''),${instagramInboundSql('i')}
-  FROM crm_inbound_messages i
-  WHERE ${listedInbound('i')} AND (${direction!=='out'}) -- dismissed is detail-only
-   AND (${channel??null}::text IS NULL OR i.channel=${channel??null})
-   AND (${fromAt}::timestamptz IS NULL OR i.received_at>=${fromAt})
-   AND (${toAt}::timestamptz IS NULL OR i.received_at<${toAt})
-   AND (${matches('i.subject')} OR ${matches('i.text_body')})
- )
- SELECT h.kind,h.id,h.account_id::text AS "accountId",a.nombre AS "accountName",h.channel,h.is_instagram AS "isInstagram",h.at,h.text,${cursorAt(sql`h.at`)} AS "cursorAt"
- FROM hits h JOIN crm_accounts a ON a.id=h.account_id
- WHERE ${visibleRow(user,seesAll)}
-  ${cursor?sql`AND (h.at,h.id,h.kind)<(${cursor.at}::text::timestamptz,${cursor.id},${cursor.kind})`:sql``}
- ORDER BY h.at DESC,h.id DESC,h.kind DESC
- LIMIT ${limit+1}`.execute(db);
-}

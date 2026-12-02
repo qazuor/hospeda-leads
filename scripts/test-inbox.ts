@@ -4,18 +4,16 @@ import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type A
 import {get as businessesGET} from '../src/endpoints/inbox_businesses';
 import {get as threadsGET} from '../src/endpoints/inbox_threads';
 import {get as threadGET} from '../src/endpoints/inbox_thread';
-import {get as searchGET} from '../src/endpoints/inbox_search';
 
 /**
  * Spec 111 T-213: the Bandeja without managements. Businesses list with pending and unread counts (crm_communication_reads),
- * conversations grouped by business and channel, opening a business marks it read, detail and search without `leadId`,
+ * conversations grouped by business and channel, opening a business marks it read, detail without `leadId` (the message search endpoint was removed: no caller after spec 111),
  * visibility by business responsible (archived only for its own seller or an admin, deleted for nobody), keyset cursors.
  */
 
 type BusinessRow={accountId:string;pendingCount:number;unreadCount:number;lastDirection:string;lastPreview:string};
 type ThreadsRow={channel:string;pendingCount:number;messageCount:number;[key:string]:unknown};
 type ThreadItem={id:string;kind:string;dismissed:boolean;replyAvailable:boolean;replyRestricted:boolean;voided:boolean};
-type SearchRow={id:string;kind:string;accountId:string;[key:string]:unknown};
 type Page<T>={rows:T[];nextCursor:string|null};
 type Handler=(r:Request)=>Promise<Response>;
 
@@ -43,7 +41,7 @@ async function allPages<T>(handler:Handler,user:TestUser,query:Record<string,str
 try{
  const admin=await makeUser({role:'admin',tag:'inbox-admin'}),seller=await makeUser({role:'user',tag:'inbox-seller'}),other=await makeUser({role:'user',tag:'inbox-other'}),pager=await makeUser({role:'user',tag:'inbox-pager'});
  const anonymous={...seller,cookie:''};
- for(const [handler,query] of [[businessesGET,{}],[threadsGET,{accountId:'1'}],[threadGET,{accountId:'1',channel:'email'}],[searchGET,{q:'precio'}]] as const)assert.equal((await call(handler,{user:anonymous,query})).status,401);
+ for(const [handler,query] of [[businessesGET,{}],[threadsGET,{accountId:'1'}],[threadGET,{accountId:'1',channel:'email'}]] as const)assert.equal((await call(handler,{user:anonymous,query})).status,401);
 
  const main=await makeAccount({nombre:'Inbox fixture '+stamp,assignedUserEmail:seller.email}),foreign=await makeAccount({nombre:'Inbox foreign '+stamp,assignedUserEmail:other.email});
  const archivedOwn=await makeAccount({assignedUserEmail:seller.email,archived:true}),archivedForeign=await makeAccount({assignedUserEmail:other.email,archived:true});
@@ -125,12 +123,5 @@ try{
  await read(threadGET,seller,{accountId:tied,channel:'email',cursor:businessCursor},400,'business cursor on the detail');
  await read(businessesGET,seller,{cursor:'broken'},400,'malformed cursor');
 
- // Search: accent-insensitive, business visibility, no management fields.
- const hits=(await read<Page<SearchRow>>(searchGET,seller,{q:'precio',limit:'100'})).rows;
- assert(hits.some(h=>h.accountId===main),'Accent-insensitive search');assert(hits.every(h=>!('leadId' in h)&&!('leadTitle' in h)),'Spec 111: no management in search');
- assert(!(await read<Page<SearchRow>>(searchGET,seller,{q:'foreign searchable',limit:'100'})).rows.length,'A seller never finds another seller business');
- assert((await read<Page<SearchRow>>(searchGET,admin,{q:'foreign searchable',scope:'all',limit:'100'})).rows.some(h=>h.accountId===foreign),'Admin scope=all finds it');
- assert.equal((await read<{queryTooShort:boolean}>(searchGET,seller,{q:'ab'})).queryTooShort,true);
- assert(!(await read<Page<SearchRow>>(searchGET,admin,{q:'trashed business fixture',scope:'all',limit:'100'})).rows.length,'Deleted businesses are out of search');
- console.log('Inbox (spec 111): business list with pending and unread counts, channel conversations, read on open, detail permissions, voided and restrictions, cursors and search passed');
+ console.log('Inbox (spec 111): business list with pending and unread counts, channel conversations, read on open, detail permissions, voided and restrictions, cursors passed');
 }finally{await finish();}

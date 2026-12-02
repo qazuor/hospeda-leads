@@ -21,7 +21,6 @@ import {get as communicationGET,post as communicationPOST,seen as communicationS
 import {get as inboxBusinessesGET} from '../endpoints/inbox_businesses';
 import {get as inboxThreadsGET} from '../endpoints/inbox_threads';
 import {get as inboxThreadGET} from '../endpoints/inbox_thread';
-import {get as inboxSearchGET} from '../endpoints/inbox_search';
 import {post as inboundEmailPOST,addresses as inboundAddressesGET,reviewGET as inboundReviewGET,unmatchedGET as inboundUnmatchedGET,assignPOST as inboundAssignPOST,dismissPOST as inboundDismissPOST,restorePOST as inboundRestorePOST,rescanPOST as inboundRescanPOST} from '../endpoints/inbound';
 import {verify as instagramVerify,post as instagramPOST,integrationGET as instagramIntegrationGET,integrationPOST as instagramIntegrationPOST} from '../endpoints/inboundInstagram';
 import {context as userscriptContext,status as userscriptStatus,register as userscriptRegister,tokenList as userscriptTokenList,tokenCreate as userscriptTokenCreate,tokenRevoke as userscriptTokenRevoke,templates as userscriptTemplates,materials as userscriptMaterials,materialAdd as userscriptMaterialAdd,materialRemove as userscriptMaterialRemove,materialFile as userscriptMaterialFile,prepare as userscriptPrepare,dispatch as userscriptDispatch,outcome as userscriptOutcome,preferences as userscriptPreferences,autoRegistrations as userscriptAutoRegistrations,voidRegistration as userscriptVoid,badges as userscriptBadges,instagramThread as userscriptInstagramThread,instagramThreadStale as userscriptInstagramThreadStale,instagramThreads as userscriptInstagramThreads,presence as userscriptPresence} from '../endpoints/userscript';
@@ -85,7 +84,6 @@ app.get('/_api/communication',c=>communicationGET(c.req.raw));
 app.get('/_api/inbox/businesses',c=>inboxBusinessesGET(c.req.raw));
 app.get('/_api/inbox/threads',c=>inboxThreadsGET(c.req.raw));
 app.get('/_api/inbox/thread',c=>inboxThreadGET(c.req.raw));
-app.get('/_api/inbox/search',c=>inboxSearchGET(c.req.raw));
 app.post('/_api/communication',c=>communicationPOST(c.req.raw));
 app.post('/_api/communication/seen',c=>communicationSeenPOST(c.req.raw));
 app.post('/_api/brevo/events',c=>brevoWebhook(c.req.raw));
