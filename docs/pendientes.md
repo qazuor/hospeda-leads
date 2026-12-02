@@ -6,6 +6,10 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
+- **Specs aparte, decididas por el propietario el 02/12/2026 al acotar la spec 111 (rediseño sin gestiones):** hay que hacerlas después de la 111.
+  1. **Avisos por mail:** preferencias por usuario con un interruptor «En el CRM» y otro «Por mail» para cada evento (un negocio te responde, el admin te asigna una tarea, tenés tareas para hoy, una tarea se venció, el admin confirma una venta, te aprueban o rechazan un pedido de negocio, te asignan un negocio nuevo, resumen diario). Requiere envíos por Brevo y un proceso programado para resúmenes y vencimientos. Mockup: tablero «15 · Configuración» del canvas del rediseño.
+  2. **Mis ganancias reales:** próximos cobros reales del vendedor (fechas de pago de cada cliente desde la plataforma Hospeda, marcas del admin para ficha completa, complementos y subas). Se une con lo pendiente de la spec 110. Mockup: tablero «14 · Ganancias», pestaña «Mis ganancias».
+
 - **Spec 110 post MVP:** firma con fecha y versión visibles en el simulador y la guía, con historial de cambios de política (D8); varias filas de complementos y subas; tema de ayuda en la guía de usuario. Después, en una spec aparte, ganancias reales: datos de cobros desde la plataforma Hospeda (API o lectura de su base), marca del admin para fichas, complementos y subas, y vista de liquidación. Promover a `main` cuando el propietario lo pida.
 
 - **Spec 109 «Mis estadísticas» en `staging`:** endpoint #377, página #378 y guía. Falta: medir `my_stats` con datos de volumen real (no hubo `EXPLAIN` con producción) y promover a `main` cuando el propietario lo pida.
