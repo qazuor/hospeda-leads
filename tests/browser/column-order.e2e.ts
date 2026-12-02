@@ -1,6 +1,6 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
 
-async function login(page:Page){await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);}
+async function login(page:Page){await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);}
 /** Left edge of a visible table header, found by its accessible name (business headers append «Cambiar ancho de …»). */
 async function headerX(page:Page,label:string){const box=await page.getByRole('columnheader',{name:new RegExp('^'+label+'( Cambiar ancho|$)')}).first().boundingBox();expect(box,`header ${label}`).not.toBeNull();return box!.x;}
 async function headerNames(page:Page){return page.getByRole('columnheader').evaluateAll(nodes=>nodes.map(node=>node.textContent?.trim()??''));}

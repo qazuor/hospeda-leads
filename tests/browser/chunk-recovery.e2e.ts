@@ -6,7 +6,7 @@ test('A stale lazy chunk reloads exactly once and then shows a recoverable fallb
   await page.getByLabel('Email', {exact: true}).fill('admin@example.com');
   await page.getByLabel('Contraseña', {exact: true}).fill('test-password-123');
   await page.getByRole('button', {name: 'Ingresar', exact: true}).click();
-  await expect(page).toHaveURL(/\/my-day$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('main:not([role="status"])')).toBeVisible();
   let chunkRequests = 0, loads = 0;
   await page.route(/\/assets\/guide-[^/]+\.js$/, route => {
@@ -35,7 +35,7 @@ test('A failed Hoy view recovers when the seller goes back to another view', asy
   await page.getByLabel('Email', {exact: true}).fill('admin@example.com');
   await page.getByLabel('Contraseña', {exact: true}).fill('test-password-123');
   await page.getByRole('button', {name: 'Ingresar', exact: true}).click();
-  await expect(page).toHaveURL(/\/my-day$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('tab', {name: 'Lista', exact: true})).toHaveAttribute('aria-selected', 'true');
   await page.route(/\/assets\/reactivation-[^/]+\.js$/, route => route.abort());
   // A reload already happened recently, so the boundary must recover in place (no second reload).
@@ -47,7 +47,7 @@ test('A failed Hoy view recovers when the seller goes back to another view', asy
   await expect(page.getByText('Algo salió mal al mostrar esta pantalla.')).toBeVisible({timeout: 20000});
   // Same pathname, different ?view: the route error boundary must reset.
   await page.goBack();
-  await expect(page).toHaveURL(/\/my-day$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText('Algo salió mal al mostrar esta pantalla.')).toHaveCount(0);
   await expect(page.getByRole('tab', {name: 'Lista', exact: true})).toHaveAttribute('aria-selected', 'true');
   expect(loads).toBe(0);

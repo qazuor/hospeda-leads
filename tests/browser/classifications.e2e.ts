@@ -7,7 +7,7 @@ test('Classification catalogs stay focused and commercial settings have their ow
   await page.getByLabel('Email', {exact: true}).fill('admin@example.com');
   await page.getByLabel('Contraseña', {exact: true}).fill('test-password-123');
   await page.getByRole('button', {name: 'Ingresar', exact: true}).click();
-  await expect(page).toHaveURL(/\/my-day$/);
+  await expect(page).toHaveURL(/\/$/);
   await page.goto('/settings?section=classifications');
   await expect(page.getByRole('heading', {name: 'Clasificaciones de negocios'})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Tipos de tareas y actividades'})).toHaveCount(0);

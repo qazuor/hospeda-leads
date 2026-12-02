@@ -4,7 +4,7 @@ import {basePreferences} from '../../src/helpers/businessListPreferences';
 for(const width of [1280,390,320])test(`remaining screens fit both themes at ${width}px`,async({page})=>{
  test.setTimeout(180000);await page.setViewportSize({width,height:844});await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));await page.route('https://fonts.googleapis.com/**',route=>route.abort());
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
  for(const dark of [false,true]){
   await page.evaluate(dark=>localStorage.setItem('hospeda-theme-mode',dark?'dark':'light'),dark);
   for(const route of ['my-day','agenda','templates','sales-material','settings','trash','guide']){
@@ -69,7 +69,7 @@ for(const width of [1280,390])for(const dark of [false,true])test(`badges and pl
 // U-30: phones get full-screen editors, 44px targets in Negocios, and inline errors that stay out of the field name.
 test('phones: Negocios controls are 44px and editors are bottom sheets with the error outside the field name',async({page})=>{
  test.setTimeout(120000);await page.setViewportSize({width:390,height:844});await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));await page.route('https://fonts.googleapis.com/**',route=>route.abort());
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
  await page.goto('/accounts');await expect(page.locator('article[data-business-id]').first()).toBeVisible();
  const small=()=>page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('main a[href],main button,header a[href],header button')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden'&&!el.closest('[data-sonner-toast]')&&(r.height<43.5||r.width<43.5)}).map(el=>`${el.tagName} ${el.getAttribute('aria-label')||el.textContent?.trim().slice(0,30)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`));
  expect(await small(),'every visible button and link in Negocios is a 44px target').toEqual([]);

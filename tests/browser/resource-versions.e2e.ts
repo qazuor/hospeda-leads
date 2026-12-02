@@ -8,7 +8,7 @@ test('material versions and Mantine retirement persist through the real API', as
   await page.getByLabel('Email', { exact: true }).fill('admin@example.com');
   await page.getByLabel('Contraseña', { exact: true }).fill('test-password-123');
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
-  await expect(page).toHaveURL(/my-day$/);
+  await expect(page).toHaveURL(/\/$/);
   const id = crypto.randomUUID(), title = 'Versiones E2E ' + Date.now();
   const mutate = async (input: unknown) => page.evaluate(async body => {
     const response = await fetch('/_api/resources', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ json: body }) });

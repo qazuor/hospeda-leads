@@ -10,7 +10,7 @@ test('account with two contacts and independent opportunities preserves lead and
   await page.getByLabel('Email',{exact:true}).fill('admin@example.com');
   await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');
   await page.getByRole('button',{name:'Ingresar',exact:true}).click();
-  await expect(page).toHaveURL(/\/my-day$/);await page.goto("/accounts");
+  await expect(page).toHaveURL(/\/$/);await page.goto("/accounts");
   await expect(page.getByRole('heading',{name:'Negocios',exact:true})).toBeVisible();
   await expect(page.getByRole('link',{name:'Negocios',exact:true})).toBeVisible();
   await page.getByRole('navigation',{name:'Navegación principal'}).getByRole('link',{name:'Negocios',exact:true}).click();

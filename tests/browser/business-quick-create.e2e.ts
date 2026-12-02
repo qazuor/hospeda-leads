@@ -3,7 +3,7 @@ import superjson from 'superjson';
 
 test('Nuevo negocio warns about similar businesses, blocks No contactar duplicates and saves the person as Principal without a management',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
  async function api(endpoint:string,body?:unknown){const r=await page.evaluate(async({endpoint,body})=>{const response=await fetch('/_api/'+endpoint,body?{method:'POST',body,headers:{'Content-Type':'application/json'}}:{});return {status:response.status,text:await response.text()};},{endpoint,body:body===undefined?undefined:superjson.stringify(body)});expect(r.status,r.text).toBe(200);return superjson.parse<any>(r.text);}
  const name='Cabañas Alta Rápida '+Date.now();
  const existing=(await api('commercial',{action:'account_save',nombre:name,ciudad:'Colón',assignedUserEmail:'admin@example.com'})).id as string;
@@ -42,7 +42,7 @@ test('Nuevo negocio warns about similar businesses, blocks No contactar duplicat
 
 test('A person phone shared with a No contactar business only warns: the seller acknowledges it and the business is created',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
  await page.route('**/_api/business/duplicate-check?**',route=>route.fulfill({status:200,contentType:'application/json',body:superjson.stringify({candidates:[{id:'999998',nombre:'Hostería Silenciosa',ciudad:'Colón',doNotContact:true,archived:false,deleted:false,reasons:['Teléfono de la persona compartido'],canOpen:false,blocking:false}]})}));
  const name='Alta con aviso '+Date.now();
  await page.goto('/accounts');await page.getByRole('button',{name:'Nuevo negocio',exact:true}).click();

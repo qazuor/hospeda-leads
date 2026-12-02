@@ -6,7 +6,7 @@ import superjson from 'superjson';
 // scripts/test-inbound-unmatched.ts. Nothing here writes to the database.
 async function login(page:Page){
  await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
 }
 const send=(route:Route,data:unknown)=>route.fulfill({status:200,contentType:'application/json',body:superjson.stringify(data)});
 const at=new Date('2026-10-30T17:05:00.000Z');

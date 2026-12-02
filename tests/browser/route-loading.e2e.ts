@@ -7,7 +7,7 @@ test('Slow navigation keeps the loading notice aligned with page content', async
   await page.getByLabel('Email', {exact: true}).fill('admin@example.com');
   await page.getByLabel('Contraseña', {exact: true}).fill('test-password-123');
   await page.getByRole('button', {name: 'Ingresar', exact: true}).click();
-  await expect(page).toHaveURL(/\/my-day$/);
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('main:not([role="status"])')).toBeVisible();
   let release!: () => void;
   const gate = new Promise<void>(resolve => {release = resolve;});
