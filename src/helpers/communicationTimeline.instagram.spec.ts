@@ -5,8 +5,8 @@ import {ECHO_STATUS} from './instagramChannel';
 
 // Spec 92: Instagram chats opened from the composer.
 const now=new Date('2026-10-27T15:00:00Z').getTime();
-const message=(over:Partial<Message>&{id:string}):Message=>({accountId:'5',leadId:null,contactId:null,channel:'social',destinationDetail:'instagram',recipient:'@hotel.sol',recipientName:'Hotel Sol',subject:'',body:'Hola',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'ana@example.com',activityId:null,outboxId:null,taskId:null,status:'instagram_opened',revision:1,lastInteractionAt:new Date(now-60_000),lastActorEmail:null,createdAt:new Date(now-120_000),updatedAt:new Date(now-60_000),...over});
-const inbound=(over:Partial<InboundMessage>={}):InboundMessage=>({id:'in1',channel:'social',channelDetail:'instagram',receivedAt:new Date(now),fromAddress:'@hotel.sol',fromName:'Hotel Sol',subject:'',textBody:'Hola',status:'pending_review',isAutomatic:false,matchMethod:'instagram_handle',leadId:null,contextName:'General',linkedMessageId:null,responseId:null,attachments:[],canReply:false,replyAvailable:false,replyRestricted:false,...over});
+const message=(over:Partial<Message>&{id:string}):Message=>({accountId:'5',contactId:null,channel:'social',destinationDetail:'instagram',recipient:'@hotel.sol',recipientName:'Hotel Sol',subject:'',body:'Hola',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'ana@example.com',activityId:null,outboxId:null,taskId:null,status:'instagram_opened',revision:1,lastInteractionAt:new Date(now-60_000),lastActorEmail:null,createdAt:new Date(now-120_000),updatedAt:new Date(now-60_000),...over});
+const inbound=(over:Partial<InboundMessage>={}):InboundMessage=>({id:'in1',channel:'social',channelDetail:'instagram',receivedAt:new Date(now),fromAddress:'@hotel.sol',fromName:'Hotel Sol',subject:'',textBody:'Hola',status:'pending_review',isAutomatic:false,matchMethod:'instagram_handle',linkedMessageId:null,responseId:null,attachments:[],canReply:false,replyAvailable:false,replyRestricted:false,...over});
 const recipients=(perfilInstagram:string|null)=>({account:{email:null,telefono:null,whatsapp:null,perfilInstagram},contacts:[]});
 
 describe('instagram_opened is an unconfirmed send',()=>{
@@ -68,8 +68,8 @@ describe('replyTarget for Instagram (spec 92 §2.1)',()=>{
   expect(replyTarget({item:inbound(),recipients:recipients(null),restrictions:[]})).toEqual({reason:'El negocio no tiene usuario de Instagram cargado: elegí el canal en «Contactar».'});
  });
  it('falls back with the restriction text for a business-level social or all restriction',()=>{
-  for(const channel of ['social','all'])expect(replyTarget({item:inbound(),recipients:recipients('hotel.sol'),restrictions:[{channel,contactId:null,leadId:null,liftedAt:null}]}).reason).toMatch(/restricción activa de Instagram/);
+  for(const channel of ['social','all'])expect(replyTarget({item:inbound(),recipients:recipients('hotel.sol'),restrictions:[{channel,contactId:null,liftedAt:null}]}).reason).toMatch(/restricción activa de Instagram/);
   // A lifted restriction, or one on a person or management, does not block the business username.
-  expect(replyTarget({item:inbound(),recipients:recipients('hotel.sol'),restrictions:[{channel:'social',contactId:null,leadId:null,liftedAt:new Date()},{channel:'social',contactId:'7',leadId:null},{channel:'whatsapp',contactId:null,leadId:null}]}).channel).toBe('instagram');
+  expect(replyTarget({item:inbound(),recipients:recipients('hotel.sol'),restrictions:[{channel:'social',contactId:null,liftedAt:new Date()},{channel:'social',contactId:'7'},{channel:'whatsapp',contactId:null}]}).channel).toBe('instagram');
  });
 });

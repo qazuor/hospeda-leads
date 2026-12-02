@@ -8,8 +8,8 @@ export const REAL_SEND_STATUSES=['manual_sent','accepted','delivery_confirmed','
 export const isRealSend=(status:string):boolean=>(REAL_SEND_STATUSES as readonly string[]).includes(status);
 
 type Person={readonly id:string|number;readonly phone?:string|null;readonly email?:string|null;readonly deletedAt?:unknown};
-type Sent={readonly id:string;readonly channel:string;readonly status:string;readonly recipient:string;readonly contactId:string|null;readonly leadId:string|null;readonly lastInteractionAt:Date|string|null;readonly createdAt:Date|string};
-type Inbound={readonly channel:string;readonly fromAddress:string;readonly contactId?:string|null;readonly linkedMessageId:string|null;readonly leadId:string|null;readonly receivedAt:Date|string};
+type Sent={readonly id:string;readonly channel:string;readonly status:string;readonly recipient:string;readonly contactId:string|null;readonly lastInteractionAt:Date|string|null;readonly createdAt:Date|string};
+type Inbound={readonly channel:string;readonly fromAddress:string;readonly contactId?:string|null;readonly linkedMessageId:string|null;readonly receivedAt:Date|string};
 
 /** Same address on a channel: phones by the identity rule of phoneIdentity.ts (same digits or same last 10), emails ignoring case. */
 export function sameAddress({channel,a,b}:{channel:string;a:string|null|undefined;b:string|null|undefined}):boolean{
@@ -31,10 +31,10 @@ export function inboundPerson({inbound,contacts}:{inbound:Inbound;contacts:reado
 
 const sentAt=(m:Sent)=>new Date(m.lastInteractionAt??m.createdAt).getTime();
 
-/** «Responde a»: real sends of the chosen management (all when none is chosen), never filtered by person; the chosen person's first, newest first. */
-export function replyCandidates<T extends Sent>({messages,leadId,contactId}:{messages:readonly T[];leadId:string;contactId:string}):T[]{
+/** «Responde a»: real sends of the business, never filtered by person; the chosen person's first, newest first (spec 111: no management filter). */
+export function replyCandidates<T extends Sent>({messages,contactId}:{messages:readonly T[];contactId:string}):T[]{
  const mine=(m:Sent)=>!!contactId&&String(m.contactId??'')===contactId?0:1;
- return messages.filter(m=>isRealSend(m.status)&&(!leadId||String(m.leadId??'')===leadId)).sort((a,b)=>mine(a)-mine(b)||sentAt(b)-sentAt(a));
+ return messages.filter(m=>isRealSend(m.status)).sort((a,b)=>mine(a)-mine(b)||sentAt(b)-sentAt(a));
 }
 
 /**
@@ -44,7 +44,7 @@ export function replyCandidates<T extends Sent>({messages,leadId,contactId}:{mes
 export function inboundLinkedSend({inbound,messages,hours}:{inbound:Inbound;messages:readonly Sent[];hours:number}):string{
  if(inbound.linkedMessageId)return inbound.linkedMessageId;
  const received=new Date(inbound.receivedAt).getTime(),from=received-hours*3600_000;
- const near=replyCandidates({messages,leadId:inbound.leadId??'',contactId:''}).filter(m=>m.channel===inbound.channel&&sentAt(m)>=from&&sentAt(m)<=received&&sameAddress({channel:inbound.channel,a:m.recipient,b:inbound.fromAddress}));
+ const near=replyCandidates({messages,contactId:''}).filter(m=>m.channel===inbound.channel&&sentAt(m)>=from&&sentAt(m)<=received&&sameAddress({channel:inbound.channel,a:m.recipient,b:inbound.fromAddress}));
  return near.length===1?near[0].id:'';
 }
 

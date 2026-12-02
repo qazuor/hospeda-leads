@@ -3,9 +3,9 @@ import type {CommunicationResponse,InboundMessage,Message} from '../endpoints/co
 import {isWaitingForScript,scriptWaitRemainingMs,atListLimit,buildCommunicationTimeline,isHiddenFromConversation,callResultLabel,sentTone,draftMessages,filterTimeline,managementChip,requiresAction,responseTagLabel,sentStatusLabel,timelineChannelLabel,timelineChips,visibleTimeline,withDaySeparators,type TimelineEntry} from './communicationTimeline';
 
 const at=(day:number,hour=12)=>new Date(`2026-10-${String(day).padStart(2,'0')}T${String(hour).padStart(2,'0')}:00:00-03:00`);
-const message=(over:Partial<Message>&{id:string}):Message=>({accountId:'5',leadId:null,contactId:null,channel:'whatsapp',recipient:'+5493442000000',recipientName:'Julia',subject:'',body:'',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'leo@example.com',activityId:null,outboxId:null,taskId:null,status:'manual_sent',revision:1,lastInteractionAt:at(1),lastActorEmail:null,createdAt:at(1),updatedAt:at(1),...over});
-const inbound=(over:Partial<InboundMessage>&{id:string}):InboundMessage=>({channel:'whatsapp',receivedAt:at(1),fromAddress:'+5493442000000',fromName:'Julia',subject:'',textBody:'Respuesta',status:'registered',isAutomatic:false,matchMethod:'phone',leadId:null,contextName:'General',linkedMessageId:null,responseId:null,attachments:[],canReply:false,replyAvailable:false,replyRestricted:false,...over});
-const response=(over:Partial<CommunicationResponse>&{id:string}):CommunicationResponse=>({leadId:null,channel:'call',category:'interested',summary:'Le interesa',exactText:null,actorEmail:'leo@example.com',occurredAt:at(1),contextName:'General',...over});
+const message=(over:Partial<Message>&{id:string}):Message=>({accountId:'5',contactId:null,channel:'whatsapp',recipient:'+5493442000000',recipientName:'Julia',subject:'',body:'',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'leo@example.com',activityId:null,outboxId:null,taskId:null,status:'manual_sent',revision:1,lastInteractionAt:at(1),lastActorEmail:null,createdAt:at(1),updatedAt:at(1),...over});
+const inbound=(over:Partial<InboundMessage>&{id:string}):InboundMessage=>({channel:'whatsapp',receivedAt:at(1),fromAddress:'+5493442000000',fromName:'Julia',subject:'',textBody:'Respuesta',status:'registered',isAutomatic:false,matchMethod:'phone',linkedMessageId:null,responseId:null,attachments:[],canReply:false,replyAvailable:false,replyRestricted:false,...over});
+const response=(over:Partial<CommunicationResponse>&{id:string}):CommunicationResponse=>({channel:'call',category:'interested',summary:'Le interesa',exactText:null,actorEmail:'leo@example.com',occurredAt:at(1),...over});
 const users=[{email:'leo@example.com',displayName:'Leandro'},{email:'sofia@example.com',displayName:'Sofía'}];
 const managements=[{id:'7',opportunityName:'Alta en Hospeda',assignedUserEmail:'leo@example.com'}];
 const keys=(entries:TimelineEntry[])=>entries.map(e=>e.key);
@@ -13,10 +13,10 @@ const keys=(entries:TimelineEntry[])=>entries.map(e=>e.key);
 /** The acceptance business of spec 90: every channel and state in one conversation. */
 const acceptance=()=>buildCommunicationTimeline({users,managements,
  messages:[
-  message({id:'mail',channel:'email',subject:'Propuesta',textBody:'Te paso la propuesta',status:'accepted',leadId:'7',lastInteractionAt:at(15,10)}),
+  message({id:'mail',channel:'email',subject:'Propuesta',textBody:'Te paso la propuesta',status:'accepted',lastInteractionAt:at(15,10)}),
   message({id:'call',channel:'call',status:'manual_no_contact',summary:'No atendió el fijo',lastInteractionAt:at(18,11)}),
   message({id:'wa',textBody:'¿Pudieron verla?',status:'manual_sent',autoRegistrationId:'reg-1',autoRegistrationUserEmail:'leo@example.com',lastInteractionAt:at(19,10)}),
-  message({id:'delegated',channel:'email',subject:'Datos',textBody:'Necesitamos fotos',status:'accepted',ownerEmail:'sofia@example.com',delegatedTaskId:'99',delegatedFromEmail:'leo@example.com',leadId:'7',lastInteractionAt:at(20,9)}),
+  message({id:'delegated',channel:'email',subject:'Datos',textBody:'Necesitamos fotos',status:'accepted',ownerEmail:'sofia@example.com',lastInteractionAt:at(20,9)}),
   message({id:'echo',channel:'social',ownerEmail:'instagram@hospeda',recipient:'@aguas',textBody:'Por mail es mejor',status:'manual_sent',lastInteractionAt:at(22,18)}),
   message({id:'draft',status:'draft',lastInteractionAt:null,createdAt:at(25,16),updatedAt:at(25,16)}),
   message({id:'opened',status:'whatsapp_opened',lastInteractionAt:at(25,17)}),
@@ -31,7 +31,7 @@ const acceptance=()=>buildCommunicationTimeline({users,managements,
  responses:[
   response({id:'r-mail',category:'later',occurredAt:at(16,9)}),
   response({id:'r-task',category:'interested',occurredAt:at(19,13),resolvedTaskTitles:['Seguimiento de la propuesta']}),
-  response({id:'r-free',category:'information',occurredAt:at(24,10),leadId:'7',contextName:'Alta en Hospeda'}),
+  response({id:'r-free',category:'information',occurredAt:at(24,10)}),
  ]});
 
 describe('buildCommunicationTimeline',()=>{
@@ -51,30 +51,25 @@ describe('buildCommunicationTimeline',()=>{
   expect(wa?.kind==='received'&&wa.tags.map(t=>t.label)).toEqual(['Respuesta registrada · Respondió, le interesa · completó la tarea «Seguimiento de la propuesta»']);
   expect(entries.filter(e=>e.kind==='response').map(e=>e.key)).toEqual(['response:r-free']);
  });
- it('shows a response without message as an event with its management chip',()=>{
+ it('shows a response without message as an event, without a management chip (spec 111)',()=>{
   const free=acceptance().find(e=>e.key==='response:r-free');
   expect(free?.kind==='response'&&free.text).toBe('Respuesta registrada sin mensaje · Pidió información');
-  expect(free?.context).toBe('Gestión: Alta en Hospeda');
+  expect(free?.managementId).toBeNull();
  });
- it('names delegated senders, the Instagram echo and honest statuses',()=>{
+ it('names the owner (no delegation in spec 111), the Instagram echo and honest statuses',()=>{
   const entries=acceptance();
   const delegated=entries.find(e=>e.key==='out:delegated'),echo=entries.find(e=>e.key==='out:echo'),mail=entries.find(e=>e.key==='out:mail'),wa=entries.find(e=>e.key==='out:wa');
-  expect(delegated?.kind==='sent'&&delegated.sender).toBe('Sofía, por delegación de Leandro');
+  expect(delegated?.kind==='sent'&&delegated.sender).toBe('Sofía');
   expect(echo?.kind==='sent'&&[echo.sender,echo.channelLabel,echo.status]).toEqual(['Instagram de Hospeda','Instagram','Enviado desde la app de Instagram de Hospeda · registrado automáticamente']);
   expect(mail?.kind==='sent'&&mail.status).toBe('Email aceptado por proveedor · entrega no confirmada');
   expect(sentStatusLabel({channel:'whatsapp',ownerEmail:'leo@example.com',status:'whatsapp_opened'})).toBe('WhatsApp abierto · envío no confirmado');
-  expect(mail?.context).toBe('Gestión: Alta en Hospeda');
-  expect(wa?.context).toBe('Sin gestión');
+  expect([mail?.managementId,wa?.managementId]).toEqual([null,null]);
  });
  it('labels WhatsApp user-script confirmations by source while preserving manual and Instagram labels',()=>{
   expect(sentStatusLabel(message({id:'wa',externalId:'wamid.1',confirmationSource:'userscript'}))).toBe('Enviado · confirmado por el script de WhatsApp');
   expect(sentStatusLabel(message({id:'linked-manual',externalId:'wamid.2',confirmationSource:'manual'}))).toBe('Envío confirmado manualmente');
   expect(sentStatusLabel(message({id:'manual',externalId:null}))).toBe('Envío confirmado manualmente');
   expect(sentStatusLabel(message({id:'ig',channel:'social',destinationDetail:'instagram',externalId:'mid.1',confirmationSource:'instagram'}))).toBe('Enviado · confirmado por Instagram');
- });
- it('falls back to the management owner for a delegated send without the journal owner',()=>{
-  const [entry]=buildCommunicationTimeline({users,managements,messages:[message({id:'d',ownerEmail:'sofia@example.com',delegatedTaskId:'1',delegatedFromEmail:null,leadId:'7'})]});
-  expect(entry.kind==='sent'&&entry.sender).toBe('Sofía, por delegación de Leandro');
  });
  it('turns calls into events with a call result, never «Envío confirmado manualmente»',()=>{
   const call=acceptance().find(e=>e.key==='call:call');
@@ -159,11 +154,9 @@ describe('requiresAction and drafts',()=>{
 });
 
 describe('labels',()=>{
- it('words the response tag, management chip and sent status',()=>{
+ it('words the response tag and sent status',()=>{
   expect(responseTagLabel({category:'later',resolvedTaskTitles:['A','B']})).toBe('Respuesta registrada · Pidió que lo contacte más adelante · completó las tareas «A», «B»');
   expect(responseTagLabel({category:'rejected'})).toBe('Respuesta registrada · No le interesa');
-  expect(managementChip({leadId:'9',name:'General',managements:[]})).toBe('Gestión: Gestión #9');
-  expect(managementChip({leadId:null,managements})).toBe('Sin gestión');
   expect(sentStatusLabel({channel:'social',ownerEmail:'leo@example.com',status:'manual_sent'})).toBe('Envío confirmado manualmente');
  });
 });

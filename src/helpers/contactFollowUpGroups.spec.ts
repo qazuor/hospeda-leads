@@ -3,25 +3,24 @@ import type {ContactFollowUps,PendingOutcome} from '../endpoints/communication.s
 import {businessPendingHref,groupOutcomeFollowUps,outcomeGroupKey,pendingCount} from './contactFollowUpGroups';
 
 const at=(minutes:number)=>new Date(Date.UTC(2026,9,30,12,0)-minutes*60_000);
-const item=(id:string,over:Partial<PendingOutcome>={}):PendingOutcome=>({id,accountId:'5',accountName:'Hotel Sol',leadId:'7',opportunityName:'Alta',contactId:null,channel:'whatsapp',status:'manual_sent',purpose:null,recipientName:'Julia',lastInteractionAt:at(10),delegatedTaskId:null,...over});
+const item=(id:string,over:Partial<PendingOutcome>={}):PendingOutcome=>({id,accountId:'5',accountName:'Hotel Sol',contactId:null,channel:'whatsapp',status:'manual_sent',purpose:null,recipientName:'Julia',lastInteractionAt:at(10),...over});
 const list=(items:PendingOutcome[],count=items.length,groupCount=count)=>({items,count,groupCount});
 const followUps=(over:Partial<ContactFollowUps>={}):ContactFollowUps=>({unconfirmed:list([]),outcomes:list([]),expired:{unconfirmed:list([]),outcomes:list([])},...over});
 
-describe('groupOutcomeFollowUps (spec 100 §6)',()=>{
- it('groups by business, management and delegated task, newest group first, items newest first',()=>{
-  const items=[item('a',{lastInteractionAt:at(30)}),item('b',{leadId:null,opportunityName:null,lastInteractionAt:at(5)}),item('c',{lastInteractionAt:at(1)}),item('d',{delegatedTaskId:'99',lastInteractionAt:at(2)}),item('e',{accountId:'6',lastInteractionAt:at(3)})];
+describe('groupOutcomeFollowUps (spec 100 §6, spec 111)',()=>{
+ it('groups by business, newest group first, items newest first',()=>{
+  const items=[item('a',{lastInteractionAt:at(30)}),item('b',{accountId:'7',accountName:'Posada',lastInteractionAt:at(5)}),item('c',{lastInteractionAt:at(1)}),item('e',{accountId:'6',lastInteractionAt:at(3)})];
   const groups=groupOutcomeFollowUps({items});
-  expect(groups.map(g=>g.items.map(i=>i.id))).toEqual([['c','a'],['d'],['e'],['b']]);
-  expect(groups[0]).toMatchObject({key:outcomeGroupKey(items[0]),accountId:'5',leadId:'7',opportunityName:'Alta',delegatedTaskId:null});
+  expect(groups.map(g=>g.items.map(i=>i.id))).toEqual([['c','a'],['e'],['b']]);
+  expect(groups[0]).toMatchObject({key:outcomeGroupKey(items[0]),accountId:'5',accountName:'Hotel Sol',total:2});
   expect(groups[0].newest.id).toBe('c');
-  expect(groups[3]).toMatchObject({leadId:null,opportunityName:null});
  });
  it('breaks ties between groups and between items by id, newest id first (same order as the server)',()=>{
-  const same=at(4),groups=groupOutcomeFollowUps({items:[item('a1',{leadId:'1',lastInteractionAt:same}),item('b1',{leadId:'2',lastInteractionAt:same}),item('a2',{leadId:'1',lastInteractionAt:same})]});
+  const same=at(4),groups=groupOutcomeFollowUps({items:[item('a1',{accountId:'1',lastInteractionAt:same}),item('b1',{accountId:'2',lastInteractionAt:same}),item('a2',{accountId:'1',lastInteractionAt:same})]});
   expect(groups.map(g=>g.items.map(i=>i.id))).toEqual([['b1'],['a2','a1']]);
  });
- it('keeps one «Sin gestión» group per business and returns nothing for no items',()=>{
-  expect(groupOutcomeFollowUps({items:[item('x',{leadId:null}),item('y',{leadId:null,accountId:'6'})]}).length).toBe(2);
+ it('uses the server group total when it passes the loaded items and returns nothing for no items',()=>{
+  expect(groupOutcomeFollowUps({items:[item('x',{groupTotal:12})]})[0].total).toBe(12);
   expect(groupOutcomeFollowUps({items:[]})).toEqual([]);
  });
 });

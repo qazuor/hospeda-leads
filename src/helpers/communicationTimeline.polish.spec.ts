@@ -4,32 +4,20 @@ import {actionSummary,buildCommunicationTimeline,clampLinesFor,estimatedLines,fi
 
 // Spec 91: management filter, «Nuevo desde tu última visita», clamping, the «Requiere acción» summary and «Responder».
 const at=(day:number,hour=12)=>new Date(`2026-10-${String(day).padStart(2,'0')}T${String(hour).padStart(2,'0')}:00:00-03:00`);
-const message=(over:Partial<Message>&{id:string}):Message=>({accountId:'5',leadId:null,contactId:null,channel:'whatsapp',recipient:'+5493442000000',recipientName:'Julia',subject:'',body:'',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'leo@example.com',activityId:null,outboxId:null,taskId:null,status:'manual_sent',revision:1,lastInteractionAt:at(1),lastActorEmail:null,createdAt:at(1),updatedAt:at(1),...over});
-const inbound=(over:Partial<InboundMessage>&{id:string}):InboundMessage=>({channel:'whatsapp',receivedAt:at(1),fromAddress:'+54 9 3442 000000',fromName:'Julia',subject:'',textBody:'Respuesta',status:'registered',isAutomatic:false,matchMethod:'phone',leadId:null,contextName:'General',linkedMessageId:null,responseId:null,attachments:[],canReply:false,replyAvailable:false,replyRestricted:false,...over});
-const response=(over:Partial<CommunicationResponse>&{id:string}):CommunicationResponse=>({leadId:null,channel:'call',category:'interested',summary:'Le interesa',exactText:null,actorEmail:'leo@example.com',occurredAt:at(1),contextName:'General',...over});
+const message=(over:Partial<Message>&{id:string}):Message=>({accountId:'5',contactId:null,channel:'whatsapp',recipient:'+5493442000000',recipientName:'Julia',subject:'',body:'',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'leo@example.com',activityId:null,outboxId:null,taskId:null,status:'manual_sent',revision:1,lastInteractionAt:at(1),lastActorEmail:null,createdAt:at(1),updatedAt:at(1),...over});
+const inbound=(over:Partial<InboundMessage>&{id:string}):InboundMessage=>({channel:'whatsapp',receivedAt:at(1),fromAddress:'+54 9 3442 000000',fromName:'Julia',subject:'',textBody:'Respuesta',status:'registered',isAutomatic:false,matchMethod:'phone',linkedMessageId:null,responseId:null,attachments:[],canReply:false,replyAvailable:false,replyRestricted:false,...over});
+const response=(over:Partial<CommunicationResponse>&{id:string}):CommunicationResponse=>({channel:'call',category:'interested',summary:'Le interesa',exactText:null,actorEmail:'leo@example.com',occurredAt:at(1),...over});
 const managements=[{id:'7',opportunityName:'Alta en Hospeda'},{id:'8',opportunityName:'Renovación'}];
 
-describe('management filter (spec 91 §11)',()=>{
- const entries=buildCommunicationTimeline({managements,messages:[message({id:'a',leadId:'7'}),message({id:'b',leadId:'8',channel:'email',lastInteractionAt:at(2)})],inbound:[inbound({id:'c',receivedAt:at(3)})]});
- it('offers «Todas las gestiones», each management present and «Sin gestión», sorted by name',()=>{
-  expect(managementOptions(entries)).toEqual([{value:'all',label:'Todas las gestiones'},{value:'lead:7',label:'Alta en Hospeda'},{value:'lead:8',label:'Renovación'},{value:'none',label:'Sin gestión'}]);
+describe('no management context (spec 111)',()=>{
+ const entries=buildCommunicationTimeline({messages:[message({id:'a'}),message({id:'b',channel:'email',lastInteractionAt:at(2)})],inbound:[inbound({id:'c',receivedAt:at(3)})]});
+ it('never attaches a management to an entry, so the management filter is not offered',()=>{
+  expect(entries.map(e=>[e.managementId,e.managementName])).toEqual([[null,null],[null,null],[null,null]]);
+  expect(managementOptions(entries)).toEqual([]);
  });
- it('is not needed with a single distinct value, counting «Sin gestión» as one',()=>{
-  expect(managementOptions(buildCommunicationTimeline({managements,messages:[message({id:'a',leadId:'7'}),message({id:'b',leadId:'7'})]}))).toEqual([]);
-  expect(managementOptions(buildCommunicationTimeline({managements,messages:[message({id:'a'})],inbound:[inbound({id:'b'})]}))).toEqual([]);
-  expect(managementOptions(buildCommunicationTimeline({managements,messages:[message({id:'a',leadId:'7'})],inbound:[inbound({id:'b'})]})).map(o=>o.value)).toEqual(['all','lead:7','none']);
- });
- it('combines with the channel filter',()=>{
-  expect(filterTimeline(entries,'all','lead:7').map(e=>e.key)).toEqual(['out:a']);
-  expect(filterTimeline(entries,'all','none').map(e=>e.key)).toEqual(['in:c']);
-  expect(filterTimeline(entries,'whatsapp','none').map(e=>e.key)).toEqual(['in:c']);
-  expect(filterTimeline(entries,'email','lead:7')).toEqual([]);
+ it('keeps the channel filter',()=>{
   expect(filterTimeline(entries,'whatsapp').map(e=>e.key)).toEqual(['out:a','in:c']);
- });
- it('keeps the chip text and exposes the management only when there is one',()=>{
-  const [a,,c]=entries;
-  expect([a.managementId,a.managementName,a.context]).toEqual(['7','Alta en Hospeda','Gestión: Alta en Hospeda']);
-  expect([c.managementId,c.managementName,c.context]).toEqual([null,null,'Sin gestión']);
+  expect(filterTimeline(entries,'email').map(e=>e.key)).toEqual(['out:b']);
  });
 });
 

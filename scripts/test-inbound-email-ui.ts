@@ -15,15 +15,13 @@ const mutate=async(body:unknown,cookie:string,status=200)=>{const r=await post(n
 const review=async(cookie:string)=>{const r=await reviewGET(new Request('http://localhost/_api/inbound/review',{headers:{cookie}}));assert.equal(r.status,200);return (await parse(r)).rows as {id:string}[];};
 const assign=async(body:unknown,cookie:string)=>assignPOST(new Request('http://localhost/_api/inbound/assign',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify(body)}));
 async function inbound(accountId:string|null,status:'pending_review'|'unmatched',extra:{linkedMessageId?:string|null;automatic?:boolean}={}){const id=randomUUID();await sql`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,linked_message_id,match_method,from_address,from_name,subject,text_body,html_body,headers,is_automatic,received_at,status,source) VALUES(${id}::uuid,'email',${'ui-'+id+'@example.test'},${accountId},${extra.linkedMessageId??null},${accountId?'sender_email':'none'},'owner@example.test','Owner','Consulta','Hola, me interesa.\nGracias','<p>secret html</p>','{"messageId":"x"}'::jsonb,${extra.automatic??false},now(),${status},'email_worker')`.execute(db);return id;}
-const row=async(id:string)=>(await sql<{status:string;responseId:string|null;accountId:string|null;leadId:string|null;matchMethod:string;linkedMessageId:string|null}>`SELECT status,response_id AS "responseId",account_id::text AS "accountId",lead_id::text AS "leadId",match_method AS "matchMethod",linked_message_id::text AS "linkedMessageId" FROM crm_inbound_messages WHERE id=${id}::uuid`.execute(db)).rows[0];
+const row=async(id:string)=>(await sql<{status:string;responseId:string|null;accountId:string|null;matchMethod:string;linkedMessageId:string|null}>`SELECT status,response_id AS "responseId",account_id::text AS "accountId",match_method AS "matchMethod",linked_message_id::text AS "linkedMessageId" FROM crm_inbound_messages WHERE id=${id}::uuid`.execute(db)).rows[0];
 const journal=async(id:string,action:string)=>Number((await sql<{n:string}>`SELECT count(*)::text n FROM crm_communication_journal WHERE entity_type='inbound' AND entity_id=${id} AND action=${action}`.execute(db)).rows[0].n);
 
 const admin=await identity('admin'),seller=await identity('user'),other=await identity('user');
 try{
  const account=await db.insertInto('crmAccounts').values({nombre:`Zz inbound ui ${randomUUID()}`,ciudad:'Colón',email:`ui-${randomUUID()}@example.test`,assignedUserEmail:seller.user.email}).returningAll().executeTakeFirstOrThrow();
  const elsewhere=await db.insertInto('crmAccounts').values({nombre:`Zz inbound ui other ${randomUUID()}`,ciudad:'Colón',assignedUserEmail:other.user.email}).returningAll().executeTakeFirstOrThrow();
- const openStage=await db.selectFrom('crmStages').select('name').where('classification','=','open').executeTakeFirstOrThrow();
- const foreignLead=await db.insertInto('leads').values({accountId:elsewhere.id,nombre:elsewhere.nombre,estado:openStage.name}).returningAll().executeTakeFirstOrThrow();
  const foreignContact=await db.insertInto('crmContacts').values({accountId:elsewhere.id,name:'Otra persona'}).returningAll().executeTakeFirstOrThrow();
  const accountId=String(account.id);
  const pending=await inbound(accountId,'pending_review'),automatic=await inbound(accountId,'pending_review',{automatic:true});
@@ -63,13 +61,15 @@ try{
  assert.equal((await unmatchedGET(new Request('http://localhost/_api/inbound/unmatched',{headers:{cookie:seller.cookie}}))).status,403);
  const list=await parse(await unmatchedGET(new Request('http://localhost/_api/inbound/unmatched',{headers:{cookie:admin.cookie}})));assert(list.groups.some((g:any)=>g.messages.some((m:any)=>m.id===unmatched)),'Spec 103 D2: the message is listed inside its sender card');
  assert.equal((await assign({id:unmatched,accountId},seller.cookie)).status,403);
- assert.equal((await assign({id:unmatched,accountId,leadId:String(foreignLead.id)},admin.cookie)).status,400,'A management from another business is rejected');
  assert.equal((await assign({id:unmatched,accountId,contactId:String(foreignContact.id)},admin.cookie)).status,400,'A person from another business is rejected');
  assert.equal((await row(unmatched)).status,'unmatched');
  assert.equal((await assign({id:unmatched,accountId},admin.cookie)).status,200);
  const assigned=await row(unmatched);assert.equal(assigned.accountId,accountId);assert.equal(assigned.status,'pending_review');assert.equal(assigned.matchMethod,'manual');
  assert.equal(await journal(unmatched,'inbound_matched'),1);
  assert((await review(seller.cookie)).some(r=>r.id===unmatched),'A manually assigned email reaches the responsible seller');
+ // Spec 111: associating a non-automatic inbound notifies the business responsible once («Un negocio te responde»).
+ const notices=async(inboundId:string)=>(await sql<{userEmail:string}>`SELECT user_email AS "userEmail" FROM crm_notices WHERE kind='business_replied' AND link LIKE ${'%inbound='+inboundId}`.execute(db)).rows.map(n=>n.userEmail);
+ assert.deepEqual(await notices(unmatched),[seller.user.email],'The responsible seller gets one business_replied notice');
 
  // Moving an email to another business drops the link to the first business's message.
  const outbox=await db.insertInto('emailOutbox').values({recipientEmail:'owner@example.test',senderEmail:'seller@hospeda.test',senderName:'Seller',subject:'Hola',htmlBody:'<p>Hola</p>',textBody:'Hola',status:'accepted'}).returning('id').executeTakeFirstOrThrow();
@@ -77,24 +77,24 @@ try{
  const linked=await inbound(accountId,'pending_review',{linkedMessageId:message});
  assert.equal((await assign({id:linked,accountId:String(elsewhere.id)},admin.cookie)).status,200);
  assert.equal((await row(linked)).linkedMessageId,null,'Reassignment never keeps a link to another business message');
- // Spec 103 B3 (finding 16): the target must be a live business (not merged or in the trash) and a chosen management must be open.
+ assert.deepEqual(await notices(linked),[other.user.email],'Reassignment notifies the new responsible');
+
+ // Spec 103 B3 (finding 16): the target must be a live business (not merged or in the trash).
  // Archived blocks outputs, not inputs (decisiones.md), so an archived business is a valid target, as in the automatic matching.
  {
   const survivor=await db.insertInto('crmAccounts').values({nombre:`Zz inbound ui survivor ${randomUUID()}`,ciudad:'Colón',assignedUserEmail:seller.user.email}).returningAll().executeTakeFirstOrThrow();
   const merged=await db.insertInto('crmAccounts').values({nombre:`Zz inbound ui merged ${randomUUID()}`,ciudad:'Colón',assignedUserEmail:seller.user.email}).returningAll().executeTakeFirstOrThrow();await db.updateTable('crmAccounts').set({mergedIntoId:survivor.id}).where('id','=',merged.id).execute();
   const archivedTarget=await db.insertInto('crmAccounts').values({nombre:`Zz inbound ui archived ${randomUUID()}`,ciudad:'Colón',assignedUserEmail:seller.user.email,archivedAt:new Date()}).returningAll().executeTakeFirstOrThrow();
   const trashed=await db.insertInto('crmAccounts').values({nombre:`Zz inbound ui trashed ${randomUUID()}`,ciudad:'Colón',assignedUserEmail:seller.user.email,deletedAt:new Date()}).returningAll().executeTakeFirstOrThrow();
-  const closedStage=await db.selectFrom('crmStages').select('name').where('classification','=','won').executeTakeFirstOrThrow();
-  const closedLead=await db.insertInto('leads').values({accountId:account.id,nombre:account.nombre,estado:openStage.name,assignedUserEmail:seller.user.email}).returningAll().executeTakeFirstOrThrow();await sql`UPDATE leads SET estado=${closedStage.name} WHERE id=${closedLead.id}`.execute(db);
   const target=await inbound(null,'unmatched');
   const rejected=async(body:Record<string,unknown>,pattern:RegExp,why:string)=>{const r=await assign({id:target,...body},admin.cookie);const d=await parse(r);assert.equal(r.status,400,why);assert.match(String(d.error),pattern,why);};
   await rejected({accountId:String(merged.id)},/se fusionó con otro/,'A merged business is rejected');
   await rejected({accountId:String(trashed.id)},/papelera/,'A business in the trash is rejected');
   await rejected({accountId:'999999999999'},/papelera|no existe/,'A missing business is rejected with a readable error');
-  await rejected({accountId,leadId:String(closedLead.id)},/abierta/,'A closed management is rejected');
   assert.equal((await row(target)).status,'unmatched','Nothing moves on a rejection');assert.equal(await journal(target,'inbound_matched'),0);
   const ok=await assign({id:target,accountId:String(survivor.id)},admin.cookie);assert.equal(ok.status,200);assert.deepEqual(await parse(ok),{ok:true,accountName:survivor.nombre,accountCode:`H${survivor.id}`},'The answer names the business for the notice');
-  const after=await row(target);assert.deepEqual([after.status,after.responseId,after.leadId],['pending_review',null,null],'Associating is only the association: no response, no management');
+  const after=await row(target);assert.deepEqual([after.status,after.responseId],['pending_review',null],'Associating is only the association: no response');
+  assert.deepEqual(await notices(target),[seller.user.email],'Moving it into a business notifies its responsible');
   const toArchived=await inbound(null,'unmatched');const archivedOk=await assign({id:toArchived,accountId:String(archivedTarget.id)},admin.cookie);assert.equal(archivedOk.status,200,'An archived business accepts an incoming message');assert.equal((await row(toArchived)).accountId,String(archivedTarget.id));
  }
  console.log('Inbound email UI: payload without HTML/headers, Hoy visibility, register/dismiss permissions and idempotency, unmatched admin assignment and ownership checks passed');

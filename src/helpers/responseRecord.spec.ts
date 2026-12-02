@@ -3,8 +3,8 @@ import {inboundLinkedSend,inboundPerson,sameAddress} from './responseRecord';
 
 const received=new Date('2026-10-20T12:00:00Z');
 const hoursBefore=(h:number)=>new Date(received.getTime()-h*3600_000);
-const send=(id:string,at:Date,over:Record<string,unknown>={})=>({id,channel:'whatsapp',status:'manual_sent',recipient:'+54 9 3442 555111',contactId:null,leadId:'9',lastInteractionAt:at,createdAt:at,...over});
-const inbound=(over:Record<string,unknown>={})=>({channel:'whatsapp',fromAddress:'5493442555111',contactId:null,linkedMessageId:null,leadId:'9',receivedAt:received,...over});
+const send=(id:string,at:Date,over:Record<string,unknown>={})=>({id,channel:'whatsapp',status:'manual_sent',recipient:'+54 9 3442 555111',contactId:null,lastInteractionAt:at,createdAt:at,...over});
+const inbound=(over:Record<string,unknown>={})=>({channel:'whatsapp',fromAddress:'5493442555111',contactId:null,linkedMessageId:null,receivedAt:received,...over});
 const person=(id:string,over:Record<string,unknown>={})=>({id,phone:null,email:null,deletedAt:null,...over});
 
 describe('inboundLinkedSend (spec 99 §3.4)',()=>{

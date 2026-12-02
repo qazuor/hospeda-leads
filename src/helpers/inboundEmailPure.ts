@@ -20,7 +20,7 @@ export function senderAuthenticated(from:string,envelopeFrom:string|undefined,au
 }
 export function normalizeMessageId(value:string):string{return value.trim().replace(/^<|>$/g,'').trim();}
 export function isAutomaticEmail(headers:InboundEmail['headers']):boolean{return (!!headers.autoSubmitted&&headers.autoSubmitted.trim().toLowerCase()!=='no')||headers.xAutoreply!==undefined||headers.xAutorespond!==undefined||/^(auto_reply|bulk|junk)$/i.test(headers.precedence?.trim()??'');}
-export type MatchCandidate={accountId:string;leadId:string|null;contactId:string|null;messageId:string|null;method:'in_reply_to'|'references'|'sender_email'};
+export type MatchCandidate={accountId:string;contactId:string|null;messageId:string|null;method:'in_reply_to'|'references'|'sender_email'};
 export function chooseInboundMatch(candidates:{inReplyTo:MatchCandidate[];references:MatchCandidate[];sender:MatchCandidate[]}):MatchCandidate|null{
  // Evidence that points at several businesses stops matching: weaker evidence must not break the tie.
  for(const list of [candidates.inReplyTo,candidates.references,candidates.sender]){const accounts=new Map<string,MatchCandidate>();for(const item of list)accounts.set(item.accountId,item);if(accounts.size===1)return [...accounts.values()][0];if(accounts.size>1)return null;}

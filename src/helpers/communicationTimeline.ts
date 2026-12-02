@@ -62,11 +62,11 @@ export const managementChip=(input:{leadId:string|number|null|undefined;name?:st
  const name=managementName(input);
  return name==null?'Sin gestión':'Gestión: '+name;
 };
-/** The `context`, `managementId` and `managementName` of an entry (spec 91: the chip shows only when there is a management). */
-const managementOf=(input:{leadId:string|number|null|undefined;name?:string|null;managements:readonly TimelineManagement[]})=>{
- const name=managementName(input);
- return {context:name==null?'Sin gestión':'Gestión: '+name,managementId:name==null?null:String(input.leadId),managementName:name};
-};
+/**
+ * The `context`, `managementId` and `managementName` of every entry. Spec 111: there are no managements, so no entry carries one and
+ * the management chip and filter stay hidden; the fields remain for the legacy panel until the Phase 3 UI drops them.
+ */
+const NO_MANAGEMENT={context:'Sin gestión',managementId:null,managementName:null} as const;
 /** Tag under a received message. */
 export type TimelineTag={kind:'review'|'replied'|'response'|'dismissed'|'automatic'|'auto_registered'|'voided';label:string};
 /** Spec 99 §3.5: «Por revisar» is `pending_review` without a CRM reply with evidence of sending (`repliedAt`, same rule as inboundReview.ts). */
@@ -86,14 +86,8 @@ export type TimelineEntry=ReceivedEntry|SentEntry|CallEntry|ResponseEntry;
 export type TimelineInput={messages:readonly Message[];inbound?:readonly InboundMessage[]|null;responses?:readonly CommunicationResponse[]|null;users?:readonly LabelUser[]|null;managements?:readonly TimelineManagement[]|null;/** «Mostrar anulados» is on: also list the sends answered «No se envió». */showVoided?:boolean};
 
 const time=(value:Date|string|null|undefined)=>{const t=value?new Date(value).getTime():NaN;return Number.isNaN(t)?0:t};
-/** Sender of a sent message: «X, por delegación de Y», «Instagram de Hospeda» for echoes, otherwise the owner's name. */
-export const sentSender=({message,users,managements}:{message:Message;users:readonly LabelUser[];managements:readonly TimelineManagement[]}):string=>{
- if(isInstagramEcho(message))return ECHO_SENDER;
- const owner=userLabel(users,message.ownerEmail);
- if(!message.delegatedTaskId)return owner;
- const from=message.delegatedFromEmail??managements.find(m=>String(m.id)===String(message.leadId))?.assignedUserEmail;
- return `${owner}, por delegación de ${userLabel(users,from)}`;
-};
+/** Sender of a sent message: «Instagram de Hospeda» for echoes, otherwise the owner's name (spec 111: no delegated sends). */
+export const sentSender=({message,users}:{message:Message;users:readonly LabelUser[];managements?:readonly TimelineManagement[]}):string=>isInstagramEcho(message)?ECHO_SENDER:userLabel(users,message.ownerEmail);
 /** Messages that belong to «Borradores», not to the conversation. */
 export const isDraft=(msg:{status:string}):boolean=>msg.status==='draft';
 /** A send answered «No se envió» (or a manual attempt resolved as not done). A call «No se hizo» is not a send and stays listed. */
@@ -111,18 +105,18 @@ export const isHiddenFromConversation=(msg:{channel:string;status:string},showVo
  * unconfirmed opens stay out (`isHiddenFromConversation`); voided and «No se envió» rows only show when the admin asked
  * for them (`showVoided`) and are tagged.
  */
-export function buildCommunicationTimeline({messages,inbound,responses,users,managements,showVoided=false}:TimelineInput):TimelineEntry[]{
- const people=users??[],mgmt=managements??[],answers=responses??[],received=inbound??[];
+export function buildCommunicationTimeline({messages,inbound,responses,users,showVoided=false}:TimelineInput):TimelineEntry[]{
+ const people=users??[],answers=responses??[],received=inbound??[];
  const byId=new Map(answers.map(r=>[String(r.id),r]));
  const attached=new Set(received.filter(i=>!!i.responseId&&byId.has(String(i.responseId))).map(i=>String(i.responseId)));
  const entries:TimelineEntry[]=[];
  for(const message of messages){
   if(isDraft(message)||message.status==='cancelled'||isHiddenFromConversation(message,showVoided))continue;
   const at=new Date(message.lastInteractionAt??message.createdAt),instagram=isInstagramMessage(message),voided=message.status==='voided';
-  const base={at,day:formatDay(at),channel:timelineChannel({channel:message.channel,instagram}),channelLabel:timelineChannelLabel({channel:message.channel,instagram}),...managementOf({leadId:message.leadId,managements:mgmt})};
+  const base={at,day:formatDay(at),channel:timelineChannel({channel:message.channel,instagram}),channelLabel:timelineChannelLabel({channel:message.channel,instagram}),...NO_MANAGEMENT};
   if(message.channel==='call')entries.push({...base,kind:'call',key:'call:'+message.id,message,sender:userLabel(people,message.ownerEmail),result:callResultLabel(message.status),text:(message.summary||'').trim(),autoRegistered:!!message.autoRegistrationId,voided});
   else{
-   const sender=sentSender({message,users:people,managements:mgmt}),status=sentStatusLabel(message),echo=isInstagramEcho(message);
+   const sender=sentSender({message,users:people}),status=sentStatusLabel(message),echo=isInstagramEcho(message);
    // Neutral name: «WhatsApp de Ana · WhatsApp abierto · envío no confirmado» never claims that something was sent.
    entries.push({...base,kind:'sent',key:'out:'+message.id,message,sender,subject:message.channel==='email'?message.subject||null:null,text:(message.textBody||message.body||message.summary||'').trim(),status,tone:voided?'not_done':sentTone(message.status),label:`${echo?sender:`${base.channelLabel} de ${sender}`} · ${status}`,echo,replyToInbound:!!message.templateSnapshot?.inboundId,autoRegistered:!!message.autoRegistrationId,voided});
   }
@@ -139,14 +133,14 @@ export function buildCommunicationTimeline({messages,inbound,responses,users,man
   if(item.status==='dismissed')tags.push({kind:'dismissed',label:'No es una respuesta'});
   if(item.isAutomatic)tags.push({kind:'automatic',label:'Automática · no cuenta como respuesta'});
   if(item.autoRegistrationId)tags.push({kind:'auto_registered',label:'Registrado automáticamente'});
-  entries.push({kind:'received',key:'in:'+item.id,at,day:formatDay(at),channel:timelineChannel({channel:item.channel,instagram}),channelLabel:timelineChannelLabel({channel:item.channel,instagram}),...managementOf({leadId:item.leadId,name:item.contextName,managements:mgmt}),inbound:item,sender:(item.fromName||item.fromAddress||'Remitente sin identificar').trim(),subject:item.channel==='email'?item.subject||'(sin asunto)':null,text:item.textBody??'',response,tags});
+  entries.push({kind:'received',key:'in:'+item.id,at,day:formatDay(at),channel:timelineChannel({channel:item.channel,instagram}),channelLabel:timelineChannelLabel({channel:item.channel,instagram}),...NO_MANAGEMENT,inbound:item,sender:(item.fromName||item.fromAddress||'Remitente sin identificar').trim(),subject:item.channel==='email'?item.subject||'(sin asunto)':null,text:item.textBody??'',response,tags});
  }
  for(const response of answers){
   if(attached.has(String(response.id)))continue;
   // A response registered by hand cannot tell Instagram from another network, so a social one stays «Red social».
   // «sin mensaje» only when no received message is linked; a linked one may sit outside the loaded window (`hasInbound`).
   const at=new Date(response.occurredAt);
-  entries.push({kind:'response',key:'response:'+response.id,at,day:formatDay(at),channel:timelineChannel({channel:response.channel,instagram:false}),channelLabel:timelineChannelLabel({channel:response.channel,instagram:false}),...managementOf({leadId:response.leadId,name:response.contextName,managements:mgmt}),response,sender:userLabel(people,response.actorEmail),text:`${response.hasInbound?'Respuesta registrada':'Respuesta registrada sin mensaje'} · ${responseCategoryLabel(response.category)}`});
+  entries.push({kind:'response',key:'response:'+response.id,at,day:formatDay(at),channel:timelineChannel({channel:response.channel,instagram:false}),channelLabel:timelineChannelLabel({channel:response.channel,instagram:false}),...NO_MANAGEMENT,response,sender:userLabel(people,response.actorEmail),text:`${response.hasInbound?'Respuesta registrada':'Respuesta registrada sin mensaje'} · ${responseCategoryLabel(response.category)}`});
  }
  return entries.sort((a,b)=>time(a.at)-time(b.at)||a.key.localeCompare(b.key));
 }
@@ -255,12 +249,12 @@ const samePhone=(a:string|null|undefined,b:string|null|undefined)=>{const keys=p
  * sender is that same username and no business-level `social` or `all` restriction is active; otherwise «Contactar» opens
  * with its defaults and the reason.
  */
-function instagramReplyTarget({item,recipients,restrictions}:{item:InboundMessage;recipients:ReplyRecipients;restrictions:readonly {channel:string;contactId?:string|number|null;leadId?:string|number|null;liftedAt?:unknown;reason?:string|null}[]}):ReplyTarget{
+function instagramReplyTarget({item,recipients,restrictions}:{item:InboundMessage;recipients:ReplyRecipients;restrictions:readonly {channel:string;contactId?:string|number|null;liftedAt?:unknown;reason?:string|null}[]}):ReplyTarget{
  const own=normalizeInstagramUsername(recipients.account.perfilInstagram);
  if(!own)return {reason:'El negocio no tiene usuario de Instagram cargado: elegí el canal en «Contactar».'};
  const sender=normalizeInstagramUsername(item.fromAddress);
  if(sender!==own)return {reason:`${(item.fromAddress||'El remitente').trim()} no es el Instagram cargado en el negocio (@${own}): elegí el canal en «Contactar».`};
- const blocked=restrictions.some(r=>!r.liftedAt&&(r.channel==='all'||r.channel==='social')&&r.contactId==null&&r.leadId==null);
+ const blocked=restrictions.some(r=>!r.liftedAt&&(r.channel==='all'||r.channel==='social')&&r.contactId==null);
  if(blocked)return {reason:'Hay una restricción activa de Instagram para ese destinatario: «Contactar» se abre sin preseleccionarlo.'};
  return {channel:'instagram',contactId:'',reason:''};
 }
@@ -269,7 +263,7 @@ function instagramReplyTarget({item,recipients,restrictions}:{item:InboundMessag
  * WhatsApp can be prepared from the composer; a sender that is not a person of the business nor its own email or phone, or a
  * channel with an active restriction, falls back to the composer's defaults with the reason. It only prepares a message.
  */
-export function replyTarget({item,recipients,restrictions}:{item:InboundMessage;recipients:ReplyRecipients;restrictions:readonly {channel:string;contactId?:string|number|null;leadId?:string|number|null;liftedAt?:unknown;reason?:string|null}[]}):ReplyTarget{
+export function replyTarget({item,recipients,restrictions}:{item:InboundMessage;recipients:ReplyRecipients;restrictions:readonly {channel:string;contactId?:string|number|null;liftedAt?:unknown;reason?:string|null}[]}):ReplyTarget{
  const label=timelineChannelLabel({channel:item.channel,instagram:isInstagramInbound(item)});
  if(item.channel==='social'&&isInstagramInbound(item))return instagramReplyTarget({item,recipients,restrictions});
  if(item.channel!=='email'&&item.channel!=='whatsapp')return {reason:`«Preparar respuesta» no prepara mensajes por ${label}: elegí el canal en «Contactar».`};
