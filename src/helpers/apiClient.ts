@@ -3,7 +3,11 @@ import superjson from 'superjson';
 /** Status 0 means the request never got an HTTP answer (offline, DNS, timeout). */
 export class CrmApiError extends Error{
  readonly status:number;
- constructor(message:string,status:number){super(message);this.name='CrmApiError';this.status=status;}
+ /** Parsed error body (e.g. the candidates of a 409 `DUPLICATE_BLOCKED`); undefined for network failures. */
+ readonly body?:unknown;
+ constructor(message:string,status:number,body?:unknown){super(message);this.name='CrmApiError';this.status=status;this.body=body;}
+ /** The `code` of the error body, when the server sent one. */
+ get code():string|undefined{const b=this.body as {code?:unknown}|undefined;return b&&typeof b==='object'&&typeof b.code==='string'?b.code:undefined;}
 }
 export const API_TIMEOUT_MS=20000;
 export const OFFLINE_MESSAGE='Sin conexión o el servidor no responde. Tus datos siguen acá; reintentá cuando vuelvas a tener internet.';
@@ -61,7 +65,7 @@ export async function apiJson<T>(url:string,init:RequestInit={},options:ApiOptio
  const body=parseBody(text) as (T&{error?:unknown;message?:unknown})|undefined;
  if(!response.ok){
   if(response.status===401&&options.sessionEvent!==false&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
-  throw new CrmApiError(userMessage(body?.error??body?.message,response.status,options.fallback),response.status);
+  throw new CrmApiError(userMessage(body?.error??body?.message,response.status,options.fallback),response.status,body);
  }
  if(body===undefined)throw new CrmApiError(UNREADABLE_MESSAGE,response.status);
  return body;

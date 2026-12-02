@@ -6,8 +6,8 @@ import styles from './BusinessStatusChip.module.css';
 const statusTone: Readonly<Record<BusinessStatus, string>> = { new: 'new', contacted: 'contacted', interested: 'interested', sold_pending: 'pending', client: 'client', not_interested: 'notInterested' };
 
 /** Business status chip with its dot («Nuevo», «Contactado», «Interesado», «Vendido · por confirmar», «Cliente», «No le interesa»). */
-export function BusinessStatusChip({ status }: { status: BusinessStatus }) {
-  return <span className={`${styles.status} ${styles[statusTone[status]]}`}>{businessStatusLabels[status]}</span>;
+export function BusinessStatusChip({ status, label }: { status: BusinessStatus; /** Overrides the text («Vendido» in the manual menu uses the Cliente tone). */ label?: string }) {
+  return <span className={`${styles.status} ${styles[statusTone[status]]}`}>{label ?? businessStatusLabels[status]}</span>;
 }
 
 /** Tone of a {@link CrmTag}. */

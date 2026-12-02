@@ -22,7 +22,8 @@ export const VOCAB={
  // Business status label (owner decision 6c; the stored value stays `no_follow_up_scheduled`)
  noTaskScheduled:'Sin tarea agendada',
  // Spec 111 navigation and actions
- myBusinesses:'Mis negocios',myTasks:'Mis tareas',inbox:'Bandeja',addBusiness:'Agregar negocio',registerCommunication:'Registrar comunicación',note:'Nota',addNote:'Agregar nota'
+ myBusinesses:'Mis negocios',myTasks:'Mis tareas',inbox:'Bandeja',addBusiness:'Agregar negocio',registerCommunication:'Registrar comunicación',note:'Nota',addNote:'Agregar nota',
+ verified:'Verificado',unverified:'Sin verificar',nextTask:'Próxima tarea'
 } as const;
 export type VocabKey=keyof typeof VOCAB;
 

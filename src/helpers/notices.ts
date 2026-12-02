@@ -8,6 +8,7 @@ import type {DB,CrmNoticeKind} from './schema';
  */
 
 import {noticeKinds} from './workflowCatalogs';
+import {plural} from '../content/vocabulary';
 export {noticeKinds};
 /** A notice kind as stored in `crm_notices.kind`. */
 export type NoticeKind=(typeof noticeKinds)[number];
@@ -61,8 +62,8 @@ export async function createNotice(executor:Executor,{userEmail,kind,accountId=n
 
 /** Title and body of the daily notices. */
 export const dailyNoticeText={
- tasks_today:(count:number)=>({title:count===1?'Tenés 1 tarea para hoy':`Tenés ${count} tareas para hoy`,body:'Revisalas en Mis tareas.'}),
- task_overdue:(count:number)=>({title:count===1?'Tenés 1 tarea vencida':`Tenés ${count} tareas vencidas`,body:'Ponete al día o posponelas con un motivo.'}),
+ tasks_today:(count:number)=>({title:`Tenés ${plural(count,'tarea','tareas')} para hoy`,body:'Revisalas en Mis tareas.'}),
+ task_overdue:(count:number)=>({title:`Tenés ${plural(count,'tarea vencida','tareas vencidas')}`,body:'Ponete al día o posponelas con un motivo.'}),
 } as const;
 
 /** Creates today's `tasks_today` / `task_overdue` notices for the user when there are such tasks and the switch is on (idempotent per day). */

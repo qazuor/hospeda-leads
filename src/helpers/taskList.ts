@@ -49,12 +49,10 @@ export function taskContext({kind,noAnswerStreak,createdDay}:{kind:'manual'|'nex
  return null;
 }
 
-import {postponeReasons} from './workflowCatalogs';
-export {postponeReasons};
+import {postponeReasons,postponeReasonLabels} from './workflowCatalogs';
+export {postponeReasons,postponeReasonLabels};
 /** A postpone reason code (`crm_task_postponements.reason_code`). */
 export type PostponeReason=(typeof postponeReasons)[number];
-/** Chip labels. */
-export const postponeReasonLabels:Readonly<Record<PostponeReason,string>>={no_answer:'No atendió',asked_other_day:'Me pidió otro día',not_reached:'No llegué',other:'Otro'};
 
 /**
  * Validates a postponement (§Mis tareas, Posponer): «Otro» needs a text; a text, when written, has 3–300 characters; the new date is

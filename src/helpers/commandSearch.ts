@@ -1,4 +1,5 @@
 import {addDaysTo} from './businessWorkflow';
+import {pluralWord} from '../content/vocabulary';
 
 /**
  * Spec 111 (D14, §Ctrl+K): the task summary shown under each business of the palette, from its pending tasks. Days are Argentine
@@ -18,7 +19,7 @@ export function shortDayLabel({day,today}:{day:string;today:string}):string {
 /** «2 tareas pendientes · próxima hoy», «1 tarea pendiente · vencida desde lun 30/11», «Sin tareas». */
 export function taskSummary({pendingTasks,nextTaskDate,today}:{pendingTasks:number;nextTaskDate:string|null;today:string}):string {
  if(pendingTasks<=0||!nextTaskDate)return 'Sin tareas';
- const count=pendingTasks===1?'1 tarea pendiente':`${pendingTasks} tareas pendientes`;
+ const count=`${pendingTasks} ${pluralWord(pendingTasks,'tarea pendiente','tareas pendientes')}`;
  return nextTaskDate<today?`${count} · vencida desde ${shortDayLabel({day:nextTaskDate,today})}`:`${count} · próxima ${shortDayLabel({day:nextTaskDate,today})}`;
 }
 
