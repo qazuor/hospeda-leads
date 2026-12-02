@@ -13,6 +13,7 @@ import { localDay } from '../../helpers/workDates';
 import { postponeReasonLabels, postponeReasons } from '../../helpers/workflowCatalogs';
 import { shortDay } from '../../helpers/businessRecord';
 import { VOCAB } from '../../content/vocabulary';
+import { postponeBlocked, postponeChoiceLabels, postponeChoices, postponeDay, type PostponeChoice } from '../../helpers/taskView';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
 import styles from './Business.module.css';
 
@@ -43,40 +44,44 @@ export function CallDialog({ name, code, phones, onRegister, onClose }: { name: 
   </CrmDialog>;
 }
 
-/** Task being postponed (it needs its version token). */
-export type PostponeTarget = { id: string; title: string; dueDate: string; updatedAt: Date | string };
-
-/** Earliest new date of a postponement: tomorrow of the due day when it is still ahead, otherwise today. */
-export function postponeMin({ dueDate, today }: { dueDate: string; today: string }): string {
-  if (dueDate < today) return today;
-  const d = new Date(`${dueDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10);
-}
+/** Task being postponed (it needs its version token); the business, when it has one, goes in the dialog subtitle. */
+export type PostponeTarget = { id: string; title: string; dueDate: string; updatedAt: Date | string; accountName?: string | null; accountCode?: string | null };
 
 /**
- * «Cambiar fecha» of the «Próxima tarea» banner (spec 111 D15, Posponer): a reason is mandatory («Otro» needs a text) and the new date
- * is after the current one. What was chosen stays on error.
+ * «Posponer tarea» (spec 111 D15, §Mis tareas): «¿Por qué la posponés?» with chips (the text is required with «Otro», optional otherwise,
+ * 3–300 characters when written) and «¿Para cuándo?» Mañana / En 3 días / En 1 semana / Elegir…. «Posponer» stays disabled with «Elegí o
+ * escribí una razón» until there is a reason and a later date. Shared by Mis tareas and the Ficha; what was chosen stays on error.
  */
 export function PostponeTaskDialog({ task, onClose }: { task: PostponeTarget; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const today = localDay(), min = postponeMin({ dueDate: task.dueDate, today });
+  const today = localDay();
   const [reason, setReason] = React.useState<(typeof postponeReasons)[number] | null>(null);
   const [text, setText] = React.useState('');
-  const [date, setDate] = React.useState(min);
+  const [choice, setChoice] = React.useState<PostponeChoice | null>(null);
+  const [picked, setPicked] = React.useState(() => postponeDay({ choice: 'tomorrow', today, dueDate: task.dueDate }) ?? today);
+  const date = choice === 'pick' ? picked : choice ? postponeDay({ choice, today, dueDate: task.dueDate }) : null;
   const mutation = useGuardedMutation({
-    mutationFn: () => postWork({ action: 'task_postpone', taskId: task.id, expectedUpdatedAt: new Date(task.updatedAt).toISOString(), reasonCode: reason!, ...(text.trim() ? { reasonText: text.trim() } : {}), date }),
-    onSuccess: async () => { crmSuccess(`Tarea pospuesta para el ${shortDay({ day: date })}`, undefined, task.title); await refresh(queryClient); onClose(); },
+    mutationFn: () => postWork({ action: 'task_postpone', taskId: task.id, expectedUpdatedAt: new Date(task.updatedAt).toISOString(), reasonCode: reason!, ...(text.trim() ? { reasonText: text.trim() } : {}), date: date! }),
+    onSuccess: async () => { crmSuccess(`Tarea pospuesta para el ${shortDay({ day: date! })}`, undefined, task.title); await refresh(queryClient); onClose(); },
   });
-  const blocked = !reason ? 'Elegí por qué la posponés.' : reason === 'other' && text.trim().length < 3 ? 'Contá en pocas palabras por qué.' : !date || date < min ? 'Elegí una fecha posterior.' : '';
-  return <CrmDialog opened busy={mutation.isPending} onClose={onClose} title="Posponer tarea" description={`${task.title} · vence ${shortDay({ day: task.dueDate })}`}>
+  const blocked = postponeBlocked({ reason, text, date, dueDate: task.dueDate, today });
+  const business = task.accountName ? ` · ${task.accountName}${task.accountCode ? ` ${task.accountCode}` : ''}` : '';
+  return <CrmDialog opened busy={mutation.isPending} onClose={onClose} title="Posponer tarea" description={`${task.title}${business}`}>
     <form className={styles.register} onSubmit={event => { event.preventDefault(); if (!blocked) mutation.mutate(); }}>
       <fieldset className={styles.step} disabled={mutation.isPending}>
-        <legend className={styles.stepQ}>¿Por qué?</legend>
+        <legend className={styles.stepQ}>¿Por qué la posponés? <span aria-hidden="true" className={styles.required}>*</span></legend>
         <div className={styles.seg}>{postponeReasons.map(value => <button key={value} type="button" className={`${styles.opt} ${reason === value ? styles.optOn : ''}`} aria-pressed={reason === value} onClick={() => setReason(value)}>{postponeReasonLabels[value]}</button>)}</div>
-        {reason === 'other' && <label className={styles.field}>Contanos por qué<Input value={text} maxLength={300} onChange={event => setText(event.target.value)}/></label>}
+        <Input aria-label="Motivo" value={text} maxLength={300} placeholder="Escribí el motivo en una frase…" onChange={event => setText(event.target.value)}/>
+        <small className={styles.muted}>Queda anotado en el historial del negocio.</small>
       </fieldset>
-      <label className={styles.field}>Nueva fecha<CrmDateInput value={date} min={min} onValueChange={setDate} required disabled={mutation.isPending}/></label>
+      <fieldset className={styles.step} disabled={mutation.isPending}>
+        <legend className={styles.stepQ}>¿Para cuándo?</legend>
+        <div className={styles.seg}>{postponeChoices.map(value => <button key={value} type="button" className={`${styles.opt} ${choice === value ? styles.optOn : ''}`} aria-pressed={choice === value} onClick={() => setChoice(value)}>{value === 'pick' || !postponeDay({ choice: value, today, dueDate: task.dueDate }) ? postponeChoiceLabels[value] : `${postponeChoiceLabels[value]} · ${shortDay({ day: postponeDay({ choice: value, today, dueDate: task.dueDate })! })}`}</button>)}</div>
+        {choice === 'pick' && <label className={styles.field}>Nueva fecha<CrmDateInput value={picked} min={postponeDay({ choice: 'tomorrow', today, dueDate: task.dueDate }) ?? today} onValueChange={setPicked} required disabled={mutation.isPending}/></label>}
+      </fieldset>
       {mutation.error && <p role="alert" className={styles.errorText}>{mutation.error.message}</p>}
       <div className={styles.dialogFoot}>
+        {blocked && <small className={styles.muted}>{blocked}</small>}
         <Button variant="outline" onClick={onClose} disabled={mutation.isPending} disabledReason="Estamos guardando la nueva fecha.">Cancelar</Button>
         <Button type="submit" disabled={!!blocked || mutation.isPending} disabledReason={mutation.isPending ? 'Estamos guardando la nueva fecha.' : blocked}>{mutation.isPending ? 'Guardando…' : mutation.error ? 'Reintentar' : 'Posponer'}</Button>
       </div>
