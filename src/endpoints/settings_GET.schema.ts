@@ -1,5 +1,6 @@
 import {apiJson} from "../helpers/apiClient";
 import type { MessageVariableDefinition } from "../helpers/messageVariables";
+import type {UserDeleteBlockers} from "../helpers/userDeletion";
 import type { TemplateMaterialRef } from "../helpers/templateMaterials";
 
 export type SettingsUser={
@@ -16,6 +17,8 @@ export type SettingsUser={
   hasPassword:boolean;
   invitationPending:boolean;
   businessCount?:number; managementCount?:number; taskCount?:number; sellerGroupWarnings?:string[];
+  /** Only for deactivated users (admin view): references that block a permanent delete. */
+  deleteBlockers?:UserDeleteBlockers;
 };
 
 export type OperationalUser=Pick<SettingsUser,"id"|"email"|"displayName"|"role"> & Partial<Omit<SettingsUser,"id"|"email"|"displayName"|"role">>;

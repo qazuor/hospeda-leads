@@ -19,6 +19,7 @@ export const schema=z.discriminatedUnion("action",[
   z.object({action:z.literal("resetUserPassword"),userId:z.number().int().positive()}),
   z.object({action:z.literal("deactivateUser"),userId:z.number().int().positive(),reassignToUserId:z.number().int().positive().optional()}),
   z.object({action:z.literal("reactivateUser"),userId:z.number().int().positive()}),
+  z.object({action:z.literal("deleteUser"),userId:z.number().int().positive()}),
   z.object({
     action:z.literal("updateUser"),
     userId:z.number().int().positive(),

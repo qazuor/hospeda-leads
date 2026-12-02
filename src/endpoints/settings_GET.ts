@@ -8,6 +8,7 @@ import {sql} from 'kysely';
 import { withDefaultMessageVariables } from "../helpers/messageVariables";
 import {errorResponse} from '../helpers/errorResponse';
 import {templateMaterialRefs} from '../helpers/templateMaterialService';
+import {loadUserDeleteBlockers} from '../helpers/userDeletionBlockers';
 
 type StoredInvitation={userId:number;email:string;expiresAt:string};
 
@@ -48,6 +49,8 @@ export async function handle(request:Request){
       }catch{}
     }
 
+    const deleteBlockers=admin?await loadUserDeleteBlockers(db,users.filter(u=>u.deactivatedAt).map(u=>u.id)):new Map();
+
     // Sales material references of each template, with title and availability, so no uuid reaches the user (spec 89 §9).
     const materialRefs=await templateMaterialRefs(db,{templates:templates.map(t=>({id:String(t.id),body:t.body}))});
     const out:SettingsOutput={
@@ -57,7 +60,8 @@ export async function handle(request:Request){
       users:users.map(user=>admin?({
         ...user,
         hasPassword:passwordUserIds.has(user.id),
-        invitationPending:pendingInvitationUserIds.has(user.id)
+        invitationPending:pendingInvitationUserIds.has(user.id),
+        ...(deleteBlockers.has(user.id)?{deleteBlockers:deleteBlockers.get(user.id)}:{})
       }):({id:user.id,email:user.email,displayName:user.displayName,role:user.role})),
       templates:templates.map(x=>({...x,id:String(x.id),materialRefs:materialRefs[String(x.id)]??[]})),
       ...(admin?{templateVersions}:{}),
