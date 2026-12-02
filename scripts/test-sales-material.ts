@@ -29,7 +29,6 @@ Object.assign(process.env,{R2_ACCOUNT_ID:'test-account',R2_ACCESS_KEY_ID:'test-k
 const {db}=await import('../src/helpers/db');
 const {setServerSession}=await import('../src/helpers/getSetServerSession');
 const endpoints=await import('../src/endpoints/salesMaterials');
-const {get:searchGet}=await import('../src/endpoints/search');
 const {post:resourcesPost}=await import('../src/endpoints/resources');
 const {sweepAbandonedSalesMaterialUploads}=await import('../src/helpers/salesMaterialService');
 const {setR2StorageForTests,createR2Storage,r2Config,R2Unavailable}=await import('../src/helpers/r2');
@@ -109,6 +108,8 @@ try{
  const sellerFile=await raw(endpoints.file,'sales_materials/file?disposition=attachment&versionId='+v2.id,seller.cookie);assert.equal(sellerFile.status,302);assert.equal(sellerFile.headers.get('Cache-Control'),'no-store');
  const location=new URL(sellerFile.headers.get('Location')!);assert.equal(location.searchParams.get('X-Amz-Expires'),'300');assert.match(location.searchParams.get('response-content-disposition')!,/^attachment; filename="folleto v2\.pdf"; filename\*=UTF-8''folleto%20v2\.pdf$/);assert.equal(location.searchParams.get('response-content-type'),'application/pdf');
  assert.deepEqual(Buffer.from(await (await fetch(location)).arrayBuffer()),pdf('v2'));
+ // Spec 111 D18 «Descargar»: `download=1` serves the file as an attachment.
+ const downloaded=new URL((await raw(endpoints.file,'sales_materials/file?download=1&versionId='+v2.id,seller.cookie)).headers.get('Location')!);assert.match(downloaded.searchParams.get('response-content-disposition')!,/^attachment; /);
  assert.equal((await raw(endpoints.file,'sales_materials/file?versionId='+v1.id,seller.cookie)).status,403,'Older versions are admin-only');
  assert.equal((await raw(endpoints.file,'sales_materials/file?versionId='+v1.id,admin.cookie)).status,302);
  assert.equal((await raw(endpoints.file,'sales_materials/file?versionId='+randomUUID(),seller.cookie)).status,404);
@@ -328,12 +329,22 @@ try{
  assert.equal(coveredLink.hasCover,true);assert.equal(coveredLink.coverSource,'manual');assert.equal((await material(coveredLinkId)).coverMode,'manual');
  const linkCoverResponse=await raw(endpoints.cover,'sales_materials/cover?materialId='+coveredLinkId,seller.cookie);assert.equal(linkCoverResponse.status,200);assert.deepEqual(Buffer.from(await linkCoverResponse.arrayBuffer()),png);
  checks++;
- // Ctrl+K: the «Material de venta» group lists active material only; the retired library rejects writes.
- const results=(await call(searchGet,'search?q='+encodeURIComponent('foto '+stamp),seller.cookie)).results.filter((r:any)=>r.kind==='Material de venta');
- assert.deepEqual(results.map((r:any)=>r.url),['/sales-material?material='+imageId]);
- const archivedImage=await material(imageId);await call(endpoints.post,'sales_materials',admin.cookie,{action:'archive',id:imageId,revision:archivedImage.revision});
- assert.equal((await call(searchGet,'search?q='+encodeURIComponent('foto '+stamp),seller.cookie)).results.filter((r:any)=>r.kind==='Material de venta').length,0);
- assert.equal((await call(resourcesPost,'resources',admin.cookie,{action:'create',id:randomUUID(),title:'Vieja biblioteca',type:'propuesta',accountId:null,leadId:null,activityId:null,library:true,categoryId:null,version:{url:'https://example.com/x'}},400)).error,'La biblioteca fue reemplazada por Material de venta.');
+ // Spec 111 D18: «Para tus redes» (kind social) is listed for sellers; «Eliminar» is an admin soft delete that hides the material from everyone.
+ const socialId=randomUUID();
+ await call(endpoints.post,'sales_materials',admin.cookie,{action:'create',id:socialId,title:'Historia '+stamp,description:'',kind:'social',source:'url',categoryIds:[],version:{url:'https://example.com/historia.png'}});
+ const social=(await call(endpoints.get,'sales_materials?kind=social&search='+encodeURIComponent('historia '+stamp),seller.cookie)).materials;
+ assert.deepEqual(social.map((m:any)=>[m.id,m.kind]),[[socialId,'social']]);
+ await call(endpoints.post,'sales_materials',admin.cookie,{action:'create',id:randomUUID(),title:'Otro tipo '+stamp,description:'',kind:'flyer',source:'url',categoryIds:[],version:{url:'https://example.com/x'}},400);
+ await call(endpoints.post,'sales_materials',seller.cookie,{action:'delete',id:socialId,revision:1},403);
+ await call(endpoints.post,'sales_materials',admin.cookie,{action:'delete',id:socialId,revision:9},409);
+ const socialVersion=(await sql<{id:string}>`SELECT id FROM crm_sales_material_versions WHERE material_id=${socialId}::uuid`.execute(db)).rows[0]!.id;
+ assert.deepEqual(await call(endpoints.post,'sales_materials',admin.cookie,{action:'delete',id:socialId,revision:1}),{ok:true,revision:2});
+ const deleted=await material(socialId);assert(deleted.deletedAt instanceof Date);assert.equal(deleted.deletedByEmail,admin.user.email);
+ assert.equal((await call(endpoints.get,'sales_materials?includeArchived=1&search='+encodeURIComponent('historia '+stamp),admin.cookie)).materials.length,0,'Deleted material is listed for nobody');
+ assert.equal((await raw(endpoints.file,'sales_materials/file?versionId='+socialVersion,admin.cookie)).status,404);
+ await call(endpoints.post,'sales_materials',admin.cookie,{action:'delete',id:socialId,revision:2},404);
+ await call(endpoints.post,'sales_materials',admin.cookie,{action:'restore',id:socialId,revision:2},404);
+ assert.equal((await call(resourcesPost,'resources',admin.cookie,{action:'create',id:randomUUID(),title:'Vieja biblioteca',type:'propuesta',accountId:null,activityId:null,library:true,categoryId:null,version:{url:'https://example.com/x'}},400)).error,'La biblioteca fue reemplazada por Material de venta.');
  checks++;
  // Journal: every write is audited with the acting admin; category sets are journaled as one row.
  const journal=(await sql<{entity:string;action:string;actorEmail:string|null}>`SELECT entity,action,actor_email FROM crm_resource_journal WHERE entity_id=${id} ORDER BY id`.execute(db)).rows;

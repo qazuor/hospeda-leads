@@ -19,7 +19,18 @@ const r2=createServer((req,res)=>{
 await new Promise<void>(resolve=>r2.listen(0,'127.0.0.1',resolve));
 Object.assign(process.env,{R2_ACCOUNT_ID:'test-account',R2_ACCESS_KEY_ID:'test-key',R2_SECRET_ACCESS_KEY:'test-secret',R2_BUCKET:'crm-material',R2_ENDPOINT:`http://127.0.0.1:${(r2.address() as AddressInfo).port}`,PUBLIC_APP_URL:'https://crm.example.test'});
 const {db}=await import('../src/helpers/db');
-const {app}=await import('../src/server/app');
+// Spec 111: the server app is not imported (it pulls the Phase 5 user script code); the public /m routes are mounted as app.ts does.
+const {Hono}=await import('hono');
+const {page:materialSharePage,file:materialShareFile,cover:materialShareCover,notFound:materialShareNotFound}=await import('../src/endpoints/materialShare');
+const {clientIp}=await import('../src/helpers/salesMaterialShare');
+const app=new Hono();
+const shareIp=(c:import('hono').Context)=>clientIp({headers:c.req.raw.headers,remoteAddress:undefined});
+app.get('/m/:token',c=>materialSharePage(c.req.raw,{token:c.req.param('token'),ip:shareIp(c)}));
+app.get('/m/:token/file',c=>materialShareFile(c.req.raw,{token:c.req.param('token'),ip:shareIp(c),disposition:'inline'}));
+app.get('/m/:token/download',c=>materialShareFile(c.req.raw,{token:c.req.param('token'),ip:shareIp(c),disposition:'attachment'}));
+app.get('/m/:token/cover',c=>materialShareCover(c.req.raw,{token:c.req.param('token'),ip:shareIp(c)}));
+app.all('/m',c=>materialShareNotFound(c.req.raw,{ip:shareIp(c)}));
+app.all('/m/*',c=>materialShareNotFound(c.req.raw,{ip:shareIp(c)}));
 const {createSalesMaterialShare,insertSalesMaterialShare}=await import('../src/helpers/salesMaterialShareService');
 const {generateShortShareToken,shareSlug,shareClientKey}=await import('../src/helpers/salesMaterialShare');
 const {shareClientHash}=await import('../src/helpers/salesMaterialShareAttempts');
@@ -27,6 +38,7 @@ const {resetShareRateLimitsForTests}=await import('../src/endpoints/materialShar
 const {setR2StorageForTests}=await import('../src/helpers/r2');
 const {CrmForbidden}=await import('../src/helpers/crmPermissions');
 const {CommunicationConflict,CommunicationForbidden}=await import('../src/helpers/communicationService');
+const {MaterialNotSendable}=await import('../src/helpers/salesMaterialShareService');
 const {SalesMaterialNotFound}=await import('../src/helpers/salesMaterialService');
 type User=import('../src/helpers/User').User;
 const stamp=randomUUID().slice(0,8);
@@ -36,14 +48,13 @@ const get=(path:string,{ua=CHROME,method='GET',from=ip}:{ua?:string;method?:stri
 const meta=(html:string,property:string)=>new RegExp(`<meta (?:property|name)="${property}" content="([^"]*)">`).exec(html)?.[1];
 async function user(role:'admin'|'user'):Promise<User>{const u=await db.insertInto('users').values({email:`share-${role}-${stamp}-${randomUUID().slice(0,4)}@example.com`,displayName:'Share '+role,role}).returningAll().executeTakeFirstOrThrow();return {id:u.id,email:u.email,displayName:u.displayName,fullName:null,avatarUrl:null,role};}
 async function business(owner:User,extra:Record<string,unknown>={}){
- const a=await db.insertInto('crmAccounts').values({nombre:'Share '+stamp+' '+randomUUID().slice(0,4),status:'reviewed',assignedUserEmail:owner.email,telefono:'+5493442000101',...extra}).returningAll().executeTakeFirstOrThrow();
- const l=await db.insertInto('leads').values({accountId:a.id,nombre:a.nombre,estado:'Cargado',assignedUserEmail:owner.email}).returningAll().executeTakeFirstOrThrow();
+ const a=await db.insertInto('crmAccounts').values({nombre:'Share '+stamp+' '+randomUUID().slice(0,4),status:'contacted',assignedUserEmail:owner.email,telefono:'+5493442000101',...extra}).returningAll().executeTakeFirstOrThrow();
  const c=await db.insertInto('crmContacts').values({accountId:a.id,name:'Persona '+stamp,email:'persona@example.com',phone:'+5493442000102'}).returningAll().executeTakeFirstOrThrow();
- return {accountId:String(a.id),leadId:String(l.id),contactId:String(c.id)};
+ return {accountId:String(a.id),contactId:String(c.id)};
 }
 const pdf=(text:string)=>Buffer.from('%PDF-1.7\n'+text+'\n%%EOF');
 const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(64,7)]);
-async function material({title,kind='deliverable',file,url,cover}:{title:string;kind?:'deliverable'|'internal';file?:{name:string;mime:string;body:Buffer};url?:string;cover?:Buffer}){
+async function material({title,kind='deliverable',file,url,cover}:{title:string;kind?:'deliverable'|'internal'|'social';file?:{name:string;mime:string;body:Buffer};url?:string;cover?:Buffer}){
  const id=randomUUID();let coverKey:string|null=null;
  if(cover){coverKey=`covers/${id}/${randomUUID()}.png`;objects.set(coverKey,{body:cover,type:'image/png'});}
  await sql`INSERT INTO crm_sales_materials(id,title,description,kind,source,created_by_email,cover_key,cover_mime,cover_bytes) VALUES(${id}::uuid,${title},${'Descripción de '+title+'\nsegunda línea'},${kind},${url?'url':'file'},'admin@example.com',${coverKey},${cover?'image/png':null},${cover?.length??null})`.execute(db);
@@ -72,8 +83,8 @@ try{
  const link=await material({title:'Tour '+stamp,url:'https://example.com/tour?x=1'});
  const internal=await material({title:'Interno '+stamp,kind:'internal',file:{name:'guia.pdf',mime:'application/pdf',body:pdf('i')}});
 
- // createSalesMaterialShare: write access, No contactar, restrictions, closed managements, material kind and status (spec 89 §10).
- const share=await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ // createSalesMaterialShare: write access, No contactar, restrictions, material kind and status (spec 89 §10; spec 111 T-214).
+ const share=await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  // Spec 101 D1/D2: `/m/<slug of the title>-<4 base62 characters>`; the slug is stored with the link, the token only as its sha256.
  const brochureSlug=shareSlug({title:`Folleto <b>"${stamp}"</b> & más`});assert.equal(brochureSlug,`folleto-b-${stamp}-b-mas`);
  assert.match(share.token,/^[A-Za-z0-9]{4}$/);assert.equal(share.path,`/m/${brochureSlug}-${share.token}`);assert.equal(share.preparedVersion,1);
@@ -81,55 +92,56 @@ try{
  assert.equal((await sql<{publicSlug:string}>`SELECT public_slug FROM crm_sales_material_shares WHERE id=${share.id}::uuid`.execute(db)).rows[0]!.publicSlug,brochureSlug);
  const journal=(await sql<{actorEmail:string|null;row:string}>`SELECT actor_email,after_value::text AS row FROM crm_resource_journal WHERE entity='crm_sales_material_shares' AND entity_id=${share.id}`.execute(db)).rows;
  assert.equal(journal.length,1);assert.equal(journal[0].actorEmail,owner.email);assert(!journal[0].row.includes(share.token),'The plain token never reaches the journal');
- await createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:b.accountId,leadId:null,contactId:null,channel:'email'}});
- await rejects(()=>createSalesMaterialShare(db,{user:other,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}}),CrmForbidden);
- await rejects(()=>createSalesMaterialShare(db,{user:other,input:{materialId:brochure,accountId:b.accountId,leadId:null,contactId:null,channel:'whatsapp'}}),CrmForbidden);
+ await createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:b.accountId,contactId:null,channel:'email'}});
+ await rejects(()=>createSalesMaterialShare(db,{user:other,input:{materialId:brochure,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}}),CrmForbidden);
+ await rejects(()=>createSalesMaterialShare(db,{user:other,input:{materialId:brochure,accountId:b.accountId,contactId:null,channel:'whatsapp'}}),CrmForbidden);
  const dnc=await business(owner,{doNotContact:true});
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:dnc.accountId,leadId:dnc.leadId,contactId:dnc.contactId,channel:'whatsapp'}}),CommunicationForbidden,/no contactar/i);
- await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:dnc.accountId,leadId:null,contactId:null,channel:'email'}}),CrmForbidden);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:dnc.accountId,contactId:dnc.contactId,channel:'whatsapp'}}),CommunicationForbidden,/no contactar/i);
+ await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:dnc.accountId,contactId:null,channel:'email'}}),CrmForbidden);
  const archived=await business(owner,{archivedAt:new Date()});
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:archived.accountId,leadId:null,contactId:null,channel:'email'}}),CommunicationForbidden,/archivado/);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:archived.accountId,contactId:null,channel:'email'}}),CommunicationForbidden,/archivado/);
  const trashed=await business(owner,{deletedAt:new Date()});
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:trashed.accountId,leadId:null,contactId:null,channel:'email'}}),Error,/papelera/);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:trashed.accountId,contactId:null,channel:'email'}}),Error,/papelera/);
  const restricted=await business(owner);
  await sql`INSERT INTO crm_contact_restrictions(account_id,contact_id,channel,reason,actor_email) VALUES(${restricted.accountId},${restricted.contactId},'whatsapp','Pidió solo email',${admin.email})`.execute(db);
- await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:restricted.accountId,leadId:restricted.leadId,contactId:restricted.contactId,channel:'whatsapp'}}),CommunicationForbidden,/Pidió solo email/);
- await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:restricted.accountId,leadId:restricted.leadId,contactId:restricted.contactId,channel:'email'}});
- const closed=await business(owner);await sql`UPDATE leads SET estado='Ganada' WHERE id=${closed.leadId}`.execute(db);
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:closed.accountId,leadId:closed.leadId,contactId:null,channel:'email'}}),CommunicationForbidden,/cerrada/);
- await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:restricted.contactId,channel:'whatsapp'}}),Error,/no pertenece/);
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:internal,accountId:b.accountId,leadId:null,contactId:null,channel:'email'}}),CommunicationForbidden,/interno/);
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:randomUUID(),accountId:b.accountId,leadId:null,contactId:null,channel:'email'}}),SalesMaterialNotFound);
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:b.accountId,leadId:null,contactId:null,channel:'email',messageId:randomUUID()}}),Error,/inexistente/);
+ await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:restricted.accountId,contactId:restricted.contactId,channel:'whatsapp'}}),CommunicationForbidden,/Pidió solo email/);
+ await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:restricted.accountId,contactId:restricted.contactId,channel:'email'}});
+ await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:restricted.contactId,channel:'whatsapp'}}),Error,/no pertenece/);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:internal,accountId:b.accountId,contactId:null,channel:'email'}}),MaterialNotSendable,/interno/);
+ // Spec 111 T-214: «Para tus redes» material is never sent either, and a soft-deleted material is missing.
+ const socialMaterial=await material({title:'Para redes '+stamp,kind:'social',file:{name:'post.png',mime:'image/png',body:png}});
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:socialMaterial,accountId:b.accountId,contactId:null,channel:'email'}}),MaterialNotSendable,/para tus redes/);
+ assert.equal(new MaterialNotSendable('x').code,'MATERIAL_NOT_SENDABLE');
+ const removed=await material({title:'Borrado '+stamp,file:{name:'b.pdf',mime:'application/pdf',body:pdf('b')}});await sql`UPDATE crm_sales_materials SET deleted_at=now() WHERE id=${removed}::uuid`.execute(db);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:removed,accountId:b.accountId,contactId:null,channel:'email'}}),SalesMaterialNotFound);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:randomUUID(),accountId:b.accountId,contactId:null,channel:'email'}}),SalesMaterialNotFound);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:brochure,accountId:b.accountId,contactId:null,channel:'email',messageId:randomUUID()}}),Error,/inexistente/);
  // A person from another business is a typed conflict, not a plain Error.
- await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:restricted.contactId,channel:'whatsapp'}}),CommunicationConflict,/La persona no pertenece/);
- // messageId: the draft must belong to the same management and person (a draft of another recipient is refused).
- const otherLead=await db.insertInto('leads').values({accountId:b.accountId,nombre:'Otra gestión '+stamp,estado:'Cargado',assignedUserEmail:owner.email}).returningAll().executeTakeFirstOrThrow();
+ await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:restricted.contactId,channel:'whatsapp'}}),CommunicationConflict,/La persona no pertenece/);
+ // messageId: the draft must belong to the same business and person (a draft of another recipient is refused).
  const otherContact=await db.insertInto('crmContacts').values({accountId:b.accountId,name:'Otra persona '+stamp,email:'otra@example.com',phone:'+5493442000103'}).returningAll().executeTakeFirstOrThrow();
- const draft=async(leadId:string|null,contactId:string|null)=>{const id=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,contact_id,channel,recipient,owner_email,status) VALUES(${id}::uuid,${b.accountId},${b.accountId},${leadId},${contactId},'whatsapp','+5493442000102',${owner.email},'draft')`.execute(db);return id;};
- const goodDraft=await draft(b.leadId,b.contactId);
- await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp',messageId:await draft(String(otherLead.id),b.contactId)}}),CommunicationConflict,/no corresponde a esta gestión/);
- await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp',messageId:await draft(b.leadId,String(otherContact.id))}}),CommunicationConflict,/no corresponde a esta persona/);
- await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp',messageId:await draft(null,b.contactId)}}),CommunicationConflict,/no corresponde a esta gestión/);
- const tied=await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp',messageId:goodDraft}});
+ const draft=async(contactId:string|null)=>{const id=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,contact_id,channel,recipient,owner_email,status) VALUES(${id}::uuid,${b.accountId},${b.accountId},${contactId},'whatsapp','+5493442000102',${owner.email},'draft')`.execute(db);return id;};
+ const goodDraft=await draft(b.contactId);
+ await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp',messageId:await draft(String(otherContact.id))}}),CommunicationConflict,/no corresponde a esta persona/);
+ const tied=await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp',messageId:goodDraft}});
  assert.equal((await sql<{messageId:string}>`SELECT message_id FROM crm_sales_material_shares WHERE id=${tied.id}::uuid`.execute(db)).rows[0].messageId,goodDraft);
  checks++;
 
  // Spec 98 §5.1–5.2: an Instagram attempt draft (`social` + destination_detail 'instagram') takes a share stored as `instagram` (CHECK of migration
  // 055); a manual «Red social» log or a WhatsApp draft does not match the channel; a restriction on `social` and No contactar refuse it.
- const social=async(detail:string|null)=>{const id=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,channel,destination_detail,recipient,owner_email,status) VALUES(${id}::uuid,${b.accountId},${b.accountId},${b.leadId},'social',${detail},'@share.test',${owner.email},'draft')`.execute(db);return id;};
+ const social=async(detail:string|null)=>{const id=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,destination_detail,recipient,owner_email,status) VALUES(${id}::uuid,${b.accountId},${b.accountId},'social',${detail},'@share.test',${owner.email},'draft')`.execute(db);return id;};
  const igDraft=await social('instagram');
- const igShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,leadId:b.leadId,contactId:null,channel:'instagram',messageId:igDraft}});
+ const igShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,contactId:null,channel:'instagram',messageId:igDraft}});
  assert.equal((await sql<{channel:string}>`SELECT channel FROM crm_sales_material_shares WHERE id=${igShare.id}::uuid`.execute(db)).rows[0]!.channel,'instagram','The Instagram share passes the widened CHECK');
  assert.equal((await get(igShare.path)).status,200,'The public page serves an Instagram link like any other');
- await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,leadId:b.leadId,contactId:null,channel:'instagram',messageId:await social(null)}}),CommunicationConflict,/no corresponde/);
- await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,leadId:b.leadId,contactId:null,channel:'social' as never,messageId:igDraft}}),Error);
- await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'instagram',messageId:goodDraft}}),CommunicationConflict,/no corresponde/);
+ await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,contactId:null,channel:'instagram',messageId:await social(null)}}),CommunicationConflict,/no corresponde/);
+ await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,contactId:null,channel:'social' as never,messageId:igDraft}}),Error);
+ await rejects(async()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,contactId:b.contactId,channel:'instagram',messageId:goodDraft}}),CommunicationConflict,/no corresponde/);
  const igRestricted=await business(owner);
  await sql`INSERT INTO crm_contact_restrictions(account_id,channel,reason,actor_email) VALUES(${igRestricted.accountId},'social','Pidió no escribir por redes',${admin.email})`.execute(db);
- await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:igRestricted.accountId,leadId:igRestricted.leadId,contactId:null,channel:'instagram'}}),CommunicationForbidden,/No contactar: Pidió no escribir por redes/);
+ await rejects(()=>createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:igRestricted.accountId,contactId:null,channel:'instagram'}}),CommunicationForbidden,/No contactar: Pidió no escribir por redes/);
  const igDnc=await business(owner,{doNotContact:true});
- await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:link,accountId:igDnc.accountId,leadId:igDnc.leadId,contactId:null,channel:'instagram'}}),CommunicationForbidden,/no contactar/i);
+ await rejects(()=>createSalesMaterialShare(db,{user:admin,input:{materialId:link,accountId:igDnc.accountId,contactId:null,channel:'instagram'}}),CommunicationForbidden,/no contactar/i);
  checks++;
 
  // Valid share: Open Graph, enforced CSP, headers, file inline/attachment via fresh presigned URLs, cover through our server.
@@ -169,7 +181,7 @@ try{
  const journalBefore=await journalRows(share.id),liveBefore=await liveVersion();
  await get(share.path);assert.equal((await shareRow(share.id)).technicalAccessCount,2);
  assert.equal(await journalRows(share.id),journalBefore,'A counted visit writes no actor-less journal row');assert.equal(await liveVersion(),liveBefore,'A counted visit does not wake the CRM tabs');
- const lead=await db.selectFrom('leads').select(['estado']).where('id','=',b.leadId).executeTakeFirstOrThrow();assert.equal(lead.estado,'Cargado','An access never moves a stage');
+ assert.equal((await db.selectFrom('crmAccounts').select('status').where('id','=',b.accountId).executeTakeFirstOrThrow()).status,'contacted','An access never changes the business status');
  assert.equal(await messageCount(),messagesBefore,'An access never creates messages');
  checks++;
 
@@ -180,7 +192,10 @@ try{
  await sql`UPDATE crm_sales_materials SET kind='internal' WHERE id=${brochure}::uuid`.execute(db);
  for(const suffix of ['','/file','/cover'])assert.equal((await get(share.path+suffix)).status,410,'internal '+suffix);
  await sql`UPDATE crm_sales_materials SET kind='deliverable' WHERE id=${brochure}::uuid`.execute(db);assert.equal((await get(share.path)).status,200);
- const toRevoke=await createSalesMaterialShare(db,{user:owner,input:{materialId:photo,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ await sql`UPDATE crm_sales_materials SET deleted_at=now() WHERE id=${brochure}::uuid`.execute(db);
+ for(const suffix of ['','/file','/cover'])assert.equal((await get(share.path+suffix)).status,410,'deleted (spec 111) '+suffix);
+ await sql`UPDATE crm_sales_materials SET deleted_at=NULL WHERE id=${brochure}::uuid`.execute(db);assert.equal((await get(share.path)).status,200);
+ const toRevoke=await createSalesMaterialShare(db,{user:owner,input:{materialId:photo,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  const photoPage=await (await get(toRevoke.path)).text();assert(photoPage.includes(`<img src="${toRevoke.path}/file"`));assert.equal(meta(photoPage,'og:image'),'https://crm.example.test'+toRevoke.path+'/cover','A small image is its own cover');
  assert.deepEqual(Buffer.from(await (await get(toRevoke.path+'/cover')).arrayBuffer()),png);
  const liveBeforeRevoke=await liveVersion();
@@ -222,21 +237,21 @@ try{
  const taken={token:share.token,tokenHash:createHash('sha256').update(share.token).digest('hex')};
  const next=generateShortShareToken();
  const fresh=await db.transaction().execute(async e=>{const queue=[taken,taken,next];
-  const created=await insertSalesMaterialShare(e,{materialId:photo,accountId:b.accountId,leadId:null,contactId:null,channel:'email',messageId:null,user:admin,generate:()=>queue.shift()!});
+  const created=await insertSalesMaterialShare(e,{materialId:photo,accountId:b.accountId,contactId:null,channel:'email',messageId:null,user:admin,generate:()=>queue.shift()!});
   assert.equal((await sql<{n:number}>`SELECT 1 AS n`.execute(e)).rows[0]!.n,1,'The transaction is still usable after a collision');return created;});
  assert.equal(fresh.token,next.token);assert.equal(fresh.path,`/m/${shareSlug({title:'Foto '+stamp})}-${next.token}`);assert.equal((await get(fresh.path)).status,200);
- await rejects(()=>db.transaction().execute(e=>insertSalesMaterialShare(e,{materialId:photo,accountId:b.accountId,leadId:null,contactId:null,channel:'email',messageId:null,user:admin,generate:()=>taken})),CommunicationConflict,/No se pudo generar el enlace/);
+ await rejects(()=>db.transaction().execute(e=>insertSalesMaterialShare(e,{materialId:photo,accountId:b.accountId,contactId:null,channel:'email',messageId:null,user:admin,generate:()=>taken})),CommunicationConflict,/No se pudo generar el enlace/);
  checks++;
 
  // External URL without «Abrir directo»: «Abrir» button only; the file routes never redirect to it.
  ip=freshIp();
- const linkShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ const linkShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:link,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  const linkHtml=await (await get(linkShare.path)).text();assert(linkHtml.includes('href="https://example.com/tour?x=1" target="_blank" rel="noopener noreferrer">Abrir</a>'));assert(!linkHtml.includes('Descargar'));
  assert.equal(meta(linkHtml,'og:image'),'https://crm.example.test/hospeda-logo.jpg');
  for(const suffix of ['/file','/download']){const r=await get(linkShare.path+suffix);assert.equal(r.status,404);assert.equal(r.headers.get('location'),null);}
  // Spec 102 block 2: a link with a manual cover shows it on its page and in the WhatsApp preview instead of the logo.
  const coveredLink=await material({title:'Tour con portada '+stamp,url:'https://example.com/tour-portada',cover:png});
- const coveredShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:coveredLink,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ const coveredShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:coveredLink,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  const coveredHtml=await (await get(coveredShare.path)).text();assert(coveredHtml.includes(`<img class="cover" src="${coveredShare.path}/cover" alt="">`));
  assert.equal(meta(coveredHtml,'og:image'),'https://crm.example.test'+coveredShare.path+'/cover');assert.deepEqual(Buffer.from(await (await get(coveredShare.path+'/cover')).arrayBuffer()),png);
  checks++;
@@ -253,12 +268,12 @@ try{
  assert.equal((await get(share.path+'..')).status,404);assert.equal((await get(share.path.slice(0,-1)+'/')).status,404,'A malformed token is never redirected');assert.equal((await get(share.path+'/file/')).status,404);
  assert.equal((await get(share.path+'.',{method:'HEAD'})).status,308);
  assert.equal((await app.request(share.path+'/',{method:'POST',headers:{'x-real-ip':ip}})).status,404);
- for(let i=0;i<200;i++)assert.match((await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'email'}})).path,new RegExp(`^/m/${brochureSlug}-[A-Za-z0-9]{4}$`));
+ for(let i=0;i<200;i++)assert.match((await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:b.contactId,channel:'email'}})).path,new RegExp(`^/m/${brochureSlug}-[A-Za-z0-9]{4}$`));
  checks++;
 
  // Audio and video redirects last 6 hours (playback and seeking); documents keep 5 minutes.
  const video=await material({title:'Video '+stamp,file:{name:'clip.mp4',mime:'video/mp4',body:Buffer.from('....ftypmp42video')}});
- const videoShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:video,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ const videoShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:video,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  const videoLocation=await get(videoShare.path+'/file');assert.equal(videoLocation.status,302);assert.equal(new URL(videoLocation.headers.get('location')!).searchParams.get('X-Amz-Expires'),'21600');assert.equal(videoLocation.headers.get('cache-control'),'no-store');
  checks++;
 
@@ -304,7 +319,7 @@ try{
  assert.equal((await shareRow(share.id)).technicalAccessCount,accessBefore+1,'The direct open is counted like a page visit');
  const directBot=await get(share.path,{ua:'WhatsApp/2.23.20.0'});assert.equal(directBot.status,200,'Preview bots keep the page');assert.equal(meta(await directBot.text(),'og:title')!.startsWith('Folleto'),true);
  assert.equal((await get(share.path,{method:'HEAD'})).status,200);
- const revokedDirect=await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ const revokedDirect=await createSalesMaterialShare(db,{user:owner,input:{materialId:brochure,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  await sql`UPDATE crm_sales_material_shares SET revoked_at=now(),revoked_by_email=${owner.email},revoke_reason='Prueba directa' WHERE id=${revokedDirect.id}::uuid`.execute(db);
  const revokedDirectRes=await get(revokedDirect.path);assert.equal(revokedDirectRes.status,410);assert.equal(revokedDirectRes.headers.get('location'),null);
  assert.equal((await get(`/m/otro-${share.token}`)).headers.get('location'),null,'A wrong slug never redirects');
@@ -316,10 +331,10 @@ try{
  assert.equal((await get(linkShare.path,{ua:'facebookexternalhit/1.1'})).status,200);
  for(const suffix of ['/file','/download']){const r=await get(linkShare.path+suffix);assert.equal(r.status,404);assert.equal(r.headers.get('location'),null);}
  const plain=await material({title:'Sitio viejo '+stamp,url:'http://example.com/inseguro'});await sql`UPDATE crm_sales_materials SET open_direct=true WHERE id=${plain}::uuid`.execute(db);
- const plainShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:plain,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ const plainShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:plain,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  const plainRes=await get(plainShare.path);assert.equal(plainRes.status,200,'An http destination is never redirected to');assert.equal(plainRes.headers.get('location'),null);
  const creds=await material({title:'Con credenciales '+stamp,url:'https://user:secret@example.com/x'});await sql`UPDATE crm_sales_materials SET open_direct=true WHERE id=${creds}::uuid`.execute(db);
- const credsShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:creds,accountId:b.accountId,leadId:b.leadId,contactId:b.contactId,channel:'whatsapp'}});
+ const credsShare=await createSalesMaterialShare(db,{user:owner,input:{materialId:creds,accountId:b.accountId,contactId:b.contactId,channel:'whatsapp'}});
  assert.equal((await get(credsShare.path)).headers.get('location'),null,'A destination with credentials is never redirected to');
  checks++;
  console.log(`Sales material share (spec 89 F2, spec 101): ${checks} groups passed: createSalesMaterialShare permissions and No contactar, short links with stored slug, Open Graph and headers, current version, technical access without bots, states (archived, internal, revoked, unknown), required slug (case and accents), legacy links, token collisions, external URL, missing storage, mangled links, media URL expiry, persisted hard limits (5 per hour, IPv6 /64, no oracle, parallel) and «Abrir directo» (file, external https only)`);
