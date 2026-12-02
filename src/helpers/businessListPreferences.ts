@@ -25,6 +25,7 @@ const TABLE_COLUMNS=[
   {key:"perfilFacebook",label:"Facebook"},
   {key:"perfilAirbnb",label:"Airbnb"},
   {key:"perfilBooking",label:"Booking"},
+  {key:"perfilMercadoLibre",label:"Mercado Libre"},
   {key:"perfilTurismoEntreRios",label:"Turismo Entre Ríos"},
   {key:"origen",label:"Origen"},
   {key:"quienCargo",label:"Quién cargó"},

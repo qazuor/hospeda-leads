@@ -92,7 +92,7 @@ export function AppCommandPalette() {
       { id: 'light', label: 'Tema claro', description: 'Usar colores claros', icon: Sun, run: switchToLightMode },
       { id: 'dark', label: 'Tema oscuro', description: 'Usar colores oscuros', icon: Moon, run: switchToDarkMode },
       { id: 'auto', label: 'Usar tema del sistema', description: 'Seguir la preferencia del dispositivo', icon: SunMoon, run: switchToAutoMode },
-      { id: 'userscript', label: 'User script de WhatsApp', description: 'Instalar el script y crear tu token', icon: MessageCircle, run: () => go('/userscript') },
+      { id: 'userscript', label: 'Script de WhatsApp', description: 'Instalar el script y crear tu token', icon: MessageCircle, run: () => go('/userscript') },
       // Admin tools (Importar negocios, Duplicados, …) come from `adminNavigation` in `destinations`, the same routes as Administración.
     ] },
   ].map(group => ({ ...group, actions: group.actions.filter(matches) }));

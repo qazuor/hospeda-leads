@@ -18,5 +18,23 @@ export function orderTemplatesBySpecificity<T extends {vertical?:string|null;com
  return [...templates].sort((a,b)=>score(b)-score(a));
 }
 
+/**
+ * Templates offered by the business composer (spec 111 smoke M5): same channel, active, generic or of one of the business's verticals
+ * (singular/plural spellings match), and with a purpose the business status allows (`allowedPurposes`, the server's purpose rule; a
+ * template without purpose always fits). The purpose that fits the status only orders the list (those first, then the most specific):
+ * it no longer hides the other allowed generic templates. The draft then takes the template's purpose ({@link composerDraftPurpose}).
+ */
+export function businessComposerTemplates<T extends {channel:string;vertical?:string|null;commercialProfile?:string|null;purpose?:string|null;active?:boolean}>({templates,channel,verticals,purpose,allowedPurposes}:{templates:readonly T[];channel:string;verticals:readonly (string|null|undefined)[];purpose:string|null;allowedPurposes:readonly string[]}):T[]{
+ const scope={channel,verticals:verticals.filter((v):v is string=>!!v?.trim()),commercialProfile:null};
+ const usable=templates.filter(t=>t.active!==false&&(!t.purpose||allowedPurposes.includes(t.purpose))&&templateCompatibility(t,scope)===null);
+ const fits=(t:T)=>!!purpose&&t.purpose===purpose;
+ return [...orderTemplatesBySpecificity(usable.filter(fits)),...orderTemplatesBySpecificity(usable.filter(t=>!fits(t)))];
+}
+
+/** Purpose of a draft prepared from the business composer: the chosen template's (when allowed), otherwise the status default. */
+export function composerDraftPurpose<P extends string>({templatePurpose,fallback,allowedPurposes}:{templatePurpose:string|null|undefined;fallback:P;allowedPurposes:readonly P[]}):P{
+ return templatePurpose&&(allowedPurposes as readonly string[]).includes(templatePurpose)?templatePurpose as P:fallback;
+}
+
 export const TEMPLATE_SCOPE_HELP='La vertical y el perfil limitan dónde aparece el modelo. “Todas las verticales” y “Todos los perfiles” lo hacen general. Si el negocio no tiene alguno de esos datos, se muestran todos los valores de ese dato para revisar antes de elegir.';
 import {canonicalVertical} from './verticalColors';

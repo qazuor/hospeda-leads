@@ -116,6 +116,8 @@ export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
   case 'assignment':return {...base,tone:'system',title:item.toName?`Negocio asignado a ${item.toName}`:'El negocio quedó sin responsable',subtitle:item.fromName?`Antes: ${item.fromName}`:null};
   case 'dnc':return {...base,tone:'system',title:item.doNotContact?'Pidió que no lo contactemos más':'Se quitó la marca No contactar',text:item.reason};
   case 'referral':return {...base,tone:'system',title:item.referred?'Derivado al admin':'Se quitó la derivación'};
+  case 'business_created':return {...base,tone:'system',title:'Negocio cargado',subtitle:item.actorName};
+  case 'person':return {...base,tone:'system',title:`${item.added?'Persona agregada':'Persona editada'}${item.personName?`: ${item.personName}`:''}`,subtitle:item.actorName};
   case 'task_created':return {...base,tone:'system',title:`Tarea creada: ${item.title}`,subtitle:`Para el ${shortDay({day:item.dueDate})}`};
   case 'task_postponed':return {...base,tone:'system',title:`Pospuesta: ${postponeReasonLabels[item.reasonCode as keyof typeof postponeReasonLabels]??item.reasonCode}`,
    subtitle:`${item.title}: del ${shortDay({day:item.fromDate})} al ${shortDay({day:item.toDate})}`,text:item.reasonText};

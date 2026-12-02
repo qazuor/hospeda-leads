@@ -83,6 +83,29 @@ describe('BusinessRecord (desktop)', () => {
   });
 });
 
+describe('Quitar «No contactar» (spec 111 smoke M1)', () => {
+  it('an admin removes it from «Más acciones» with a required reason', async () => {
+    api.role = 'admin';
+    api.detail.mockResolvedValue(detail({ doNotContact: true }));
+    const save = vi.spyOn(await import('../../endpoints/commercial.schema'), 'saveCommercial').mockResolvedValue({ id: '42' });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(await screen.findByText('Quitar «No contactar»'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(dialog.querySelector('textarea')!, { target: { value: 'Volvió a pedir información' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Quitar «No contactar»' }).at(-1)!);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ action: 'dnc_clear', accountId: '42', reason: 'Volvió a pedir información' }));
+  });
+
+  it('a seller never sees it', async () => {
+    api.detail.mockResolvedValue(detail({ doNotContact: true }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    await screen.findByText('Derivar al admin');
+    expect(screen.queryByText('Quitar «No contactar»')).toBeNull();
+  });
+});
+
 describe('BusinessRecord (phone)', () => {
   it('renders the full header, the tabs and a hidden compact header and bar', async () => {
     api.phone = true;

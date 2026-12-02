@@ -12,8 +12,10 @@ import { Button } from "../components/Button";
 import { getAnalytics } from "../endpoints/analytics_GET.schema";
 import { getSettings } from "../endpoints/settings_GET.schema";
 import { businessStatusLabels } from "../helpers/businessStatus";
-import { toDateInput } from "../helpers/crmDates";
+import { chartDay, toDateInput } from "../helpers/crmDates";
+import { analyticsCityOptions } from "../helpers/analyticsCities";
 import styles from "./analytics.module.css";
+import {isOperationalUser} from '../helpers/operationalUsers';
 
 const ago=(days:number)=>{const d=new Date();d.setDate(d.getDate()-days);return toDateInput(d)};
 const n=(value:number)=>value.toLocaleString("es-AR");
@@ -40,9 +42,9 @@ export default function AnalyticsPage(){
     <section className={styles.filters}>
       <label>Período<NativeSelect value={period} onChange={e=>setPeriod(e.target.value)}><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="custom">Personalizado</option></NativeSelect></label>
       {period==="custom"&&<><label>Desde<CrmDateInput value={from} onValueChange={setFrom}/></label><label>Hasta<CrmDateInput value={to} onValueChange={setTo}/></label></>}
-      <label>Responsable<NativeSelect value={responsible} onChange={e=>setResponsible(e.target.value)}><option value="">Todos</option>{settings.data?.users.filter(user=>!user.deactivatedAt).map(user=><option key={user.id} value={user.email}>{user.displayName}</option>)}</NativeSelect></label>
+      <label>Responsable<NativeSelect value={responsible} onChange={e=>setResponsible(e.target.value)}><option value="">Todos</option>{settings.data?.users.filter(isOperationalUser).map(user=><option key={user.id} value={user.email}>{user.displayName}</option>)}</NativeSelect></label>
       <label>Vertical<NativeSelect value={type} onChange={e=>setType(e.target.value)}><option value="">Todas</option>{settings.data?.types.map(item=><option key={item}>{item}</option>)}</NativeSelect></label>
-      <label>Ciudad<NativeSelect value={city} onChange={e=>setCity(e.target.value)}><option value="">Todas</option>{settings.data?.cities.map(item=><option key={item.id}>{item.name}</option>)}</NativeSelect></label>
+      <label>Ciudad<NativeSelect value={city} onChange={e=>setCity(e.target.value)}><option value="">Todas</option>{analyticsCityOptions({catalog:settings.data?.cities.map(item=>item.name)??[],chart:d?.byCity.map(item=>item.name)??[],selected:city}).map(name=><option key={name}>{name}</option>)}</NativeSelect></label>
       {(period!=="30"||responsible||type||city)&&<Button variant="ghost" size="sm" onClick={()=>{setPeriod("30");setFrom("");setTo("");setResponsible("");setType("");setCity("")}}>Limpiar</Button>}
     </section>
     <section className={styles.metrics}>
@@ -62,7 +64,7 @@ export default function AnalyticsPage(){
       <article className={styles.chartCard}><h2>Por vertical</h2><p>Alojamiento, gastronomía y experiencias.</p><div className={styles.chart}><ResponsiveContainer width="100%" height="100%"><BarChart data={d.byType}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="name" tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Negocios" fill="var(--primary)" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div></article>
       <article className={styles.chartCard}><h2>Por responsable</h2><p>Carga actual del equipo.</p><div className={styles.chart}><ResponsiveContainer width="100%" height="100%"><BarChart data={d.byResponsible} layout="vertical" margin={{left:20,right:20}}><CartesianGrid strokeDasharray="3 3"/><XAxis type="number" allowDecimals={false}/><YAxis dataKey="name" type="category" width={125} tick={{fontSize:10}}/><Tooltip/><Bar dataKey="count" name="Negocios" fill="var(--analytics)" radius={[0,5,5,0]}/></BarChart></ResponsiveContainer></div></article>
       <article className={styles.chartCard}><h2>Datos de contacto</h2><p>Negocios con canales para escribirles.</p><div className={styles.chart}><ResponsiveContainer width="100%" height="100%"><BarChart data={coverage}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Negocios" fill="var(--success)" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div></article>
-      <article className={styles.chartCard}><h2>Altas por fecha</h2><p>Negocios cargados en el período.</p><div className={styles.chart}><ResponsiveContainer width="100%" height="100%"><LineChart data={d.createdByDay}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="date" tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Line type="monotone" dataKey="count" name="Altas" stroke="var(--primary)" strokeWidth={3} dot={{r:3}}/></LineChart></ResponsiveContainer></div></article>
+      <article className={styles.chartCard}><h2>Altas por fecha</h2><p>Negocios cargados en el período.</p><div className={styles.chart}><ResponsiveContainer width="100%" height="100%"><LineChart data={d.createdByDay}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="date" tick={{fontSize:10}} tickFormatter={chartDay}/><YAxis allowDecimals={false}/><Tooltip labelFormatter={chartDay}/><Line type="monotone" dataKey="count" name="Altas" stroke="var(--primary)" strokeWidth={3} dot={{r:3}}/></LineChart></ResponsiveContainer></div></article>
     </section>}
   </main>;
 }

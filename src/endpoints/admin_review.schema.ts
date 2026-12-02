@@ -7,7 +7,10 @@ const id=z.string().regex(/^[1-9]\d*$/);
 /** POST /_api/admin/review (spec 111 §API): actions of the «Para revisar» queue. */
 export const mutationSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('confirm_sale'),saleId:id}).strict(),
- z.object({action:z.literal('reject_sale'),saleId:id,reason:z.string().trim().min(3).max(500)}).strict(),
+ /** Owner decision N6: the reject also sets the day of the seller's «Retomar» task (not before today, checked on the server). */
+ z.object({action:z.literal('reject_sale'),saleId:id,reason:z.string().trim().min(3).max(500),retakeOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/,'Elegí cuándo retomar.')}).strict(),
+ /** «Cancelar sus tareas»: cancels the business's contact tasks; the sale stays pending. */
+ z.object({action:z.literal('cancel_sale_tasks'),saleId:id}).strict(),
  z.object({action:z.literal('approve_request'),requestId:id}).strict(),
  z.object({action:z.literal('reject_request'),requestId:id,reason:z.string().trim().max(500).optional()}).strict(),
  z.object({action:z.literal('report_archive'),reportId:id}).strict(),
@@ -26,7 +29,9 @@ export type ReviewItem=
    requestKind:'transfer'|'assign'|'new_business';
    /** `new_business`: the business to create (`account` is the one that blocked it); null for the other kinds or when the stored draft is invalid. */
    newBusiness:NewBusinessDraft|null}
- |{kind:'not_exists';reportId:string;account:ReviewAccount;reporterName:string;note:string|null;createdAt:Date};
+ |{kind:'not_exists';reportId:string;account:ReviewAccount;reporterName:string;note:string|null;createdAt:Date}
+ /** A business referred to the admin (role, not a person). Stays until an admin removes the referral from the record. */
+ |{kind:'referral';account:ReviewAccount;sellerName:string|null;note:string|null;createdAt:Date};
 /** GET response. */
 export type OutputType={items:ReviewItem[];count:number};
 /** POST response. `message` is the notice for the admin when a request no longer applies. */

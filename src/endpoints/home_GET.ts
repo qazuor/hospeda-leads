@@ -5,7 +5,7 @@ import {argentinaInstant,localDay} from '../helpers/workDates';
 import {SENT_MESSAGE_STATUSES} from '../helpers/businessContactSummary';
 import {myBusinessCounts,scopeSql} from '../helpers/myBusinesses';
 import {addDaysTo,businessCode,dayText} from '../helpers/businessWorkflow';
-import {ensureDailyNotices,listUnreadNotices} from '../helpers/notices';
+import {currentDailyNotices,ensureDailyNotices,listUnreadNotices} from '../helpers/notices';
 import {errorJson,jsonResponse} from '../helpers/workflowHttp';
 import type {HomeTask,InboxBusinessRow,OutputType} from './home_GET.schema';
 
@@ -51,7 +51,7 @@ export async function handle(request:Request):Promise<Response> {
   const rows:InboxBusinessRow[]=messages.rows.map(row=>({accountId:String(row.accountId),code:businessCode(row.accountId),name:row.nombre,unreadCount:Number(row.unread),lastAt:row.receivedAt,lastText:(row.textBody??'').slice(0,280),lastOutgoing:row.isOutgoing,channel:row.channel}));
   return jsonResponse({
    stats:{contactedThisWeek:contacted?.thisWeek??0,contactedLastWeek:contacted?.lastWeek??0,interested:stats?.interested??0,clients:stats?.clients??0,clientsPending:stats?.pending??0,tasksToday:due?.due??0,tasksOverdue:due?.overdue??0},
-   tasks:homeTasks,messages:rows,notices,shortcuts:{replied:counts.replied,today:counts.today,never:counts.never,interested:counts.interested},
+   tasks:homeTasks,messages:rows,notices:currentDailyNotices({notices,dueToday:due?.due??0,overdue:due?.overdue??0}),shortcuts:{replied:counts.replied,today:counts.today,never:counts.never,interested:counts.interested},
   } satisfies OutputType);
  }catch(error){return errorJson(error);}
 }

@@ -10,6 +10,8 @@ const id=z.string().regex(/^[1-9]\d*$/);
 const optionalText=z.string().trim().max(2000).nullable().optional();
 const storedEmail=z.string().trim().max(320).nullable().optional();
 const email=z.union([z.string().trim().email().max(320),z.literal("")]).nullable().optional();
+/** «Otros links» (stored in `verification_urls`, separated by spaces or lines): each one must be an HTTP(S) URL. */
+const otherLinks=z.string().max(4000).nullable().optional().refine(value=>!value||value.split(/\s+/).filter(Boolean).every(url=>/^https?:\/\//i.test(url)&&z.string().url().safeParse(url).success),'Revisá los otros links: cada uno tiene que ser una dirección web completa (https://…).');
 const classification=z.object({tipo:z.string().trim().min(1).max(200),subtipo:z.string().trim().max(200).nullable()}).strict();
 
 /** GET /_api/commercial: the detail of one business (spec 111 §Ficha). `accountId` may be a merged id; it resolves to the survivor. */
@@ -27,7 +29,8 @@ export const commercialMutation=z.discriminatedUnion("action",[
     personName:z.string().trim().min(1).max(300).optional(),personRole:z.string().trim().max(200).optional(),
     provincia:optionalText,direccion:optionalText,whatsapp:optionalText,businessNotes:z.string().max(10000).nullable().optional(),discoverySource:optionalText,
     ciudad:optionalText,telefono:optionalText,email:storedEmail,sitioWeb:optionalText,urlGmap:optionalText,perfilInstagram:optionalText,perfilFacebook:optionalText,
-    perfilAirbnb:optionalText,perfilBooking:optionalText,perfilTurismoEntreRios:optionalText,
+    perfilAirbnb:optionalText,perfilBooking:optionalText,perfilTurismoEntreRios:optionalText,perfilMercadoLibre:optionalText,
+    /** «Otros links»: HTTP(S) URLs, one per line (the stored `verification_urls` format). */verificationUrls:otherLinks,
     /** Admin only. A new business created by a seller is always hers. */assignedUserEmail:email,
     /** Admin only: create although a similar business blocks it. */confirmDuplicate:z.boolean().optional()}).strict(),
   z.object({action:z.literal('account_link'),accountIds:z.array(id).min(2).max(10),sellerEmail:z.string().trim().email().max(320).optional(),note:z.string().trim().max(500).optional()}).strict(),
@@ -38,6 +41,8 @@ export const commercialMutation=z.discriminatedUnion("action",[
   z.object({action:z.literal("contact_delete"),accountId:id,id}).strict(),
   z.object({action:z.literal('refer'),accountId:id,referred:z.boolean(),note:z.string().trim().max(1000).optional()}).strict(),
   z.object({action:z.literal('dnc_record'),accountId:id,reason:z.string().trim().min(3).max(1000)}).strict(),
+  /** Admin only: removes «No contactar» (spec 111 §Matriz, «Quitar No contactar»). The reason goes to the history. */
+  z.object({action:z.literal('dnc_clear'),accountId:id,reason:z.string().trim().min(3).max(1000)}).strict(),
 ]);
 /** Validated mutation. */
 export type CommercialMutation=z.infer<typeof commercialMutation>;
@@ -45,7 +50,8 @@ export type CommercialMutation=z.infer<typeof commercialMutation>;
 /** A person of the business. `dncPhoneBusinesses`: No contactar businesses (name and city only) with exactly this person's phone. */
 export type Contact=Selectable<CrmContacts>&{dncPhoneBusinesses?:{nombre:string;ciudad:string|null}[]};
 /** The business row plus what the header needs. */
-export type Account=Selectable<CrmAccounts>&{status:BusinessStatus;code:string;classifications:{tipo:string;subtipo:string|null}[];responsibleName:string|null;assignedSince:Date|null;verified:boolean};
+export type Account=Selectable<CrmAccounts>&{status:BusinessStatus;code:string;classifications:{tipo:string;subtipo:string|null}[];responsibleName:string|null;assignedSince:Date|null;verified:boolean;
+  /** B-1: there is a responsible / it is an admin. For a seller, user emails other than their own are sent as null. */hasResponsible:boolean;responsibleIsAdmin:boolean};
 /** Linked seller group; members the viewer cannot open are masked. */
 export type SellerGroup={id:string;state:'consistent'|'inconsistent'|'empty';members:{id:string;code:string;name:string;city:string|null;status:string|null;archived:boolean;deleted:boolean;merged:boolean;canOpen:boolean}[]};
 /** A pending task of the business (any assignee): banner «Próxima tarea» and the Tareas tab. */
@@ -53,7 +59,7 @@ export type BusinessTask={id:string;title:string;dueDate:string;dueAt:Date|null;
 /** Detail of a business (spec 111 §API): no managements, stages or management journals. */
 export type CommercialDetail={
   account:Account;contacts:Contact[];sellerGroup:SellerGroup|null;
-  /** Active users for the responsible picker (admins only; empty for sellers). */users:{email:string;displayName:string}[];
+  /** Active users for the responsible picker and «Registrar la venta» (admins only; empty for sellers). */users:{email:string;displayName:string;role:'admin'|'user'}[];
   nextTasks:BusinessTask[];pendingSale:{id:string;soldAt:Date;sellerName:string|null;previousStatus:BusinessStatus}|null;
   pendingReport:{id:string;createdAt:Date;reporterName:string|null}|null;canEditContactData:boolean;canModify:boolean;
 };

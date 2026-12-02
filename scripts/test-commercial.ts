@@ -11,6 +11,8 @@ import type {OutputType as ListOutput} from '../src/endpoints/leads_GET.schema';
 import {handle as communicate} from '../src/endpoints/business_communication_POST';
 import {localDay} from '../src/helpers/workDates';
 import {ARCHIVED_TASK_RESULT} from '../src/endpoints/commercial';
+import {get as review} from '../src/endpoints/admin_review';
+import type {OutputType as ReviewOutput} from '../src/endpoints/admin_review.schema';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-204/T-205/T-206: «Agregar negocio», ficha detail, Datos, derivation, No contactar, admin actions and both lists. */
@@ -22,7 +24,11 @@ const word=`Qx${stamp.replace(/[0-9]/g,d=>'klmnopqrst'[Number(d)]!)}`;
 const today=localDay();
 try{
  const seller=await makeUser({role:'user',tag:'cm-seller',displayName:'Vendedora Comercial'}),other=await makeUser({role:'user',tag:'cm-other'}),admin=await makeUser({role:'admin',tag:'cm-admin'});
- const leandro=await makeUser({role:'admin',tag:'leandro',displayName:'Leandro'});
+ // Smoke M3: the referral goes to the admin role (oldest active admin), never to a user looked up by name; a «Leandro» seller changes nothing.
+ await makeUser({role:'user',tag:'leandro',displayName:'Leandro'});
+ // M-C: an admin who never accepted the invitation (no password) is skipped even with the lowest id.
+ const minId=(await db.selectFrom('users').select(db.fn.min('id').as('min')).executeTakeFirstOrThrow()).min as number;
+ const ghostAdmin=await db.insertInto('users').values({id:minId-1,email:`ghost-admin-${randomUUID()}@example.com`,displayName:'Ghost',role:'admin'}).returning('email').executeTakeFirstOrThrow();
 
  // --- «Agregar negocio» ---
  expectStatus(await save(seller,{action:'account_save',nombre:`Posada ${word}`,ciudad:'Colón'}),400,'rubro required');
@@ -36,6 +42,11 @@ try{
  assert.deepEqual([person.name,person.position,person.isPrimary],['Rosa','Dueña',true]);
  assert.deepEqual((await db.selectFrom('crmAccountClassifications').select('tipo').where('accountId','=',created.id).execute()).map(r=>r.tipo),['Alojamiento']);
  expectStatus(await save(seller,{action:'account_save',nombre:`Posada ${word} 2`,rubro:'Alojamiento',assignedUserEmail:other.email}),403,'seller cannot pick another responsible');
+ // Smoke B1: Mercado Libre and several «Otros links» (verification_urls, one per line) round-trip; a link that is not a URL is a 400.
+ expectStatus(await save(seller,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,perfilMercadoLibre:'https://listado.mercadolibre.com.ar/posada',verificationUrls:'https://a.example/1\nhttps://b.example/2'}),200,'save links');
+ const withLinks=expectStatus(await open(seller,created.id),200,'links detail').account;
+ assert.deepEqual([withLinks.perfilMercadoLibre,withLinks.verificationUrls],['https://listado.mercadolibre.com.ar/posada','https://a.example/1\nhttps://b.example/2']);
+ expectStatus(await save(seller,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,verificationUrls:'no es un link'}),400,'invalid other link');
 
  // Similar business: almost the same name in the same city, or the same phone → 409 DUPLICATE_BLOCKED; only an admin confirms.
  const dup=expectStatus(await save(other,{action:'account_save',nombre:`Posada ${word} del Monte`,rubro:'Alojamiento',ciudad:'Colon'}),409,'duplicate name');
@@ -80,6 +91,9 @@ try{
  expectStatus(await save(other,{action:'account_save',id:created.id,nombre:'Robado'}),403,'other seller cannot edit');
  const reg=expectStatus(await call<{createdTask:{id:string}}>(communicate,{user:seller,body:{accountId:created.id,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}}),200,'communication');
  const manual=await db.insertInto('crmTasks').values({accountId:created.id,title:'Manual de la vendedora',typeId:'followup',assignedUserEmail:seller.email,dueDate:today,kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
+ // B-7: a pending invitation cannot be the responsible.
+ const invitedSeller=await makeUser({role:'user',tag:'cm-invited',invited:true});
+ assert.match(JSON.stringify(expectStatus(await save(admin,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,assignedUserEmail:invitedSeller.email}),400,'invited responsible')),/no aceptó la invitación/);
  expectStatus(await save(admin,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,assignedUserEmail:other.email}),200,'admin reassigns');
  assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',reg.createdTask.id).executeTakeFirstOrThrow()).assignedUserEmail,other.email,'automatic task follows');
  assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(manual.id)).executeTakeFirstOrThrow()).assignedUserEmail,seller.email,'manual task stays');
@@ -95,9 +109,17 @@ try{
  // --- Derivar a Leandro (owner) / Quitar derivación (admin) ---
  expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true,note:'Pide hablar con alguien de Hospeda'}),200,'refer');
  const referred=await db.selectFrom('crmAccounts').select(['referredToLeandro','referredOriginalOwnerEmail','assignedUserEmail']).where('id','=',created.id).executeTakeFirstOrThrow();
- assert.deepEqual([referred.referredToLeandro,referred.referredOriginalOwnerEmail,referred.assignedUserEmail],[true,seller.email,leandro.email]);
- assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',reg.createdTask.id).executeTakeFirstOrThrow()).assignedUserEmail,leandro.email);
- assert.equal(expectStatus(await open(seller,created.id),200,'owner still opens a referred business').account.referredToLeandro,true);
+ const roleAdmin=(await db.selectFrom('users').select('email').where('role','=','admin').where('deactivatedAt','is',null).where(({exists,selectFrom})=>exists(selectFrom('userPasswords').select('userPasswords.id').whereRef('userPasswords.userId','=','users.id'))).orderBy('id').limit(1).executeTakeFirstOrThrow()).email;
+ assert.notEqual(referred.assignedUserEmail,ghostAdmin.email,'a pending-invitation admin is never the referral owner');
+ assert.deepEqual([referred.referredToLeandro,referred.referredOriginalOwnerEmail,referred.assignedUserEmail],[true,seller.email,roleAdmin]);
+ assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',reg.createdTask.id).executeTakeFirstOrThrow()).assignedUserEmail,roleAdmin);
+ const sellerView=expectStatus(await open(seller,created.id),200,'owner still opens a referred business');
+ // B-1: the seller's detail carries no admin or other-seller email, only booleans and their own email.
+ { const text=JSON.stringify(sellerView);for(const email of [roleAdmin,admin.email,other.email])assert.ok(!text.includes(email),`no ${email} in the seller's detail`);
+   assert.deepEqual([sellerView.account.assignedUserEmail,sellerView.account.referredOriginalOwnerEmail,sellerView.account.hasResponsible,sellerView.account.responsibleIsAdmin],[null,seller.email,true,true]); }
+ assert.equal(sellerView.account.referredToLeandro,true);assert.equal(sellerView.account.responsibleName,null,'a seller never reads the admin name');
+ const queue=expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'admin queue');
+ assert.ok(queue.items.some(item=>item.kind==='referral'&&item.account.id===created.id&&item.note==='Pide hablar con alguien de Hospeda'),'the referral reaches the admin review queue');
  assert.equal(expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true}),409,'already').code,'ALREADY_REFERRED');
  expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:false}),403,'seller cannot unrefer');
  expectStatus(await save(admin,{action:'refer',accountId:created.id,referred:false}),200,'admin unrefers');
@@ -114,6 +136,14 @@ try{
  assert.ok((await db.selectFrom('crmTasks').select('status').where('accountId','=',dncAccount).execute()).every(t=>t.status==='cancelled'),'pending tasks cancelled');
  assert.equal(expectStatus(await save(seller,{action:'contact_save',accountId:dncAccount,name:'X'}),403,'dnc read-only').code,'DO_NOT_CONTACT_READ_ONLY');
  expectStatus(await save(seller,{action:'dnc_record',accountId:dncAccount,reason:'Otra vez'}),200,'idempotent');
+ // Smoke M1: only an admin removes No contactar, with a reason that reaches the history.
+ expectStatus(await save(seller,{action:'dnc_clear',accountId:dncAccount,reason:'Volvió a escribir'}),403,'seller cannot clear dnc');
+ expectStatus(await save(admin,{action:'dnc_clear',accountId:dncAccount,reason:'x'}),400,'reason required');
+ expectStatus(await save(admin,{action:'dnc_clear',accountId:dncAccount,reason:'Volvió a escribir'}),200,'admin clears dnc');
+ assert.equal((await db.selectFrom('crmAccounts').select('doNotContact').where('id','=',dncAccount).executeTakeFirstOrThrow()).doNotContact,false);
+ const cleared=(await sql<{cause:string|null}>`SELECT metadata->>'cause' AS cause FROM crm_commercial_journal WHERE account_id=${dncAccount} AND action='contact_policy' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+ assert.equal(cleared?.cause,'Volvió a escribir','the reason is journaled');
+ expectStatus(await save(admin,{action:'dnc_clear',accountId:dncAccount,reason:'Volvió a escribir'}),200,'idempotent clear');
 
  // --- Admin-only: archive and trash ---
  const archivable=await makeAccount({assignedUserEmail:seller.email});

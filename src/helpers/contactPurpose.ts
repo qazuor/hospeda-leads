@@ -20,3 +20,5 @@ export function contactPurposeBlockReason({purpose,otherPurpose,isClient,confirm
  if(purpose==='care'&&!isClient&&!confirmedClient)return 'Confirmá que el negocio se marcará como Cliente cuando registres el contacto como realizado.';
  return '';
 }
+/** Purposes a template of the business composer may carry for this status (server rule: Nuevo only verifies, «care» only for clients, «Otro» needs a typed aclaración). */
+export function composerTemplatePurposes(businessStatus:string|null|undefined):ContactPurpose[]{return contactPurposeOptions(businessStatus).map(o=>o.value).filter(value=>value!=='other'&&(value!=='care'||businessStatus==='client'));}

@@ -155,7 +155,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 3. Si el negocio ya es tuyo, tocá «Abrir». Si lo tiene otra persona, tocá «Pedir que me lo pasen». Si no tiene responsable o está archivado, tocá «Pedir que me lo asignen». Un admin decide y te avisa en «Inicio».
 4. Si no lo podés crear, el aviso dice con qué negocio choca (nombre, código y ciudad) y qué coincide: el mismo teléfono, WhatsApp, Instagram o email, o un nombre casi igual en la misma ciudad (en la fila se ve cuánto se parece, por ejemplo “95% parecido”). Si es el mismo negocio, pedilo con el botón de la fila.
 5. Si es otro negocio, tocá «Es otro negocio, pedirle al admin». Si todavía no cargaste los datos, se abre el formulario: completalo y tocá «Pedirle al admin». Un admin revisa y, si es otro, lo crea a tu nombre y te avisa en «Inicio».
-6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». Completá nombre, ciudad y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Rol (opcional)».
+6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». Completá nombre, ciudad y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Cargo (opcional)», elegido de la lista.
 7. Tocá «Crear negocio». Se abre la ficha del negocio nuevo.
 
 **Qué queda al terminar:** El negocio queda a tu nombre, en estado Nuevo y Verificado, sin repetir uno que ya existía.
@@ -313,14 +313,17 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 **Cuándo usarlo:** Cuando un negocio te dice que sí.
 
 1. Tocá «Registrar comunicación» y en «¿Qué pasó?» elegí «Vendido».
-2. El negocio queda Vendido · por confirmar y el CRM te agenda la tarea «Preguntarle cómo le va» para dentro de una semana.
-3. Un admin revisa la venta. Si la confirma, el negocio pasa a Cliente y te llega un aviso. Si la rechaza, vuelve al estado anterior y el aviso te dice por qué.
+2. El negocio queda Vendido · por confirmar y el CRM te agenda la tarea «Preguntarle cómo le va» para dentro de una semana. Tus otras tareas del negocio siguen pendientes mientras el admin revisa la venta.
+3. Un admin revisa la venta. Si la confirma, el negocio pasa a Cliente, se cancelan las tareas de contacto pendientes y te llega un aviso.
+4. Si la rechaza, el negocio vuelve al estado anterior y te deja la tarea «Retomar: el admin rechazó la venta» para el día que eligió, con su motivo. El aviso te dice por qué y para cuándo es la tarea.
 
 **Qué queda al terminar:** La venta queda registrada y, cuando el admin la confirma, cuenta para tus números y tus ganancias.
 
 **Tené en cuenta:**
 
 - Mientras la venta espera confirmación, la ficha muestra un aviso con el día en que la marcaste.
+- El admin puede cancelar tus tareas del negocio mientras revisa la venta, sin confirmarla ni rechazarla todavía.
+- Un admin también puede pasar un negocio a Cliente desde el estado de la ficha. Si la venta la hizo un vendedor, la puede registrar a su nombre y cuenta en sus ganancias.
 
 ### No le interesa y retomar
 
@@ -558,7 +561,7 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 **Cuándo usarlo:** Todos los días, para que el equipo no quede esperando.
 
 1. Abrí «Administración». Arriba está lo que hay para revisar, lo más viejo primero.
-2. «Venta por confirmar»: revisá la venta y tocá «Confirmar venta». El negocio pasa a Cliente. Si no corresponde, tocá «Rechazar», escribí el motivo y confirmá con «Rechazar venta»: el negocio vuelve al estado anterior.
+2. «Venta por confirmar»: revisá la venta y tocá «Confirmar venta». El negocio pasa a Cliente y se cancelan sus tareas de contacto pendientes. Si querés cancelar esas tareas antes de decidir, tocá «Cancelar sus tareas»: la venta sigue por confirmar. Si la venta no corresponde, tocá «Rechazar», escribí el motivo, elegí «¿Cuándo retomar?» (viene con el próximo día hábil) y confirmá con «Rechazar venta»: el negocio vuelve al estado anterior y el vendedor recibe la tarea «Retomar: el admin rechazó la venta» con tu motivo.
 3. «Pedido de negocio»: alguien pide un negocio que tiene otra persona o que no tiene responsable. Aprobalo con el botón que dice a quién se lo pasás, o tocá «Rechazar». Los negocios vinculados se mueven juntos.
 4. «Pedido de alta»: un vendedor dice que el negocio que lo bloqueó es otro y te manda los datos. Si es otro, crealo con el botón que dice para quién; si es el mismo, tocá «Es el mismo» y no se crea nada.
 5. «Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.
@@ -568,6 +571,7 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 **Tené en cuenta:**
 
 - Lo que decidís acá se ve en la historia del negocio como cambio del admin, sin tu nombre.
+- Para pasar un negocio a Cliente sin una venta por confirmar, tocá su estado en la ficha y elegí «Cliente». Si lo vendió alguien del equipo, marcá «Registrar la venta» y elegí quién: queda confirmada y cuenta en Ganancias. Si no, pasa a Cliente sin venta.
 
 **Dónde ir:** Abrir Administración (/admin)
 
@@ -692,7 +696,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 1. Usá una computadora con Chrome, Edge o Firefox. El script funciona en WhatsApp Web, no en la aplicación del celular.
 2. Instalá la extensión Tampermonkey desde la tienda de tu navegador. En Chrome o Edge activá Permitir scripts de usuario en los detalles de la extensión.
-3. En el CRM abrí «Configuración» y tocá «Cómo instalar el script», o buscá «User script de WhatsApp» con Ctrl+K.
+3. En el CRM abrí «Configuración» y tocá «Cómo instalar el script», o buscá «Script de WhatsApp» con Ctrl+K.
 4. Tocá «Instalar user script» y aceptá en Tampermonkey. Al volver, «En este navegador» muestra «Instalado».
 5. Escribí el «Nombre del dispositivo» (por ejemplo, Notebook oficina) y tocá «Crear token». Después tocá «Copiar token».
 6. Abrí WhatsApp Web, tocá el botón de Hospeda en la barra izquierda, pegá el token en «Token» y tocá «Conectar».
@@ -705,7 +709,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 - El token es personal. Si dejás de usar una computadora, tocá «Revocar» junto a su token. La lista marca «Desactualizado» si el script de esa computadora quedó viejo.
 - El script solo lee lo que ves en pantalla: nunca envía mensajes por vos.
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)
 
 ### Usar el panel de Hospeda en un chat
 
@@ -722,7 +726,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Si el negocio tiene No contactar, el panel lo muestra y no deja mandar mensajes.
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)
 
 ### Mandar un modelo del CRM desde WhatsApp
 
@@ -740,7 +744,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Después de hablar, registrá cómo fue con «Registrar comunicación».
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)
 
 ### Registrar mensajes de un chat en el CRM
 
@@ -755,9 +759,9 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 **Tené en cuenta:**
 
 - Registrar mensajes guarda lo que se escribió. Para dejar qué pasó (le interesa, no le interesa, vendió), usá «Registrar comunicación».
-- Si el admin lo habilitó, en «User script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal».
+- Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal».
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)
 
 ### Ver el estado del CRM en la lista de chats
 
@@ -773,7 +777,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Una insignia roja indica «No contactar». «Sin CRM» es un chat sin negocio asociado.
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)
 
 ### Pegar el mensaje en Instagram con el script
 
@@ -790,13 +794,13 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Tenés que estar con la cuenta de Instagram de Hospeda. Con otra cuenta el script queda apagado.
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)
 
 ### Problemas con el script de WhatsApp
 
 **Cuándo usarlo:** Cuando el panel no aparece o muestra un aviso.
 
-1. No aparece el botón de Hospeda: en «User script de WhatsApp» mirá «En este navegador». Si dice «No detectado», revisá que Tampermonkey y el script estén activos y recargá WhatsApp Web.
+1. No aparece el botón de Hospeda: en «Script de WhatsApp» mirá «En este navegador». Si dice «No detectado», revisá que Tampermonkey y el script estén activos y recargá WhatsApp Web.
 2. Si el botón dice «Falta el token», tocalo y pegá tu token en «Ajustes».
 3. Si ves «Token inválido o revocado. Conectá uno nuevo desde Ajustes.», creá un token nuevo, tocá «Cambiar token» en el panel y pegalo.
 4. Si ves «Hay una versión nueva de Hospeda» o «Actualizá el script de Hospeda», tocá «Actualizar» y recargá WhatsApp Web. Con «Más tarde» el aviso vuelve al día siguiente.
@@ -808,4 +812,4 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Para desconectar el script de una computadora sin revocar el token, abrí «Ajustes» en el panel y tocá «Desconectar».
 
-**Dónde ir:** User script de WhatsApp (/userscript)
+**Dónde ir:** Script de WhatsApp (/userscript)

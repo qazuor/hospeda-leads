@@ -9,6 +9,7 @@ import {RouteLoading} from "./components/RouteLoading";
 import { AppLayout } from "./components/AppLayout";
 import {AppErrorBoundary} from "./components/AppErrorBoundary";
 import {installPreloadErrorHandler} from "./helpers/chunkReload";
+import {installFriendlyZodMessages} from "./helpers/friendlyZodMessages";
 import {homeLegacyRedirect,myDayRedirect} from "./helpers/legacyRoutes";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
@@ -57,7 +58,7 @@ function RouteBoundary({children}:{children:React.ReactNode}){
   return <AppErrorBoundary resetKey={pathname+'?view='+(new URLSearchParams(search).get('view')??'')}>{children}</AppErrorBoundary>;
 }
 
-installPreloadErrorHandler();
+installPreloadErrorHandler();installFriendlyZodMessages();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

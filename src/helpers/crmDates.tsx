@@ -9,6 +9,10 @@ const parseDate=(value:unknown):Date|null=>{
 const dayDiff=(a:Date,b:Date)=>Math.round((Date.parse(calendarDay(a))-Date.parse(localDay(b)))/86400000);
 const instantDayDiff=(a:Date,b:Date)=>Math.round((Date.parse(localDay(a))-Date.parse(localDay(b)))/86400000);
 
+/** Chart axis label of a YYYY-MM-DD day (smoke N18): «dd/mm», from the text itself so no time zone can shift it. Other text is left as is. */
+export const chartDay=(value:unknown):string=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(value??''));return m?`${m[3]}/${m[2]}`:String(value??'');};
+/** Next Argentine business day (Monday to Friday) after `today` (YYYY-MM-DD). Holidays are not known to the CRM. */
+export const nextBusinessDay=({today}:{today:string}):string=>{const d=new Date(`${today}T12:00:00Z`);do d.setUTCDate(d.getUTCDate()+1);while(d.getUTCDay()===0||d.getUTCDay()===6);return d.toISOString().slice(0,10);};
 export const toDateInput=(value:unknown)=>{
   const d=parseDate(value);
   if(!d)return "";

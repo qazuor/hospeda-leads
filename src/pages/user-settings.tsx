@@ -15,6 +15,7 @@ import { recheckUserscript, useCurrentUserEmail, useUserscriptStatus } from '../
 import { userscriptContactBlock } from '../helpers/userscriptGate';
 import { noticeKinds, noticeKindLabels } from '../helpers/workflowCatalogs';
 import { useThemeMode, type ThemeMode } from '../helpers/themeMode';
+import { normalizeUserSex } from '../helpers/userSex';
 import { USERSCRIPT_VERSION } from '../../userscript/src/version';
 import styles from '../components/settings/UserSettings.module.css';
 
@@ -31,10 +32,10 @@ function MyData() {
   if (q.error && !q.data) return <QueryErrorNotice error={q.error} onRetry={() => void q.refetch()} busy={q.isFetching}/>;
   if (!q.data || !form) return <p className={styles.muted} role="status">Cargando tus datos…</p>;
   const profile = q.data.profile;
-  const submit = () => save.mutate({ displayName: form.displayName.trim(), fullName: form.fullName.trim() || null, phone: form.phone.trim() || null, sex: (profile.sex ?? null) as 'masculino' | 'femenino' | 'otro' | 'prefiero_no_decir' | null });
+  const submit = () => save.mutate({ displayName: form.displayName.trim(), fullName: form.fullName.trim() || null, phone: form.phone.trim() || null, sex: normalizeUserSex(profile.sex) });
   return <>
     <fieldset className={styles.grid} disabled={save.isPending}>
-      <label>Nombre<Input value={form.displayName} onChange={e => setForm({ ...form, displayName: e.target.value })}/></label>
+      <label>Nombre para mostrar<Input value={form.displayName} onChange={e => setForm({ ...form, displayName: e.target.value })}/></label>
       <label>Nombre completo<Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })}/></label>
       <label>Mail de Hospeda<Input value={profile.email} disabled/><small>No se puede cambiar.</small></label>
       <label>Teléfono<Input type="tel" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}/></label>
@@ -42,7 +43,7 @@ function MyData() {
     {save.error && <p role="alert" className={styles.error}>{save.error.message}</p>}
     {save.isSuccess && !save.isPending && <p className={styles.muted} role="status">Guardado.</p>}
     <div className={styles.actions}>
-      <Button onClick={submit} disabled={save.isPending || !form.displayName.trim()} disabledReason={save.isPending ? BUSY : 'Escribí tu nombre para guardar.'}>{save.isPending ? 'Guardando…' : save.error ? 'Reintentar' : 'Guardar'}</Button>
+      <Button onClick={submit} disabled={save.isPending || !form.displayName.trim()} disabledReason={save.isPending ? BUSY : 'Escribí tu nombre para mostrar.'}>{save.isPending ? 'Guardando…' : save.error ? 'Reintentar' : 'Guardar'}</Button>
       <Button variant="outline" asChild><Link to="/forgot-password">Cambiar contraseña</Link></Button>
     </div>
   </>;
@@ -81,7 +82,7 @@ function Notices() {
     <table className={styles.table}><thead><tr><th>Cuándo</th><th>En el CRM</th></tr></thead>
       <tbody>{noticeKinds.map(kind => <tr key={kind}><td>{noticeKindLabels[kind]}</td><td><Switch aria-label={noticeKindLabels[kind]} checked={prefs[kind] !== false} disabled={save.isPending} onChange={e => toggle(kind, e.currentTarget.checked)}/>{pending === kind && <span className={styles.muted}> Guardando…</span>}</td></tr>)}</tbody></table>
     {save.error && <p role="alert" className={styles.error}>{save.error.message} Volvé a tocar el aviso para reintentar.</p>}
-    <p className={styles.muted}>Los avisos aparecen en la campana del CRM. Los avisos por mail llegan más adelante.</p>
+    <p className={styles.muted}>Los avisos aparecen arriba de todo en Inicio. Los avisos por mail llegan más adelante.</p>
   </>;
 }
 

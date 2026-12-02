@@ -27,9 +27,9 @@ export function RecordPrimaryActions({ registerReason, noteReason, onRegister, o
 }
 
 /** Entries of the «…» menu, already filtered by role and state. */
-export type RecordMenuActions = { onVerify?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; onUnrefer?: () => void; onArchive?: () => void; onTrash?: () => void };
+export type RecordMenuActions = { onVerify?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; onUnrefer?: () => void; onClearDnc?: () => void; onArchive?: () => void; onTrash?: () => void };
 
-/** «…» menu (spec 111 §Ficha): verify, report «no existe», «Pidió no ser contactado», «Derivar al admin» and, for admins, archive and trash. */
+/** «…» menu (spec 111 §Ficha): verify, report «no existe», «Pidió no ser contactado», «Derivar al admin» and, for admins, «Quitar No contactar», archive and trash. */
 export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuActions; archived: boolean }) {
   const main = [
     actions.onVerify && <DropdownMenuItem key="verify" onSelect={actions.onVerify}>Marcar como verificado</DropdownMenuItem>,
@@ -39,6 +39,7 @@ export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuAc
     actions.onUnrefer && <DropdownMenuItem key="unrefer" onSelect={actions.onUnrefer}>Quitar derivación</DropdownMenuItem>,
   ].filter(Boolean);
   const admin = [
+    actions.onClearDnc && <DropdownMenuItem key="clear-dnc" onSelect={actions.onClearDnc}>Quitar «No contactar»</DropdownMenuItem>,
     actions.onArchive && <DropdownMenuItem key="archive" onSelect={actions.onArchive}>{archived ? 'Desarchivar' : 'Archivar'}</DropdownMenuItem>,
     actions.onTrash && <DropdownMenuItem key="trash" onSelect={actions.onTrash}>Mandar a la papelera</DropdownMenuItem>,
   ].filter(Boolean);

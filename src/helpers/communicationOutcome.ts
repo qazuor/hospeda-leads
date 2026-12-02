@@ -33,6 +33,8 @@ export const nextStepOptions:Readonly<Record<CommunicationOutcome,NextStepOption
  sold:{question:null,presets:[],pick:false,never:false,defaultNext:{kind:'none'}},
 };
 
+/** Title of the task the seller gets when the admin rejects a sale (owner decision N6). */
+export const SALE_REJECTED_RETAKE_TITLE='Retomar: el admin rechazó la venta';
 /** Days after «Vendido» for the automatic «Preguntarle cómo le va» task. */
 export const SOLD_FOLLOWUP_DAYS=7;
 /** Result written on the automatic tasks closed by a new communication. */
@@ -127,7 +129,8 @@ export function planCommunication({status,outcome,how,next,verified,noAnswerStre
  return {ok:true,plan:{
   previousStatus:status,status:transition.status,statusChanged:transition.changed,
   verify:!verified&&outcomeVerifies({outcome}),noAnswerStreak:nextNoAnswerStreak({streak:noAnswerStreak,outcome}),
-  task,createSale:outcome==='sold',closeKinds:['next_contact','retake'],
+  // Owner decision N6: «Vendido» keeps the pending tasks while the sale waits for the admin; confirming it cancels them (`decideSale`).
+  task,createSale:outcome==='sold',closeKinds:outcome==='sold'?[]:['next_contact','retake'],
  }};
 }
 
@@ -150,6 +153,6 @@ export function soldInfo({today=localDay()}:{today?:string}={}):string {
 }
 
 /** Step 1 default: the channel the dialog was opened from (WhatsApp chat/button, Llamar); none from the general button. */
-export function defaultHow({openedFrom}:{openedFrom:'whatsapp'|'call'|'general'}):CommunicationHow|null {
- return openedFrom==='whatsapp'?'whatsapp':openedFrom==='call'?'call':null;
+export function defaultHow({openedFrom,phoneless=false}:{openedFrom:'whatsapp'|'call'|'general';/** The business has no phone (Instagram or email only): «Otro» is the only fitting channel (smoke N16). */phoneless?:boolean}):CommunicationHow|null {
+ return openedFrom==='whatsapp'?'whatsapp':openedFrom==='call'?'call':phoneless?'other':null;
 }

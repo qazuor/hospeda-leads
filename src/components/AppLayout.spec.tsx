@@ -25,6 +25,11 @@ const CachedBusiness = () => { usePageCrumb('Casa del Río'); return <main>Casa 
 const renderAt = (path: string) => render(<MantineProvider><MemoryRouter initialEntries={[path]}><Routes><Route element={<AppLayout/>}><Route path="/" element={<main>Inicio</main>}/><Route path="/accounts/:accountId" element={<CachedBusiness/>}/><Route path="/more" element={<main>Más</main>}/></Route></Routes></MemoryRouter></MantineProvider>);
 
 describe('AppLayout (spec 111 §Navegación)', () => {
+  it('titles the tab with the page crumb, like the business name (smoke N19)', () => {
+    renderAt('/accounts/7');
+    expect(document.title).toBe('Casa del Río · Hospeda CRM');
+  });
+
   it('shows the mockup sidebar in order with Administración before Ayuda for admins', () => {
     // Arrange / Act
     renderAt('/');
@@ -43,7 +48,7 @@ describe('AppLayout (spec 111 §Navegación)', () => {
   it('keeps the profile, script, theme and logout in the footer menu', async () => {
     renderAt('/');
     fireEvent.click(screen.getByRole('button', { name: 'Admin Test · Admin' }));
-    expect(await screen.findByRole('menuitem', { name: 'User script de WhatsApp' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Script de WhatsApp' })).toBeTruthy();
     expect(screen.getByText('Cerrar sesión')).toBeTruthy();
   });
   it('keeps a page crumb that is set on the first render', () => {

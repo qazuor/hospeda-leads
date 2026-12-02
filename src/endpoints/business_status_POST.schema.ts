@@ -12,8 +12,13 @@ export const schema=z.object({
  accountId:id,status:statusEnum,expectedStatus:statusEnum,
  retake:z.union([z.object({kind:z.literal('date'),date:day}).strict(),z.object({kind:z.literal('preset'),choice:z.enum(['in_3_months','in_6_months'])}).strict(),z.literal('never')]).optional(),
  reason:z.string().trim().max(500).optional(),
+ /** Owner decision N7: optional «Registrar la venta» when the admin sets Cliente; a confirmed sale for that seller. */
+ /** Leaving Vendido · por confirmar to a status other than Cliente rejects the sale (M-B): the day of the seller's «Retomar» step. */
+ retakeOn:day.optional(),
+ sale:z.object({sellerEmail:z.string().trim().email('Elegí quién hizo la venta.')}).strict().optional(),
 }).strict().superRefine((value,ctx)=>{
- if(value.status==='not_interested'&&!value.retake)ctx.addIssue({code:'custom',path:['retake'],message:'Elegí si lo retomamos más adelante.'});
+ if(value.status==='not_interested'&&!value.retake&&!value.retakeOn)ctx.addIssue({code:'custom',path:['retake'],message:'Elegí si lo retomamos más adelante.'});
+ if(value.sale&&value.status!=='client')ctx.addIssue({code:'custom',path:['sale'],message:'«Registrar la venta» solo corresponde a Cliente.'});
  if(value.status!=='not_interested'&&value.retake)ctx.addIssue({code:'custom',path:['retake'],message:'«Retomar» solo corresponde a No le interesa.'});
 });
 /** Validated input. */

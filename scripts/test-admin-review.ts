@@ -4,6 +4,8 @@ import type {MutationOutput,OutputType} from '../src/endpoints/admin_review.sche
 import {handle as changeStatus} from '../src/endpoints/business_status_POST';
 import {handle as verification} from '../src/endpoints/business_verification_POST';
 import {post as mutateRequests} from '../src/endpoints/business_requests';
+import {localDay} from '../src/helpers/workDates';
+import {addDaysTo,dayText} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-208: GET/POST /_api/admin/review («Para revisar»): sales, requests and «no existe» reports. */
@@ -32,14 +34,47 @@ try{
  assert.ok(!JSON.stringify(items).includes(holder.email),'no emails in the queue');
 
  // Sale through the queue.
+ // Owner decision N6: confirming cancels the business's pending contact tasks (the client follow-up stays).
+ const pendingKinds=async(accountId:string)=>(await db.selectFrom('crmTasks').select(['kind','status']).where('accountId','=',accountId).where('deletedAt','is',null).orderBy('id').execute()).filter(t=>t.status==='pending').map(t=>t.kind);
+ await db.insertInto('crmTasks').values({accountId:soldAccount,title:'Volver a llamar',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay(),kind:'next_contact',origin:'automatic'}).execute();
  expectStatus(await act(seller,{action:'confirm_sale',saleId:sold.saleId}),403,'seller');
  expectStatus(await act(admin,{action:'confirm_sale',saleId:sold.saleId}),200,'confirm');
  assert.equal((await accountOf(soldAccount)).status,'client');
+ assert.deepEqual(await pendingKinds(soldAccount),['sold_followup'],'confirm cancels the contact tasks, keeps the follow-up');
  const soldAgain=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
  const second=expectStatus(await call<{saleId:string}>(changeStatus,{user:seller,body:{accountId:soldAgain,status:'sold_pending',expectedStatus:'interested'}}),200,'sold 2');
- expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId}),400,'reason required');
- expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId,reason:'Canceló'}),200,'reject');
+ // «Cancelar sus tareas»: admin only, idempotent, the sale stays pending.
+ await db.insertInto('crmTasks').values({accountId:soldAgain,title:'Volver a llamar',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay(),kind:'next_contact',origin:'automatic'}).execute();
+ expectStatus(await act(seller,{action:'cancel_sale_tasks',saleId:second.saleId}),403,'seller cannot cancel tasks');
+ assert.match(expectStatus(await act(admin,{action:'cancel_sale_tasks',saleId:second.saleId}),200,'cancel tasks').message??'',/1 tarea/);
+ expectStatus(await act(admin,{action:'cancel_sale_tasks',saleId:second.saleId}),200,'cancel tasks again');
+ assert.deepEqual(await pendingKinds(soldAgain),['sold_followup']);
+ assert.equal((await db.selectFrom('crmAccountSales').select('status').where('id','=',second.saleId).executeTakeFirstOrThrow()).status,'pending','the sale stays pending');
+ // Reject: reason required, «¿Cuándo retomar?» not in the past, task for the seller with the reason, notice with the day.
+ const retakeOn=addDaysTo(localDay(),2);
+ expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId,retakeOn}),400,'reason required');
+ expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId,reason:'Canceló',retakeOn:addDaysTo(localDay(),-1)}),400,'past retake day');
+ expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId,reason:'Canceló.',retakeOn}),200,'reject');
  assert.equal((await accountOf(soldAgain)).status,'interested');
+ const retake=await db.selectFrom('crmTasks').select(['title','description','dueDate','assignedUserEmail','origin','status']).where('accountId','=',soldAgain).where('title','=','Retomar: el admin rechazó la venta').executeTakeFirstOrThrow();
+ assert.deepEqual([retake.description,dayText(retake.dueDate),retake.assignedUserEmail,retake.origin,retake.status],['Motivo del admin: Canceló.',retakeOn,seller.email,'admin','pending']);
+ const notice=await db.selectFrom('crmNotices').select('body').where('userEmail','=',seller.email).where('kind','=','sale_decided').orderBy('id','desc').executeTakeFirstOrThrow();
+ assert.match(notice.body,/Retomar: el admin rechazó la venta» para el /);
+
+ // Owner decision N7: the admin sets Cliente from the status menu; «Registrar la venta» is optional.
+ const salesOf=async(accountId:string)=>db.selectFrom('crmAccountSales').select(['status','sellerEmail','decidedByEmail','previousStatus']).where('accountId','=',accountId).execute();
+ const plain=await makeAccount({assignedUserEmail:seller.email,status:'contacted'});
+ expectStatus(await call(changeStatus,{user:admin,body:{accountId:plain,status:'client',expectedStatus:'contacted'}}),200,'client without sale');
+ assert.equal((await accountOf(plain)).status,'client');assert.deepEqual(await salesOf(plain),[],'no sale row without «Registrar la venta»');
+ const withSale=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+ expectStatus(await call(changeStatus,{user:seller,body:{accountId:withSale,status:'client',expectedStatus:'interested',sale:{sellerEmail:seller.email}}}),403,'seller cannot set Cliente with a sale');
+ expectStatus(await call(changeStatus,{user:admin,body:{accountId:withSale,status:'client',expectedStatus:'interested',sale:{sellerEmail:admin.email}}}),400,'an admin is not a seller');
+ await db.insertInto('crmTasks').values({accountId:withSale,title:'Volver a llamar',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay(),kind:'next_contact',origin:'automatic'}).execute();
+ expectStatus(await call(changeStatus,{user:admin,body:{accountId:withSale,status:'client',expectedStatus:'interested',sale:{sellerEmail:holder.email}}}),200,'client with sale');
+ assert.deepEqual(await pendingKinds(withSale),[],'M-A: Cliente from the menu cancels the contact tasks, as a confirmed sale');
+ assert.deepEqual(await salesOf(withSale),[{status:'confirmed',sellerEmail:holder.email,decidedByEmail:admin.email,previousStatus:'interested'}]);
+ expectStatus(await call(changeStatus,{user:admin,body:{accountId:withSale,status:'client',expectedStatus:'interested',sale:{sellerEmail:holder.email}}}),409,'repeat is stale, no second sale');
+ assert.equal((await salesOf(withSale)).length,1);
 
  // Request rejection without reason is allowed.
  expectStatus(await act(admin,{action:'reject_request',requestId:request.id}),200,'reject request');

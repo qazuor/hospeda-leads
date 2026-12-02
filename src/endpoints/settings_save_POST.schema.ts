@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {postJson} from "../helpers/apiClient";
+import {normalizeUserSex} from "../helpers/userSex";
 
 const nullableSender=z.union([z.string().email(),z.literal(""),z.null()]).optional();
 const sex=z.enum(["masculino","femenino","otro","prefiero_no_decir"]);
@@ -28,7 +29,7 @@ export const schema=z.discriminatedUnion("action",[
     displayName:z.string().min(1),
     phone:z.string().nullable().optional(),
     whatsappPhones:z.array(z.string()).max(5).optional(),
-    sex:z.union([sex,z.literal(""),z.null()]).optional(),
+    sex:z.preprocess(value=>value===undefined?undefined:normalizeUserSex(value),z.union([sex,z.null()]).optional()),
     senderEmail:nullableSender
   }),
   z.object({

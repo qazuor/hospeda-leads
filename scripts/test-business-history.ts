@@ -8,6 +8,7 @@ import {handle as decide} from '../src/endpoints/business_sale_POST';
 import {handle as notes} from '../src/endpoints/business_notes_POST';
 import {handle as verification} from '../src/endpoints/business_verification_POST';
 import {post as commercial} from '../src/endpoints/commercial';
+import {localDay} from '../src/helpers/workDates';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-203: GET /_api/business/timeline («Historia», D12). */
@@ -23,7 +24,7 @@ try{
  await post(seller,notes,{accountId:account,body:'Tiene 6 cabañas',requestKey:randomUUID()},'note');
  await post(seller,changeStatus,{accountId:account,status:'interested',expectedStatus:'contacted',reason:'Pidió precios'},'seller manual');
  const sold=await post<{saleId:string}>(seller,changeStatus,{accountId:account,status:'sold_pending',expectedStatus:'interested'},'sold');
- await post(admin,decide,{action:'reject',saleId:sold.saleId,reason:'Falta el pago'},'reject');
+ await post(admin,decide,{action:'reject',saleId:sold.saleId,reason:'Falta el pago',retakeOn:localDay()},'reject');
  await post(admin,changeStatus,{accountId:account,status:'contacted',expectedStatus:'interested',reason:'Corrección del admin'},'admin manual');
  await post(admin,notes,{accountId:account,body:'Nota del admin',requestKey:randomUUID()},'admin note');
  await post(seller,verification,{action:'verify',accountId:account},'verify');
@@ -59,6 +60,16 @@ try{
  const pages:TimelineItem[]=[];let cursor:string|null=null;
  do{const page:OutputType=expectStatus(await read(admin,account,{limit:'3',...(cursor?{cursor}:{})}),200,'page');pages.push(...page.items);cursor=page.nextCursor;}while(cursor);
  assert.deepEqual(pages.map(item=>item.id),all.map(item=>item.id),'pages concatenate to the full timeline without gaps or repeats');
+
+ // Smoke N4: a business created through the CRM and its person (added, then edited) appear in Historia; the admin's name never reaches the seller.
+ const created=await post<{id:string}>(admin,commercial,{action:'account_save',requestKey:randomUUID(),nombre:'Alta '+randomUUID().slice(0,6),rubro:'Alojamiento',ciudad:'Colón',assignedUserEmail:seller.email},'create');
+ const person=await post<{id:string}>(seller,commercial,{action:'contact_save',accountId:created.id,name:'Carla',isPrimary:true},'person added');
+ await post(seller,commercial,{action:'contact_save',accountId:created.id,id:person.id,name:'Carla Gómez',isPrimary:true},'person edited');
+ const fresh=expectStatus(await read(seller,created.id),200,'fresh timeline').items;
+ const persons=fresh.filter(item=>item.kind==='person');
+ assert.deepEqual(persons.map(item=>item.kind==='person'&&[item.added,item.personName,item.actorName]),[[false,'Carla Gómez','Marta Vendedora'],[true,'Carla','Marta Vendedora']]);
+ const born=fresh.find(item=>item.kind==='business_created');
+ assert.ok(born&&born.kind==='business_created');assert.equal(born.actorName,null,'the seller does not see the admin who created it');
 
  // Unknown business 404; schema errors 400.
  expectStatus(await read(admin,'999999999'),404,'missing');

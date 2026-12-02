@@ -35,9 +35,11 @@ export const userLabel=(users:readonly LabelUser[]|null|undefined,email:string|n
  * Who did something. Pass the stored actor email (e.g. `actorEmail`), not a server-composed name, so it can be resolved with `userLabel`.
  * No actor, or the legacy "Sistema" placeholder (any case) → "Automático"; an email → `userLabel`; any other name passes through.
  */
-export const actorLabel=(actor:string|null|undefined,users?:readonly LabelUser[]|null):string=>{
+export const actorLabel=(actor:string|null|undefined,users?:readonly LabelUser[]|null,currentEmail?:string|null):string=>{
  const value=actor?.trim();
  if(!value||value.toLowerCase()==='sistema')return 'Automático';
+ // Smoke M6: a seller cannot read the users list, so her own actions must not fall to «Otra persona del equipo».
+ if(currentEmail&&value.toLowerCase()===currentEmail.trim().toLowerCase())return 'Vos';
  return value.includes('@')?userLabel(users,value):value;
 };
 

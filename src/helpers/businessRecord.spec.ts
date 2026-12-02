@@ -75,6 +75,11 @@ describe('timelineLine',()=>{
   expect(timelineLine({item:{kind:'referral',referred:true} as unknown as TimelineItem}).title).toBe('Derivado al admin');
   expect(timelineLine({item:{kind:'note',body:'Hola',byAdmin:true,authorName:'Leandro'} as unknown as TimelineItem}).subtitle).toBe('Del admin');
  });
+ it('maps business created and person added/edited (smoke N4)',()=>{
+  expect(timelineLine({item:{kind:'business_created',actorName:'Ana'} as unknown as TimelineItem})).toMatchObject({title:'Negocio cargado',subtitle:'Ana'});
+  expect(timelineLine({item:{kind:'person',added:true,personName:'Carla',actorName:null} as unknown as TimelineItem})).toMatchObject({title:'Persona agregada: Carla',subtitle:null});
+  expect(timelineLine({item:{kind:'person',added:false,personName:null,actorName:'Ana'} as unknown as TimelineItem}).title).toBe('Persona editada');
+ });
 });
 
 describe('statusMenuOptions',()=>{

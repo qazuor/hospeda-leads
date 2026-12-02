@@ -13,9 +13,11 @@ export const stamp=randomUUID().slice(0,8);
 export type TestUser={id:number;email:string;cookie:string;displayName:string;role:'admin'|'user'};
 
 /** Creates a user with a live session. */
-export async function makeUser({role,tag,displayName}:{role:'admin'|'user';tag:string;displayName?:string}):Promise<TestUser> {
+/** A signed-in user who accepted the invitation (has a password row), or with `invited` a pending invitation (smoke N11, B-7). */
+export async function makeUser({role,tag,displayName,invited=false}:{role:'admin'|'user';tag:string;displayName?:string;invited?:boolean}):Promise<TestUser> {
  const email=`${tag}-${stamp}@example.com`,name=displayName??`${tag} ${stamp}`;
  const user=await db.insertInto('users').values({email,displayName:name,role}).returningAll().executeTakeFirstOrThrow();
+ if(!invited)await db.insertInto('userPasswords').values({userId:user.id,passwordHash:'test-only'}).execute();
  const id=`${stamp}-${tag}`;
  await db.insertInto('sessions').values({id,userId:user.id,expiresAt:new Date(Date.now()+3600000)}).execute();
  const response=new Response();await setServerSession(response,{id,createdAt:Date.now(),lastAccessed:Date.now()});

@@ -31,6 +31,8 @@ try{
 
  const admin=await makeUser({role:'admin',tag:'work-admin',displayName:'Leandro Admin'});
  const seller=await makeUser({role:'user',tag:'work-seller'}),other=await makeUser({role:'user',tag:'work-other'});
+ // Smoke N11: a pending invitation is never an active seller.
+ const invited=await makeUser({role:'user',tag:'work-invited',invited:true});
  const inactive=await makeUser({role:'user',tag:'work-inactive'});await db.updateTable('users').set({deactivatedAt:new Date()}).where('email','=',inactive.email).execute();
  const own=await makeAccount({nombre:'Cabañas del Palmar '+randomUUID().slice(0,4),assignedUserEmail:seller.email,ciudad:'Colón'});
  const foreign=await makeAccount({assignedUserEmail:other.email});
@@ -69,9 +71,10 @@ try{
  assert.deepEqual(multiRows.map(t=>[String(t.accountId),t.origin,t.kind]),[[own,'admin','manual'],[own,'admin','manual']]);
  assert.deepEqual(new Set(multiRows.map(t=>t.assignedUserEmail)),new Set([seller.email,other.email]));
  const allSellers=await write(admin,{action:'task_save',title:'Leer la guía nueva',general:true,dueDate:today,assignees:'all_sellers',requestKey:key()});
- const activeSellers=(await db.selectFrom('users').select('email').where('role','=','user').where('deactivatedAt','is',null).execute()).map(u=>u.email);
+ // Smoke N11: a pending invitation (no password yet) is not an active seller.
+ const activeSellers=(await db.selectFrom('users').select('email').where('role','=','user').where('deactivatedAt','is',null).where(({exists,selectFrom})=>exists(selectFrom('userPasswords').select('userPasswords.id').whereRef('userPasswords.userId','=','users.id'))).execute()).map(u=>u.email);
  assert.equal(allSellers.ids?.length,activeSellers.length,'One task per active seller');
- assert(!(await db.selectFrom('crmTasks').select('assignedUserEmail').where('assignmentBatchId','=',allSellers.batchId!).execute()).some(t=>t.assignedUserEmail===inactive.email||t.assignedUserEmail===admin.email));
+ assert(!(await db.selectFrom('crmTasks').select('assignedUserEmail').where('assignmentBatchId','=',allSellers.batchId!).execute()).some(t=>t.assignedUserEmail===inactive.email||t.assignedUserEmail===admin.email||t.assignedUserEmail===invited.email));
  const selfAdmin=await write(admin,{action:'task_save',title:'Propia del admin',general:true,dueDate:today,requestKey:key()});
  assert.equal((await db.selectFrom('crmTasks').select('origin').where('id','=',selfAdmin.id).executeTakeFirstOrThrow()).origin,'self');
  const notices=await db.selectFrom('crmNotices').selectAll().where('userEmail','=',seller.email).where('kind','=','task_assigned').execute();

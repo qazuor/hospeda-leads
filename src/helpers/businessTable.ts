@@ -13,7 +13,7 @@ import type {BusinessStatus,CommunicationHow,CommunicationOutcome} from './busin
 export type BusinessListRow={
   id:string;accountId:string;nombre:string;ciudad:string|null;provincia:string|null;direccion:string|null;tipo:string|null;subtipo:string|null;
   email:string|null;telefono:string|null;whatsapp:string|null;sitioWeb:string|null;urlGmap:string|null;perfilInstagram:string|null;perfilFacebook:string|null;
-  perfilAirbnb:string|null;perfilBooking:string|null;perfilTurismoEntreRios:string|null;origen:string|null;fuenteReferencia:string|null;suscripcion:string|null;
+  perfilAirbnb:string|null;perfilBooking:string|null;perfilTurismoEntreRios:string|null;perfilMercadoLibre:string|null;origen:string|null;fuenteReferencia:string|null;suscripcion:string|null;
   assignedUserEmail:string|null;referredOriginalOwnerEmail:string|null;businessStatus:BusinessStatus;verified:boolean;doNotContact:boolean;referredToLeandro:boolean;noAnswerStreak:number;
   contactName:string|null;contactPhone:string|null;contactEmail:string|null;accountTipos:string[];accountSubtipos:string[];
   fechaCreacion:Date;fechaUltimoContacto:Date|null;lastContactKind:'communication'|'outbound'|'inbound'|null;lastContactChannel:string|null;lastContactHow:CommunicationHow|null;lastContactOutcome:CommunicationOutcome|null;
@@ -31,7 +31,7 @@ const CLASSIFICATIONS=sql`(select c.account_id,array_agg(distinct c.tipo) tipos,
  */
 export const businessTableSource=({includeDeleted=false,nextTaskAssignee=null}:{includeDeleted?:boolean;nextTaskAssignee?:string|null}={}):RawBuilder<BusinessListRow>=>sql<BusinessListRow>`(
   select a.id,a.id as account_id,a.nombre,a.ciudad,a.provincia,a.direccion,a.tipo,a.subtipo,a.email,a.telefono,a.whatsapp,a.sitio_web,a.url_gmap,a.perfil_instagram,a.perfil_facebook,
-   a.perfil_airbnb,a.perfil_booking,a.perfil_turismo_entre_rios,a.origin as origen,a.source_reference as fuente_referencia,a.subscription_label as suscripcion,
+   a.perfil_airbnb,a.perfil_booking,a.perfil_turismo_entre_rios,a.perfil_mercado_libre,a.origin as origen,a.source_reference as fuente_referencia,a.subscription_label as suscripcion,
    a.assigned_user_email,a.referred_original_owner_email,a.status as business_status,(a.verified_at is not null) as verified,a.do_not_contact,a.referred_to_leandro,a.no_answer_streak,
    pc.name as contact_name,pc.phone as contact_phone,pc.email as contact_email,coalesce(ac.tipos,array[]::text[]) as account_tipos,coalesce(ac.subtipos,array[]::text[]) as account_subtipos,
    a.created_at as fecha_creacion,lc.at as fecha_ultimo_contacto,lc.kind as last_contact_kind,lc.channel as last_contact_channel,lc.how as last_contact_how,lc.outcome as last_contact_outcome,

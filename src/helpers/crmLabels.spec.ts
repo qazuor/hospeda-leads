@@ -32,6 +32,9 @@ describe('crm labels',()=>{
   expect(userLabel(users,'mail.name@example.test')).toBe('Otra persona del equipo');
   expect(actorLabel('Sistema')).toBe('Automático');
   expect(actorLabel('SISTEMA')).toBe('Automático');
+  // Smoke M6: the current user's own action reads «Vos» even without the users list.
+  expect(actorLabel('Ana@Example.com',[],'ana@example.com')).toBe('Vos');
+  expect(actorLabel('otra@example.com',[],'ana@example.com')).not.toBe('Vos');
   expect(actorLabel('mail.name@example.test',users)).toBe('Otra persona del equipo');
   expect(actorLabel(null)).toBe('Automático');
   expect(actorLabel('  ')).toBe('Automático');

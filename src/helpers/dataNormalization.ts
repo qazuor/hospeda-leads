@@ -1,14 +1,14 @@
 export type Validity='valid'|'invalid'|'ambiguous'|'missing'|'unverified';
 export type Normalized={original:string|null; normalized:string|null; validity:Validity; observations:string};
-export const legacyBusinessFields=['nombre','ciudad','telefono','email','sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios'] as const;
+export const legacyBusinessFields=['nombre','ciudad','telefono','email','sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios','perfilMercadoLibre'] as const;
 export const accountExtraFields=['tipo','subtipo','provincia','direccion','whatsapp','businessNotes','discoverySource','verificationUrls','verifiedOn'] as const;
 export const businessFields=[...legacyBusinessFields,...accountExtraFields] as const;
 export const businessImportFields=[...businessFields,'verticales','asignadoA'] as const;
 export const importFields=[...businessFields,'estado','suscripcion','origen','fuenteReferencia','prioridad','notas','archivoAdjunto','fechaCreacion','fechaUltimoContacto','fechaProximaAccion','medioContactoPreferido','resultadoUltimoContacto','clientePotencialRecurrente','quienCargo','creadoPor','asignadoA'] as const;
 export const dataFieldLabels:Record<string,string>={
- provincia:'Provincia',direccion:'Dirección',whatsapp:'WhatsApp comercial',businessNotes:'Notas del negocio',discoverySource:'Fuente de descubrimiento',verificationUrls:'URLs de verificación',verifiedOn:'Fecha de verificación',
+ provincia:'Provincia',direccion:'Dirección',whatsapp:'WhatsApp comercial',businessNotes:'Notas del negocio',discoverySource:'Fuente de descubrimiento',verificationUrls:'Otros links',verifiedOn:'Fecha de verificación',
  nombre:'Nombre del negocio',ciudad:'Localidad',telefono:'Teléfono genérico',email:'Email',sitioWeb:'Sitio web',urlGmap:'Google Maps',
- perfilInstagram:'Instagram',perfilFacebook:'Facebook',perfilAirbnb:'Airbnb',perfilBooking:'Booking',perfilTurismoEntreRios:'Turismo Entre Ríos',
+ perfilInstagram:'Instagram',perfilFacebook:'Facebook',perfilAirbnb:'Airbnb',perfilBooking:'Booking',perfilTurismoEntreRios:'Turismo Entre Ríos',perfilMercadoLibre:'Mercado Libre',
  tipo:'Vertical',subtipo:'Subtipo',verticales:'Verticales',estado:'Estado histórico',suscripcion:'Suscripción',origen:'Origen histórico',fuenteReferencia:'Fuente de referencia histórica',
  prioridad:'Prioridad',notas:'Notas históricas',archivoAdjunto:'Documento adjunto',fechaCreacion:'Fecha de creación',fechaUltimoContacto:'Último contacto',
  fechaProximaAccion:'Próxima acción',medioContactoPreferido:'Canal preferido',resultadoUltimoContacto:'Resultado del último contacto',
@@ -45,7 +45,7 @@ export function normalizeField(field:string,value:string|null|undefined):Normali
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))return result(null,'invalid','Email inválido o múltiples direcciones.');
   const at=s.lastIndexOf('@');return result(s.slice(0,at)+'@'+s.slice(at+1).toLowerCase(),'valid','Se conserva mayúscula/minúscula de la parte local.');
  }
- if(['sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios','archivoAdjunto'].includes(field)){
+ if(['sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios','perfilMercadoLibre','archivoAdjunto'].includes(field)){
   try{const explicit=/^https?:\/\//i.test(s);const u=new URL(explicit?s:'https://'+s);if(!u.hostname.includes('.')||u.username||u.password||!['http:','https:'].includes(u.protocol))throw new Error();return result(u.toString(),explicit?'valid':'ambiguous',explicit?'':'Protocolo ausente: sugerencia https, conservar original.');}catch{return result(null,'invalid','URL HTTP(S) inválida.');}
  }
  if(field==='nombre'||field==='ciudad'||field==='name')return result(comparisonName(s),'valid','Solo para comparar; no cambia el texto visible.');

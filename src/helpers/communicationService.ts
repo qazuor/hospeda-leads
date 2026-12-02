@@ -11,7 +11,7 @@ import {z} from 'zod';
 import type {DB} from './schema';
 import type {User} from './User';
 import type {Message,CommunicationMutation} from '../endpoints/communication.schema';
-import {normalizeField} from './dataNormalization';
+import {whatsappNumber,isLandlineRecipient} from './whatsappNumber';
 import {renderMessageTemplate,renderMessageTemplateHtml,htmlToPlainText,unresolvedTemplateVariables} from './renderMessageTemplate';
 import {htmlToWhatsApp} from './templateChannelFormatting';
 import {buildHospedaEmailHtml,buildHospedaEmailText} from './hospedaEmailLayout';
@@ -112,6 +112,11 @@ export const INSTAGRAM_USERNAME_MISSING='El negocio no tiene un usuario de Insta
 export function instagramRecipient(account:{perfilInstagram?:string|null}):string|null{const username=normalizeInstagramUsername(account.perfilInstagram);return username?'@'+username:null;}
 /** What a manual «Red social» record typed as «instagram» stores instead, so it is never taken for a composer attempt. */
 export const MANUAL_INSTAGRAM_DESTINATION='Instagram (manual)';
+/** wa.me digits of a WhatsApp message (B-2): the mobile 9 for people and the business WhatsApp, never for the landline fallback. */
+async function whatsappDigits(e:Executor,m:Pick<Message,'recipient'|'contactId'|'accountId'>):Promise<string|null>{
+ const account=await e.selectFrom('crmAccounts').select(['whatsapp','telefono']).where('id','=',String(m.accountId)).executeTakeFirst();
+ return whatsappNumber({phone:m.recipient,mobile:!(account&&isLandlineRecipient({recipient:m.recipient,contactId:m.contactId,account}))});
+}
 async function channelTarget(e:Executor,account:Selectable<DB['crmAccounts']>,contactId:string|null,channel:'email'|'whatsapp'|'instagram'){
  if(channel==='instagram'){
   // Business-level only: a chosen person is kept as context, the destination is still the business username.
@@ -122,8 +127,10 @@ async function channelTarget(e:Executor,account:Selectable<DB['crmAccounts']>,co
  const contacts=await e.selectFrom('crmContacts').selectAll().where('accountId','=',account.id).where('deletedAt','is',null).execute();
  const field=channel==='email'?'email':'phone';
  if(contactId){const contact=contacts.find(c=>String(c.id)===contactId);if(!contact)throw new Error('La persona no pertenece a este negocio.');const value=String(contact[field]??'').trim();if(!value)throw new Error('La persona no tiene un destino para este canal.');return {contactId:String(contact.id),name:contact.name,value};}
- if(contacts.some(c=>String(c[field]??'').trim()))throw new CommunicationConflict('Elegí la persona de contacto para este canal.');
- const value=String(channel==='email'?account.email:(account.whatsapp||account.telefono)??'').trim();if(!value)throw new Error('No hay un dato general para este canal.');return {contactId:null,name:account.nombre,value};
+ // Smoke N17: the business's own WhatsApp/phone/email comes first; a person is only required when the business has no value.
+ const value=String(channel==='email'?account.email:(account.whatsapp||account.telefono)??'').trim();
+ if(!value){if(contacts.some(c=>String(c[field]??'').trim()))throw new CommunicationConflict('Elegí la persona de contacto para este canal.');throw new Error('No hay un dato general para este canal.');}
+ return {contactId:null,name:account.nombre,value};
 }
 export async function messageFor(e:Executor,id:string,user:User,lock=false){const r=await sql<Message>`SELECT * FROM crm_messages WHERE id=${id}::uuid ${lock?sql`FOR UPDATE`:sql``}`.execute(e);const m=r.rows[0];if(!m)throw new Error('Mensaje inexistente');if(user.role!=='admin'&&m.ownerEmail!==user.email)throw new CommunicationForbidden('Interacción de otro usuario.');await communicationContext(e,String(m.accountId),user,false);return m;}
 /** Cancels a draft after checking ownership, its business and its revision; journaled like an explicit cancellation. */
@@ -437,7 +444,7 @@ async function dispatch(database:Kysely<DB>,input:Extract<CommunicationMutation,
    return {message:current,replay:false,instagram:{username:earlier?null:username}};
   }
   if(m.channel==='whatsapp'){
-   const normalized=normalizeField('telefono',m.recipient);const phone=normalized.normalized?.replace(/\D/g,'')??'';if(normalized.validity!=='valid'||phone.length<10||phone.length>15)throw new Error('Revisá el teléfono con código de país');
+   if(!await whatsappDigits(e,m))throw new Error('Revisá el teléfono con código de país');
    await sql`UPDATE crm_messages SET status='whatsapp_opened',last_interaction_at=now(),last_actor_email=${user.email},revision=revision+1,updated_at=now() WHERE id=${m.id}::uuid`.execute(e);await activity(e,m,user,'WhatsApp abierto · envío no confirmado');await communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:m.id,action:'whatsapp_opened_unconfirmed',actor:user,before:{status:m.status},after:{status:'whatsapp_opened',recipient:m.recipient,recipientName:m.recipientName,content:m.body,...materialLog}});return {message:{...m,status:'whatsapp_opened'},replay:false};
   }
   if(!process.env.BREVO_API_KEY)throw new Error('BREVO_API_KEY no configurada');
@@ -451,7 +458,7 @@ async function dispatch(database:Kysely<DB>,input:Extract<CommunicationMutation,
  const m=claimed.message;
  if(claimed.replay)return {message:m};
  if('instagram' in claimed&&claimed.instagram)return claimed.instagram.username?{message:m,username:claimed.instagram.username,threadId:await instagramThreadOf(database,'@'+claimed.instagram.username)}:{message:m,alreadyConfirmed:true};
- if(m.channel==='whatsapp'){const url=new URL('https://wa.me/'+normalizeField('telefono',m.recipient).normalized!.replace(/\D/g,''));url.searchParams.set('text',m.body);return {message:m,url:url.toString()};}
+ if(m.channel==='whatsapp'){const url=new URL('https://wa.me/'+(await whatsappDigits(database,m))!);url.searchParams.set('text',m.body);return {message:m,url:url.toString()};}
  const out=claimed.outbox!;let accepted=false;
  try{
   const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',signal:AbortSignal.timeout(20000),headers:{'api-key':process.env.BREVO_API_KEY!,'Content-Type':'application/json',accept:'application/json'},body:JSON.stringify({sender:{email:out.senderEmail,name:out.senderName},to:[{email:m.recipient,...(m.recipientName?{name:m.recipientName}:{})}],...(out.replyToEmail?{replyTo:{email:out.replyToEmail}}:{}),subject:m.subject,htmlContent:m.htmlBody,textContent:m.textBody,tags:['hospeda-'+m.id],headers:{'X-Mailin-custom':'hospeda_outbox:'+out.id},...(claimed.attachments?.length?{attachment:claimed.attachments}:{})})});

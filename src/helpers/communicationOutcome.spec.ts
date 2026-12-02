@@ -96,6 +96,7 @@ describe('planCommunication (HU-01 to HU-04)',()=>{
  it('HU-04: Vendido → Vendido · por confirmar with a pending sale and «Preguntarle cómo le va» at +7',()=>{
   const result=planCommunication({status:'interested',outcome:'sold',how:'in_person',next:{kind:'none'},verified:true,noAnswerStreak:0,today});
   expect(result.ok&&result.plan).toMatchObject({previousStatus:'interested',status:'sold_pending',createSale:true,task:{title:'Preguntarle cómo le va',kind:'sold_followup',dueDate:'2026-12-09'}});
+  expect(result.ok&&result.plan.closeKinds).toEqual([]);// Owner decision N6: «Vendido» keeps the pending tasks until the admin confirms.
  });
  it('rejects outcomes not offered for sold_pending/client (409) and past dates (400)',()=>{
   expect(planCommunication({status:'sold_pending',outcome:'sold',how:'call',next:{kind:'none'},verified:true,noAnswerStreak:0,today})).toMatchObject({ok:false,error:{code:'OUTCOME_NOT_ALLOWED'}});

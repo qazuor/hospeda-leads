@@ -9,6 +9,7 @@ import {assertActiveAssignee,activeAssigneeOrNull} from '../helpers/activeAssign
 import {CrmForbidden,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
 import {canonicalInstagramProfile,INSTAGRAM_PROFILE_INVALID} from '../helpers/instagramChat';
 import {accountExtraFields} from '../helpers/dataNormalization';
+import {acceptedInvitation} from '../helpers/operationalUsersSql';
 import {updateBusinessFields} from '../helpers/updateBusinessFields';
 import {normalizeClassifications,setAccountClassifications,type AccountClassification} from '../helpers/accountClassification';
 import {loadSellerGroups,groupSellerState,linkAccounts,unlinkAccount} from '../helpers/accountSellerGroups';
@@ -29,10 +30,15 @@ const json=(value:unknown)=>JSON.parse(JSON.stringify(value));
 const can=(check:()=>void)=>{try{check();return true;}catch{return false;}};
 /** Result of the automatic tasks cancelled when an admin archives a business. */
 export const ARCHIVED_TASK_RESULT='Se canceló porque el negocio se archivó';
-/** Same lookup the pipeline used for the «Derivar al admin» owner: exactly one user named Leandro. */
-const LEANDRO_NOT_FOUND='No se encontró un único usuario Leandro. Revisá el nombre visible del usuario en Configuración.';
 
 /** GET /_api/commercial?accountId=. Auth: session. Permission: `assertBusinessVisible` (a seller only opens her own businesses). */
+/** B-1: user emails on a business a seller may see: only their own. The business's own `email` is contact data and stays. */
+export function withVisibleEmails<T extends {assignedUserEmail:string|null;referredOriginalOwnerEmail:string|null;verifiedByEmail:string|null;deletedByEmail:string|null}>({account,viewer}:{account:T;viewer:{email:string;role:'admin'|'user'}}):T {
+ if(viewer.role==='admin')return account;
+ const own=(email:string|null)=>email===viewer.email?email:null;
+ return {...account,assignedUserEmail:own(account.assignedUserEmail),referredOriginalOwnerEmail:own(account.referredOriginalOwnerEmail),verifiedByEmail:own(account.verifiedByEmail),deletedByEmail:own(account.deletedByEmail)};
+}
+
 export async function get(request:Request){
   try{
     const {user}=await getServerUserSession(request);
@@ -50,18 +56,19 @@ export async function get(request:Request){
       db.selectFrom('crmAccountReports').select(['id','createdAt','reporterEmail']).where('accountId','=',accountId).where('status','=','pending').orderBy('id').executeTakeFirst(),
       sql<{at:Date}>`SELECT created_at AS at FROM crm_commercial_journal WHERE account_id=${accountId} AND action='account_updated' AND jsonb_typeof(metadata->'after')='object'
         AND coalesce(metadata->'before'->>'assignedUserEmail','') IS DISTINCT FROM coalesce(metadata->'after'->>'assignedUserEmail','') ORDER BY id DESC LIMIT 1`.execute(db),
-      user.role==='admin'?db.selectFrom('users').select(['email','displayName']).where('deactivatedAt','is',null).orderBy('displayName').execute():Promise.resolve([]),
+      user.role==='admin'?db.selectFrom('users').select(['email','displayName','role']).where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').execute():Promise.resolve([]),
     ]);
     const emails=[...new Set([account.assignedUserEmail,...tasks.map(t=>t.assignedUserEmail),pendingSale?.sellerEmail,pendingReport?.reporterEmail].filter((e):e is string=>!!e))];
     const people=new Map((emails.length?await db.selectFrom('users').select(['email','displayName','role']).where('email','in',emails).execute():[]).map(u=>[u.email,u]));
-    /** Admin names never reach a seller (the §Historia rule applied to the whole detail), except the business's own responsible. */
-    const nameOf=(email:string|null|undefined)=>{const u=email?people.get(email):undefined;return u&&(user.role==='admin'||u.role!=='admin'||email===account.assignedUserEmail)?u.displayName:null;};
+    /** Admin names never reach a seller (the §Historia rule applied to the whole detail), not even as responsible of a referred business. */
+    // B-1: a seller sees only their own name; other sellers and admins stay unnamed.
+    const nameOf=(email:string|null|undefined)=>{const u=email?people.get(email):undefined;return u&&(user.role==='admin'||u.email===user.email)?u.displayName:null;};
     const [group]=groups;
     const dncPhones=await findDncPhoneBusinessesForPeople(db,contacts.map(c=>({id:c.id,phone:c.phone})),accountId);
     const nextTasks:BusinessTask[]=tasks.map(t=>{const due=dayText(t.dueDate);return {id:String(t.id),title:t.title,dueDate:due,dueAt:t.dueAt,kind:t.kind,origin:t.origin,assigneeName:nameOf(t.assignedUserEmail),mine:t.assignedUserEmail===user.email,overdue:due<today};});
     const writable=can(()=>assertAccountWritable(user,account));
     const detail:CommercialDetail={
-      account:{...account,code:businessCode(account.id),classifications,responsibleName:nameOf(account.assignedUserEmail),assignedSince:assigned.rows[0]?.at??account.createdAt,verified:!!account.verifiedAt},
+      account:{...withVisibleEmails({account,viewer:user}),code:businessCode(account.id),classifications,hasResponsible:!!account.assignedUserEmail,responsibleIsAdmin:people.get(account.assignedUserEmail??'')?.role==='admin',responsibleName:nameOf(account.assignedUserEmail),assignedSince:assigned.rows[0]?.at??account.createdAt,verified:!!account.verifiedAt},
       contacts:contacts.map(c=>({...c,dncPhoneBusinesses:dncPhones.get(String(c.id))??[]})),
       sellerGroup:group?{id:group.groupId,state:groupSellerState({members:group.members}).state,members:group.members.map(m=>{const open=can(()=>assertBusinessVisible(user,m));return {id:m.id,code:businessCode(m.id),name:open?m.nombre:'negocio de otro vendedor',city:open?m.ciudad:null,status:open?m.status:null,archived:!!m.archivedAt,deleted:!!m.deletedAt,merged:!!m.mergedIntoId,canOpen:open};})}:null,
       users,nextTasks,
@@ -85,7 +92,7 @@ const nextClassifications=(input:AccountSave,current:readonly AccountClassificat
 };
 /** Business columns sent in the body; omitted ones stay unchanged. */
 const sentFields=(input:AccountSave):Record<string,string|null>=>{
-  const keys=['ciudad','telefono','email','sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios',...accountExtraFields.filter(f=>f!=='verifiedOn'&&f!=='verificationUrls')];
+  const keys=['ciudad','telefono','email','sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios','perfilMercadoLibre',...accountExtraFields.filter(f=>f!=='verifiedOn')];
   const record=input as unknown as Record<string,string|null|undefined>;
   return Object.fromEntries(keys.filter(k=>record[k]!==undefined).map(k=>[k,nullable(record[k])]));
 };
@@ -149,15 +156,14 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
 async function refer(trx:Trx,user:Actor,input:Extract<CommercialMutation,{action:'refer'}>,account:AccountRow):Promise<void> {
   await setStateChangeOrigin(trx,{origin:'manual',cause:input.note?.trim()||null});
   if(input.referred){
-    if(account.referredToLeandro)throw new WorkflowError('Este negocio ya está derivado a Leandro.',409,'ALREADY_REFERRED');
-    const leandro=(await sql<{email:string;deactivatedAt:Date|null}>`SELECT email,deactivated_at FROM users WHERE lower(trim(display_name))='leandro' OR lower(trim(coalesce(full_name,'')))='leandro' OR lower(split_part(email,'@',1))='leandro'`.execute(trx)).rows;
-    if(leandro.length!==1)throw new WorkflowError(LEANDRO_NOT_FOUND,409,'LEANDRO_NOT_FOUND');
-    const owner=leandro[0]!.deactivatedAt?null:leandro[0]!.email;
+    if(account.referredToLeandro)throw new WorkflowError('Este negocio ya está derivado al admin.',409,'ALREADY_REFERRED');
+    // By role, never by name: the oldest active admin. Without one the business waits with no responsible; every admin sees it in «Para revisar».
+    const owner=(await trx.selectFrom('users').select('email').where('role','=','admin').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('id').limit(1).executeTakeFirst())?.email??null;
     await sql`UPDATE crm_accounts SET referred_to_leandro=true,referred_original_owner_email=assigned_user_email,assigned_user_email=${owner},updated_at=now() WHERE id=${account.id}`.execute(trx);
     await reassignAutomaticTasks(trx,{accountId:account.id,toEmail:owner});
     return;
   }
-  if(user.role!=='admin')throw new CrmForbidden('Solo un administrador puede quitar la derivación a Leandro.');
+  if(user.role!=='admin')throw new CrmForbidden('Solo un administrador puede quitar la derivación.');
   if(!account.referredToLeandro)throw new WorkflowError('El negocio no está derivado.',409,'NOT_REFERRED');
   const restored=await activeAssigneeOrNull(trx,account.referredOriginalOwnerEmail);
   await sql`UPDATE crm_accounts SET referred_to_leandro=false,referred_original_owner_email=NULL,assigned_user_email=${restored},updated_at=now() WHERE id=${account.id}`.execute(trx);
@@ -260,6 +266,15 @@ export async function post(request:Request){
           await setStateChangeOrigin(trx,{origin:'manual',cause:input.reason});
           await trx.updateTable('crmAccounts').set({doNotContact:true,updatedAt:new Date()}).where('id','=',input.accountId).execute();
           await cancelPendingTasksForDnc(trx,{accountId:input.accountId});
+          return {id:input.accountId};
+        }
+        case 'dnc_clear':{// The state trigger journals it as `contact_policy` with the reason as cause; cancelled tasks are not restored.
+          adminOnly('Solo un administrador puede quitar «No contactar».');
+          const account=await lockedAccount(trx,input.accountId);
+          if(account.deletedAt||account.mergedIntoId)throw new WorkflowError('Ese negocio ya no está disponible.',409);
+          if(!account.doNotContact)return {id:input.accountId};
+          await setStateChangeOrigin(trx,{origin:'manual',cause:input.reason});
+          await trx.updateTable('crmAccounts').set({doNotContact:false,updatedAt:new Date()}).where('id','=',input.accountId).execute();
           return {id:input.accountId};
         }
       }

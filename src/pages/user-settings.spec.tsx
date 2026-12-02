@@ -22,7 +22,7 @@ describe('Configuración (spec 111)',()=>{
  it('saves «Mis datos» and keeps the Hospeda email read-only',async()=>{
   mocks.postProfile.mockResolvedValue({ok:true,user:{id:2,email:'seller@example.com',displayName:'Mora',fullName:null,avatarUrl:null,role:'user'}});
   mount();
-  const name=await screen.findByLabelText('Nombre') as HTMLInputElement;
+  const name=await screen.findByLabelText('Nombre para mostrar') as HTMLInputElement;
   expect((screen.getByLabelText(/Mail de Hospeda/) as HTMLInputElement).disabled).toBe(true);
   fireEvent.change(name,{target:{value:'Mora'}});fireEvent.click(screen.getByRole('button',{name:'Guardar'}));
   await waitFor(()=>expect(mocks.postProfile).toHaveBeenCalled());

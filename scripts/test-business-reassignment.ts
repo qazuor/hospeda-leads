@@ -9,6 +9,7 @@ assert.equal(process.env.CRM_TEST_DATABASE,'1','Use disposable test database');
 const suffix=randomUUID(),adminEmail=`rebalance-admin-${suffix}@example.com`,sellerEmail=`rebalance-seller-${suffix}@example.com`;
 const admin=await db.insertInto('users').values({email:adminEmail,displayName:'Rebalance admin',role:'admin'}).returningAll().executeTakeFirstOrThrow();
 const seller=await db.insertInto('users').values({email:sellerEmail,displayName:'Rebalance seller',role:'user'}).returningAll().executeTakeFirstOrThrow();
+await db.insertInto('userPasswords').values([{userId:admin.id,passwordHash:'test-only'},{userId:seller.id,passwordHash:'test-only'}]).execute();// B-7: an active responsible accepted the invitation (has a password).
 const accounts:string[]=[],groups:string[]=[];
 let assignmentSnapshot:{id:string;assignedUserEmail:string|null}[]=[];
 async function cookieFor(userId:number,email:string){const id=`${email}-${randomUUID()}`;await db.insertInto('sessions').values({id,userId,expiresAt:new Date(Date.now()+3600000)}).execute();const response=new Response();await setServerSession(response,{id,createdAt:Date.now(),lastAccessed:Date.now()});return response.headers.get('set-cookie')!.split(';')[0]!;}

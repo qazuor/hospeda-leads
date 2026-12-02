@@ -12,6 +12,7 @@ const url=process.env.DATABASE_URL;assert(url,'DATABASE_URL is required');
 const other=new Kysely<DB>({plugins:[new CamelCasePlugin()],dialect:new PostgresJSDialect({postgres:postgres(url,{prepare:false,max:4,connection:{application_name:'crm-lock-test'}})})});
 const stamp=Date.now();
 const u=await db.insertInto('users').values({email:`locks-admin-${randomUUID()}@example.com`,displayName:'Locks admin',role:'admin'}).returningAll().executeTakeFirstOrThrow();
+await db.insertInto('userPasswords').values({userId:u.id,passwordHash:'test-only'}).execute();// B-7: an active responsible accepted the invitation (has a password).
 const session={id:u.email,createdAt:Date.now(),lastAccessed:Date.now()};await db.insertInto('sessions').values({id:session.id,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();
 const cookieResponse=new Response();await setServerSession(cookieResponse,session);const cookie=cookieResponse.headers.get('set-cookie')!.split(';')[0];
 async function call(endpoint:(r:Request)=>Promise<Response>,body:unknown){const r=await endpoint(new Request('http://localhost/_api/x',{method:'POST',headers:{cookie},body:superjson.stringify(body)}));return {status:r.status,data:superjson.parse<any>(await r.text())};}

@@ -43,11 +43,18 @@ export function candidateAction({candidate,admin}:{candidate:Pick<DuplicateCandi
  return candidate.relation==='other'?{kind:'request',request:'transfer',label:'Pedir que me lo pasen'}:{kind:'request',request:'assign',label:'Pedir que me lo asignen'};
 }
 
+/** Smoke N1: «Al pedirlo, un admin decide» only when some match can actually be requested (not when it is already hers or «No contactar»). */
+export const showRequestHint=({candidates,admin}:{candidates:readonly Pick<DuplicateCandidate,'relation'|'doNotContact'|'reason'>[];admin:boolean}):boolean=>!admin&&candidates.some(candidate=>candidateAction({candidate,admin}).kind==='request');
+
+/** Smoke N2: request failures that are a state, not a fault: retrying cannot help, so the row shows the state instead of «Reintentar». */
+export const REQUEST_STATE_CODES:readonly string[]=['REQUEST_PENDING','ALREADY_OWNED'];
+
 /** A candidate that may block creating: an exact match or a «casi igual» name. The server decides with the city; this is for highlighting. */
 export const isStrongMatch=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'nameMatch'>}):boolean=>candidate.reason!=='name'||candidate.nameMatch;
 
 /** Label of the create button: «Crear “Hostería del…” nuevo» (the text is cut at 18 characters). */
 export function createLabel({q}:{q:string}):string {
  const text=q.trim();
+ if(searchKind({q:text})==='phone')return 'Crear negocio nuevo';// Smoke cosmetic: a phone is not a name.
  return `Crear “${text.length>18?text.slice(0,17).trimEnd()+'…':text}” nuevo`;
 }

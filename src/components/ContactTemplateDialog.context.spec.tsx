@@ -60,7 +60,9 @@ describe('ContactTemplateDialog · context in one line (owner review of spec 96)
   expect(screen.queryByRole('button',{name:'Cambiar'})).toBeNull();
  });
  it('starts expanded when several people can receive it and none is chosen',async()=>{
-  // Arrange & Act
+  // Arrange: no business phone and no primary person (smoke N17: otherwise the business or the primary is the default)
+  vi.mocked(getCommercialDetail).mockResolvedValue({account:{...account,telefono:null},contacts:contacts.map(c=>({...c,isPrimary:false})),opportunities:[],users:[],senderProfiles:[]} as never);
+  // Act
   show({pickers:<p>pickers here</p>});
   const select=await screen.findByLabelText('Destinatario');
   // Assert

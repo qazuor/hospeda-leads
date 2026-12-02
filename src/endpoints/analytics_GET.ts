@@ -8,6 +8,7 @@ import {CONTACT_EVIDENCE_STATUSES} from '../helpers/contactEvidence';
 import {businessStatuses,type BusinessStatus} from '../helpers/businessStatus';
 import {assertAdmin,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 import { schema, type OutputType } from "./analytics_GET.schema";
+import {acceptedInvitation} from '../helpers/operationalUsersSql';
 
 /** GET /_api/analytics: admins only. */
 export async function handle(request:Request){
@@ -44,7 +45,7 @@ export async function handle(request:Request){
           (SELECT count(*)::int FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.seller_email=u.email AND s.status='pending' AND s.sold_at>=${start} AND s.sold_at<${end} AND a.deleted_at IS NULL) "salesPending",
           (SELECT count(*)::int FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.deleted_at IS NULL AND t.status='completed' AND t.completed_at>=${start} AND t.completed_at<${end}) "tasksDone",
           (SELECT count(*)::int FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.deleted_at IS NULL AND t.status='pending' AND t.due_date<${today}::date) "tasksOverdue"
-        FROM users u WHERE u.deactivated_at IS NULL AND u.role='user' ${sellerFilter} ORDER BY u.display_name,u.email`.execute(db),
+        FROM users u WHERE u.deactivated_at IS NULL AND u.role='user' AND ${acceptedInvitation('u')} ${sellerFilter} ORDER BY u.display_name,u.email`.execute(db),
       sql<{date:string;count:number}>`SELECT (a.created_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date::text date,count(*)::int count FROM crm_accounts a WHERE ${scope} AND a.created_at>=${start} AND a.created_at<${end} GROUP BY 1 ORDER BY 1`.execute(db),
     ]);
     const s=summary.rows[0]!,statusCounts=new Map(byStatus.rows.map(row=>[row.status,row.count]));

@@ -61,6 +61,40 @@ describe('Agregar negocio', () => {
     expect(await screen.findByText('Pedido enviado')).toBeTruthy();
   });
 
+  it('shows the pending state instead of «Reintentar» when it was already requested (smoke N2)', async () => {
+    api.similar.mockResolvedValue({ candidates: [other], blocked: true, blockReason: 'Ya existe «Hostería del Río» en Colón.', requestable: true });
+    api.request.mockRejectedValue(new CrmApiError('Ya pediste este negocio. Un admin lo está revisando.', 409, { code: 'REQUEST_PENDING' }));
+    show();
+    fireEvent.change(search(), { target: { value: 'Hosteria del Rio' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Pedir que me lo pasen' }));
+    expect(await screen.findByText('Ya lo pediste: un admin lo está revisando')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('hides «Al pedirlo, un admin decide» when the match is already hers (smoke N1)', async () => {
+    api.similar.mockResolvedValue({ candidates: [{ ...other, relation: 'mine' }], blocked: true, blockReason: 'Ya existe «Hostería del Río» en Colón.', requestable: false });
+    show();
+    fireEvent.change(search(), { target: { value: 'Hosteria del Rio' } });
+    expect(await screen.findByText('Ya existe «Hostería del Río» en Colón.')).toBeTruthy();
+    expect(screen.queryByText(/Al pedirlo, un admin decide/)).toBeNull();
+  });
+
+  it('offers the catalog roles for the person, like the person editor (smoke N3)', async () => {
+    api.settings.mockResolvedValue({ cities: [{ id: '1', name: 'Colón' }], contactPositions: ['Propietario/a', 'Encargado/a'] });
+    api.save.mockResolvedValue({ id: '99', created: true });
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Nuevo' } });
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Nuevo” nuevo' }));
+    fillForm();
+    fireEvent.change(screen.getByLabelText('Nombre de la persona (opcional)'), { target: { value: 'Carla' } });
+    const role = screen.getByLabelText('Cargo (opcional)') as HTMLSelectElement;
+    await waitFor(() => expect([...role.options].map(o => o.textContent)).toEqual(['Sin cargo', 'Propietario/a', 'Encargado/a']));
+    fireEvent.change(role, { target: { value: 'Encargado/a' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ personName: 'Carla', personRole: 'Encargado/a' })));
+  });
+
   it('creates a new business with one requestKey and opens its record', async () => {
     api.save.mockResolvedValue({ id: '99', created: true });
     show();

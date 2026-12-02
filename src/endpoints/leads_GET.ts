@@ -28,7 +28,7 @@ export const EXPORT_LIMIT=5000;
 // Normalized SQL expression per text-filterable column, shared by the simple and the advanced filters.
 const TEXT_COLUMNS:Readonly<Partial<Record<TextFilterField,string>>>={
   nombre:'nombre',contactName:'contact_name',email:'email',telefono:'telefono',contactPhone:'contact_phone',contactEmail:'contact_email',whatsapp:'whatsapp',
-  sitioWeb:'sitio_web',urlGmap:'url_gmap',perfilInstagram:'perfil_instagram',perfilFacebook:'perfil_facebook',perfilAirbnb:'perfil_airbnb',perfilBooking:'perfil_booking',
+  sitioWeb:'sitio_web',urlGmap:'url_gmap',perfilInstagram:'perfil_instagram',perfilFacebook:'perfil_facebook',perfilAirbnb:'perfil_airbnb',perfilBooking:'perfil_booking',perfilMercadoLibre:'perfil_mercado_libre',
   perfilTurismoEntreRios:'perfil_turismo_entre_rios',fuenteReferencia:'fuente_referencia',
 };
 const textExpression=(field:string):RawBuilder<string>|null=>{const column=TEXT_COLUMNS[field as TextFilterField];return column?normalizeSearchSql(sql<string>`${sql.ref(`b.${column}`)}`):null;};

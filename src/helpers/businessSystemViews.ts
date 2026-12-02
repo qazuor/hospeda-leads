@@ -8,11 +8,18 @@ export type BusinessSystemView=z.infer<typeof systemViewsSchema>[number];
 export const defaultSystemViews=():BusinessSystemView[]=>[
  {id:'all',name:'Todos',enabled:true},{id:'mine',name:'Mis negocios',enabled:true},
  {id:'today',name:'Para hoy',enabled:true},{id:'overdue',name:'Vencidos',enabled:true},
- {id:'unassigned',name:'Sin responsable',enabled:true},{id:'noNext',name:'Sin próxima acción',enabled:true},{id:'recent',name:'Hablé hace poco',enabled:true}
+ {id:'unassigned',name:'Sin responsable',enabled:true},{id:'noNext',name:'Sin próximo paso',enabled:true},{id:'recent',name:'Hablé hace poco',enabled:true}
 ];
+/**
+ * Built-in views a user can pick (spec 111 smoke N13): a seller's responsible is fixed, so «Todos» and «Sin responsable» are admin only. The
+ * retired name «Sin próxima acción» reads «Sin próximo paso» (spec 111 vocabulary) even when a team stored it.
+ */
+export const visibleSystemViews=({views,admin}:{views:readonly BusinessSystemView[];admin:boolean}):BusinessSystemView[]=>views
+ .filter(view=>admin||(view.id!=='all'&&view.id!=='unassigned'))
+ .map(view=>view.id==='noNext'&&view.name==='Sin próxima acción'?{...view,name:'Sin próximo paso'}:view);
 /** Stored team views predate newer built-ins: append the missing ones (enabled) after the stored order. */
 export const resolveSystemViews=(stored?:BusinessSystemView[]):BusinessSystemView[]=>stored?[...stored,...defaultSystemViews().filter(view=>!stored.some(item=>item.id===view.id))]:defaultSystemViews();
-export const systemViewHelp:Record<BusinessSystemView['id'],string>={all:'Todos los negocios disponibles.',mine:'Negocios del usuario que aplica la vista.',today:'Próximo paso con fecha de hoy.',overdue:'Próximo paso con fecha anterior a hoy.',unassigned:'Negocios sin responsable.',noNext:'Negocios sin fecha de próxima acción.',recent:'Tus negocios con los que hablaste en las últimas dos semanas.'};
+export const systemViewHelp:Record<BusinessSystemView['id'],string>={all:'Todos los negocios disponibles.',mine:'Negocios del usuario que aplica la vista.',today:'Próximo paso con fecha de hoy.',overdue:'Próximo paso con fecha anterior a hoy.',unassigned:'Negocios sin responsable.',noNext:'Negocios sin próximo paso con fecha.',recent:'Tus negocios con los que hablaste en las últimas dos semanas.'};
 /** Inclusive window of the last `days` Argentina calendar days, today included. */
 export const pastDaysRange=(days:number,now=new Date())=>({operator:'between' as const,value:localDay(new Date(now.getTime()-(days-1)*86400000)),value2:localDay(now)});
 export function applyBusinessSystemView(current:ListPreferences,idOrView:BusinessSystemView['id']|BusinessSystemView,email:string,now=new Date()):ListPreferences{
