@@ -8,7 +8,7 @@ import { Building2, BriefcaseBusiness, Users, StickyNote, CalendarClock, FileTex
 import { useAuth } from '../helpers/useAuth';
 import { useThemeMode } from '../helpers/themeMode';
 import { fuzzySearchScore, normalizeSearchText } from '../helpers/searchText';
-import { mainNavigation, todayViews, toolNavigation } from '../helpers/appNavigation';
+import { adminNavigation, mainNavigation, taskViews } from '../helpers/appNavigation';
 import { commandPalette, commandStore, openCommandPalette, restoreCommandFocus } from '../helpers/commandPalette';
 import { CrmButton } from './ui/CrmButton';
 import styles from './AppCommandPalette.module.css';
@@ -73,18 +73,8 @@ export function AppCommandPalette() {
   if (!authenticated) return null;
   const destinations = [
     ...mainNavigation,
-    ...toolNavigation,
-    // Hoy views keep the old names (Agenda, Reactivación) as search aliases.
-    ...todayViews.filter(item => item.view !== 'list').map(({ url, label, description, keywords, icon }) => ({ url, label: 'Hoy · ' + label, description, keywords, icon })),
-    ...(isAdmin ? [
-      { url: '/archived', label: 'Negocios archivados', description: 'Consultar negocios fuera del listado activo', icon: Archive },
-      { url: '/analytics', label: 'Estadísticas', description: 'Resultados comerciales del equipo', icon: BarChart3 },
-      { url: '/settings', label: 'Configuración', description: 'Usuarios y catálogos del CRM', icon: Settings },
-      { url: '/templates', label: 'Mensajes modelo', description: 'Plantillas de WhatsApp y email', icon: Mail },
-      { url: '/history', label: 'Historial del equipo', description: 'Actividad y cambios registrados', icon: History },
-      { url: '/trash', label: 'Papelera', description: 'Registros eliminados y recuperación', icon: Trash2 },
-      { url: '/inbound', label: 'Mensajes sin asociar', description: 'Asociar mensajes recibidos', icon: Trash2 },
-    ] : []),
+    ...taskViews.filter(item => item.view !== 'list').map(({ url, label, description, keywords, icon }) => ({ url, label: 'Mis tareas · ' + label, description, keywords, icon })),
+    ...(isAdmin ? adminNavigation : []),
   ];
   const go = (url: string) => {
     // Recheck at execution time as well as opening time.

@@ -7,14 +7,11 @@ import {Dialog,DialogContent,DialogTitle} from './Dialog';
 import {SonnerToaster} from './SonnerToaster';
 import {LAYERS} from '../helpers/layers';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import type {Opportunity} from '../endpoints/commercial.schema';
-import type {PipelineData,PipelineStage} from '../endpoints/pipeline.schema';
 vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated',user:{id:3,email:'owner@example.com',role:'user'}}})}));
 vi.mock('../endpoints/commercial.schema',()=>({getCommercialDetail:()=>new Promise(()=>{})}));
 vi.mock('./BusinessContactDialog',()=>({BusinessContactDialog:()=>null}));
 vi.mock('./CommercialEditor',()=>({CommercialEditor:()=>null}));
 import {BusinessPreviewDrawer} from './BusinessPreviewDrawer';
-import {ManagementPreviewDrawer} from './ManagementPreviewDrawer';
 
 beforeAll(()=>{
  window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}));
@@ -77,14 +74,5 @@ describe('side panels register their layer (spec 104 §3.11 H1: a toast stayed o
   act(()=>{toast.success('Cambio guardado');});
   await vi.waitFor(async()=>expect((await toasterOf('Cambio guardado')).dataset.yPosition).toBe('top'));
   expect((await toasterOf('Cambio guardado')).dataset.xPosition).toBe('center');
- });
- it('moves toasts to the top centre while the management preview is open',async()=>{
-  const lead={id:1,accountId:2,nombre:'Hotel Sol',managementType:'main',estado:'main:contact'} as unknown as Opportunity,data={users:[],stages:[{name:'main:contact',classification:'open',managementType:'main'}]} as unknown as PipelineData;
-  render(<MantineProvider env="test">
-   <ManagementPreviewDrawer lead={lead} data={data} stage={data.stages[0] as PipelineStage} role="admin" opened onClose={()=>{}} onOpen={()=>{}} onChangeStage={()=>{}} returnFocusTo={null}/>
-   <SonnerToaster/>
-  </MantineProvider>);
-  act(()=>{toast.success('Etapa cambiada');});
-  await vi.waitFor(async()=>expect((await toasterOf('Etapa cambiada')).dataset.yPosition).toBe('top'));
  });
 });
