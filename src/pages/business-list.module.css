@@ -112,3 +112,12 @@ th.selectionPinned,th.actionsPinned{background:var(--surface)!important}
 @media(min-width:768px){.table td.selectionPinned,.table td.actionsPinned{background:var(--row-background,var(--card))!important}}
 
 .squareCheckbox:global(.mantine-Checkbox-input){border-radius:3px}
+/* Spec 111 advanced mode: sellers read their fixed scope; the table fills the viewport and scrolls inside, so its header stays visible
+   and the horizontal scrollbar is always on screen. */
+.lockedScope{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-8px 0 0;color:var(--muted-foreground);font-size:13px}
+.lockedChip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--muted);color:var(--foreground);font-weight:700;font-size:12.5px}
+@media(min-width:768px){
+ .resultsFrame .scroll{max-height:calc(100dvh - 96px);overflow-x:scroll;overflow-y:auto;overscroll-behavior:contain}
+ .resultsFrame .scroll .table th{position:sticky;top:0;z-index:3}
+ .resultsFrame .scroll .table th.pinned{z-index:4}
+}
