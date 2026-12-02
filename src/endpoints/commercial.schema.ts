@@ -22,7 +22,8 @@ export const commercialQuery=z.object({accountId:id}).strict();
 export const commercialMutation=z.discriminatedUnion("action",[
   z.object({action:z.literal("account_save"),id:id.optional(),requestKey:z.string().uuid().optional(),nombre:z.string().trim().min(1).max(300),
     /** Required to create: «Rubro» of «Agregar negocio». */rubro:z.enum(myBusinessRubros).optional(),subtipo:optionalText,
-    classifications:z.array(classification).max(8,'Un negocio puede tener como máximo 8 verticales.').optional(),
+    /** A refine (custom issue), not `.max`: crmError turns `too_big` into a generic length message and the seller would lose this one. */
+    classifications:z.array(classification).refine(pairs=>pairs.length<=8,'Un negocio puede tener como máximo 8 verticales.').optional(),
     personName:z.string().trim().min(1).max(300).optional(),personRole:z.string().trim().max(200).optional(),
     provincia:optionalText,direccion:optionalText,whatsapp:optionalText,businessNotes:z.string().max(10000).nullable().optional(),discoverySource:optionalText,
     ciudad:optionalText,telefono:optionalText,email:storedEmail,sitioWeb:optionalText,urlGmap:optionalText,perfilInstagram:optionalText,perfilFacebook:optionalText,

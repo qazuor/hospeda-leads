@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
 import {crmError, fallbackStatus, isTransientDbError, isUnexpectedError} from './crmErrors';
+import {commercialMutation} from '../endpoints/commercial.schema';
 const generic='No se pudo completar la acción. Intentá de nuevo.';
 const pgError=(code:string,message:string,extra:Record<string,unknown>={})=>Object.assign(new Error(message),{name:'PostgresError',severity:'ERROR',code,...extra});
 afterEach(()=>vi.restoreAllMocks());
@@ -27,4 +28,7 @@ describe('fallbackStatus',()=>{
 });
 describe('isTransientDbError',()=>{
  it('flags retryable SQL states only',()=>{for(const code of ['40P01','55P03','40001','57014'])expect(isTransientDbError(pgError(code,'x'))).toBe(true);for(const code of ['23505','P0001','22P02'])expect(isTransientDbError(pgError(code,'x'))).toBe(false);expect(isTransientDbError(new Error('55P03'))).toBe(false);expect(isTransientDbError(new SyntaxError('bad json'))).toBe(false)});
+});
+describe('crmError on the commercial schema',()=>{
+ it('keeps the 8-vertical limit message instead of the generic length one (spec 111 regression)',()=>{const classifications=Array.from({length:9},(_,i)=>({tipo:'Vertical '+i,subtipo:null}));const r=commercialMutation.safeParse({action:'account_save',id:'1',nombre:'Negocio',classifications});expect(r.success).toBe(false);if(!r.success)expect(crmError(r.error)).toBe('Un negocio puede tener como máximo 8 verticales.')});
 });
