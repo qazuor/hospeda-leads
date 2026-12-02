@@ -1,5 +1,14 @@
 # Decisiones estables del CRM
 
+## Spec 111 — CRM sin gestiones — 02/12/2026
+
+- Las decisiones D1–D24 del propietario están en `docs/crm-roadmap/111-rediseno-flujo-de-venta.md` (§Decisiones). Resumen: el negocio es el único objeto comercial (no hay gestiones, etapas ni resultados); el estado del negocio (Nuevo, Contactado, Interesado, Vendido · por confirmar, Cliente, No le interesa) es la única fuente de verdad y cambia con «Registrar comunicación»; Verificado y No contactar son marcas aparte; Cliente solo lo confirma un admin; «No le interesa» agenda la retomada.
+- La acción para pasar un negocio al administrador se llama «Derivar al admin». La interfaz y la guía nunca nombran a la persona que administra.
+- El script de WhatsApp exige como mínimo la versión 2.0.0 (`USERSCRIPT_MIN_VERSION`); las anteriores reciben «Actualizá el script desde el CRM.».
+- Se quitó la confirmación manual de envíos («Sí, se envió» / «No se envió») del flujo de la ficha: lo que pasó se registra con «Registrar comunicación»; WhatsApp e Instagram se confirman solos con el script o el eco de Meta.
+- Respuestas provisorias, **pendientes de confirmación del propietario**: clientes filtrados → Cliente en el paso de datos; el bloqueo por nombre parecido exige además la misma ciudad (teléfono o Instagram iguales bloquean siempre); archivar solo admin; avisos arriba de «Tus números».
+- Paso de datos de producción: script aparte, dry run por defecto, ejecución con nombre de base y conteos esperados, una transacción `SERIALIZABLE`, antes del deploy que aplica 067–072. Las migraciones nunca borran datos.
+
 ## Privacidad de correos del personal en MCP — 07/11/2026
 
 - El rol lector de MCP puede leer `users.email` para resolver responsables y actores a `users.id`/`display_name`, mediante igualdad exacta de email, respetando la clave foránea. Los correos del personal nunca aparecen en la salida de ninguna herramienta MCP; si no hay coincidencia, el ID/nombre de responsable o actor queda `null`.

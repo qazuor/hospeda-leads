@@ -6,6 +6,8 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
+- **Spec 111 (PR #389) antes de `main`:** (a) iterar en CI las pruebas de navegador heredadas que quedaron (54 archivos, no corridas localmente) y las cuatro nuevas; (b) reescribir `scripts/perf/` (`hot-queries.sql`, `seed-synthetic.mjs`, `api-baseline.mjs` todavía usan `leads`); (c) el propietario confirma las respuestas provisorias (clientes filtrados → Cliente, parecido de nombre con misma ciudad, archivar solo admin, avisos arriba de «Tus números»); (d) paso de datos de producción según `docs/spec111-runbook-datos-produccion.md`, solo con OK escrito del propietario y por el operador.
+
 - **Specs aparte, decididas por el propietario el 02/12/2026 al acotar la spec 111 (rediseño sin gestiones):** hay que hacerlas después de la 111.
   1. **Avisos por mail:** preferencias por usuario con un interruptor «En el CRM» y otro «Por mail» para cada evento (un negocio te responde, el admin te asigna una tarea, tenés tareas para hoy, una tarea se venció, el admin confirma una venta, te aprueban o rechazan un pedido de negocio, te asignan un negocio nuevo, resumen diario). Requiere envíos por Brevo y un proceso programado para resúmenes y vencimientos. Mockup: tablero «15 · Configuración» del canvas del rediseño.
   2. **Mis ganancias reales:** próximos cobros reales del vendedor (fechas de pago de cada cliente desde la plataforma Hospeda, marcas del admin para ficha completa, complementos y subas). Se une con lo pendiente de la spec 110. Mockup: tablero «14 · Ganancias», pestaña «Mis ganancias».
