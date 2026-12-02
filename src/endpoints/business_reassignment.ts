@@ -1,4 +1,5 @@
 import {assertActiveAssignee} from '../helpers/activeAssignee';
+import {acceptedInvitation} from '../helpers/operationalUsersSql';
 import superjson from 'superjson';
 import {z} from 'zod';
 import {sql} from 'kysely';
@@ -14,9 +15,9 @@ async function loadPlan(executor:Kysely<DB>|Transaction<DB>,lock=false){
  if(lock){await sql`SELECT id FROM crm_accounts WHERE merged_into_id IS NULL ORDER BY id FOR UPDATE`.execute(executor);await sql`SELECT account_id FROM crm_account_seller_group_members ORDER BY account_id FOR SHARE`.execute(executor);}
  const [accounts,users]=await Promise.all([
   sql<{id:string;status:string;assignedUserEmail:string|null;deletedAt:Date|null;archivedAt:Date|null;mergedIntoId:string|null;groupId:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null}>`SELECT a.id::text AS "id",a.status,a.assigned_user_email AS "assignedUserEmail",a.deleted_at AS "deletedAt",a.archived_at AS "archivedAt",a.merged_into_id::text AS "mergedIntoId",m.group_id::text AS "groupId",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail" FROM crm_accounts a LEFT JOIN crm_account_seller_group_members m ON m.account_id=a.id WHERE a.merged_into_id IS NULL ORDER BY a.id`.execute(executor),
-  executor.selectFrom('users').select(['email','displayName']).where('role','=','user').where('deactivatedAt','is',null).orderBy('displayName').orderBy('email').execute()
+  executor.selectFrom('users').select(['email','displayName']).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').orderBy('email').execute()
  ]);
- const activeUsers=await executor.selectFrom('users').select('email').where('deactivatedAt','is',null).execute();
+ const activeUsers=await executor.selectFrom('users').select('email').where('deactivatedAt','is',null).where(acceptedInvitation('users')).execute();
  return createBusinessReassignmentPlan(users,accounts.rows.map(account=>({...account,effectiveSellerEmail:account.referredToLeandro?account.referredOriginalOwnerEmail:account.assignedUserEmail})) as ReassignmentAccount[],new Set(activeUsers.map(row=>row.email)));
 }
 
