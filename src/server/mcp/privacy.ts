@@ -41,5 +41,19 @@ export function redactStaffEmails(value:unknown,staff:StaffIdentity):string|null
  return text;
 }
 
-/** Fail closed for management history: true when a value, once normalized, contains any `@` (likely an email). */
+/** Fail closed for journal values: true when a value, once normalized, contains any `@` (likely an email). */
 export const containsAddress=(value:unknown):boolean=>value!==null&&value!==undefined&&normalizeForPrivacy(String(value)).includes('@');
+
+/**
+ * Spec 111: the commercial journal metadata (`{before, after, origin, cause, actor_role}`) can carry staff emails (`verified_by_email`,
+ * referral owners). Fail closed: keys that name an email are dropped and any other string containing an address becomes `[redactado]`.
+ */
+export function redactJournalMetadata(value:unknown):Record<string,unknown>{
+ const walk=(item:unknown):unknown=>{
+  if(Array.isArray(item))return item.map(walk);
+  if(item&&typeof item==='object')return Object.fromEntries(Object.entries(item as Record<string,unknown>).filter(([key])=>!/email/i.test(key)).map(([key,inner])=>[key,walk(inner)]));
+  return typeof item==='string'&&containsAddress(item)?'[redactado]':item;
+ };
+ const out=walk(typeof value==='string'?(()=>{try{return JSON.parse(value) as unknown;}catch{return value;}})():value);
+ return out&&typeof out==='object'&&!Array.isArray(out)?out as Record<string,unknown>:{};
+}
