@@ -1,3 +1,4 @@
+/** Legacy management catalog (pre spec 111). Kept only for UI (Phase 3) and userscript/MCP (Phase 5) callers until they drop managements; no server endpoint uses it. */
 export const managementTypes=['main','partner','provider','editor','accompaniment'] as const;
 export type ManagementType=typeof managementTypes[number];
 export const managementTypeLabels:Record<ManagementType,string>={main:'Verticales principales',partner:'Partners',provider:'Proveedores',editor:'Editores',accompaniment:'Acompañamiento de ficha'};
