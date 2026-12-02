@@ -42,12 +42,11 @@ const payload=(mid:string,text:string,echo=false,contactId=igsid,entryId=account
 const request=(body:unknown)=>{const raw=JSON.stringify(body);return new Request('http://localhost/_api/inbound/instagram',{method:'POST',headers:{'Content-Type':'application/json','X-Hub-Signature-256':'sha256='+createHmac('sha256',secret).update(raw).digest('hex')},body:raw});};
 const send=async(body:unknown)=>{const r=await post(request(body));responses.push(await r.clone().text());return r;};
 const mid=(tag:string)=>`${tag}-${run}`;
-const inboundRow=async(external:string)=>(await sql<{status:string;address:string;accountId:string|null;leadId:string|null;matchMethod:string;isOutgoing:boolean;igsid:string|null}>`SELECT status,from_address AS address,account_id::text AS "accountId",lead_id::text AS "leadId",match_method AS "matchMethod",is_outgoing AS "isOutgoing",instagram_igsid AS igsid FROM crm_inbound_messages WHERE external_id=${external}`.execute(db)).rows;
-const messageRows=async(external:string)=>(await sql<{accountId:string;leadId:string|null;owner:string;status:string;recipient:string;channel:string}>`SELECT account_id::text AS "accountId",lead_id::text AS "leadId",owner_email AS owner,status,recipient,channel FROM crm_messages WHERE external_id=${external}`.execute(db)).rows;
+const inboundRow=async(external:string)=>(await sql<{status:string;address:string;accountId:string|null;matchMethod:string;isOutgoing:boolean;igsid:string|null}>`SELECT status,from_address AS address,account_id::text AS "accountId",match_method AS "matchMethod",is_outgoing AS "isOutgoing",instagram_igsid AS igsid FROM crm_inbound_messages WHERE external_id=${external}`.execute(db)).rows;
+const messageRows=async(external:string)=>(await sql<{accountId:string;owner:string;status:string;recipient:string;channel:string}>`SELECT account_id::text AS "accountId",owner_email AS owner,status,recipient,channel FROM crm_messages WHERE external_id=${external}`.execute(db)).rows;
 const secretRow=async()=>(await sql<SecretRow>`SELECT ciphertext,iv,tag,expires_at AS "expiresAt",refreshed_at AS "refreshedAt",last_error AS "lastError" FROM crm_integration_secrets WHERE name='instagram'`.execute(db)).rows[0];
 const setSecret=async(token:string,refreshedAgo:string,expiresIn:string)=>{const e=encryptInstagramToken(token,key);await sql`INSERT INTO crm_integration_secrets(name,ciphertext,iv,tag,expires_at,refreshed_at,last_error) VALUES('instagram',${e.ciphertext},${e.iv},${e.tag},now()+${expiresIn}::interval,now()-${refreshedAgo}::interval,NULL) ON CONFLICT(name) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,tag=excluded.tag,expires_at=excluded.expires_at,refreshed_at=excluded.refreshed_at,last_error=NULL`.execute(db);};
 const makeAccount=async(label:string,profile:string|null)=>{const a=await db.insertInto('crmAccounts').values({nombre:`Instagram fixture ${label} ${run}`,perfilInstagram:profile,ciudad:'Colón'}).returningAll().executeTakeFirstOrThrow();accountIds.push(String(a.id));return String(a.id);};
-const makeLead=async(account:string)=>{const stage=await db.selectFrom('crmStages').select('name').where('classification','=','open').executeTakeFirstOrThrow();return String((await db.insertInto('leads').values({accountId:account,nombre:`Instagram lead ${run}`,estado:stage.name}).returningAll().executeTakeFirstOrThrow()).id);};
 const identity=async(role:'admin'|'user')=>{const u=await db.insertInto('users').values({email:`instagram-${role}-${randomUUID()}@example.com`,displayName:role,role}).returningAll().executeTakeFirstOrThrow();userEmails.push(u.email);await db.insertInto('sessions').values({id:u.email,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();const r=new Response();await setServerSession(r,{id:u.email,createdAt:Date.now(),lastAccessed:Date.now()});return {user:u,cookie:r.headers.get('set-cookie')!.split(';')[0]};};
 const journalIds=async(account:string,entityType:string,action:string)=>(await sql<{entityId:string;actor:string|null}>`SELECT entity_id AS "entityId",actor_email AS actor FROM crm_communication_journal WHERE account_id=${account}::bigint AND entity_type=${entityType} AND action=${action}`.execute(db)).rows;
 const signed=(raw:string,body=raw)=>new Request('http://localhost/_api/inbound/instagram',{method:'POST',headers:{'X-Hub-Signature-256':'sha256='+createHmac('sha256',secret).update(raw).digest('hex')},body});
@@ -92,19 +91,16 @@ try{
  assert.equal((await send(payload(mid('trash'),'Deleted business',false,igsidTrash))).status,200);
  assert.equal((await inboundRow(mid('trash')))[0].status,'unmatched');
 
- // Echo without management: stored on the business only, as a manual_sent message of the system actor. Same mid twice: one row.
+ // Echo: stored on the business only (spec 111: there are no managements), as a manual_sent message of the system actor. Same mid twice: one row.
  const echoBody=payload(mid('out'),'Welcome',true);assert.equal((await send(echoBody)).status,200);assert.equal((await send(echoBody)).status,200);
- let sent=await messageRows(mid('out'));assert.equal(sent.length,1);assert.equal(sent[0].owner,'instagram@hospeda');assert.equal(sent[0].status,'manual_sent');assert.equal(sent[0].channel,'social');assert.equal(sent[0].accountId,accountPlain);assert.equal(sent[0].leadId,null);assert.equal(sent[0].recipient,'@'+username);
+ let sent=await messageRows(mid('out'));assert.equal(sent.length,1);assert.equal(sent[0].owner,'instagram@hospeda');assert.equal(sent[0].status,'manual_sent');assert.equal(sent[0].channel,'social');assert.equal(sent[0].accountId,accountPlain);assert.equal(sent[0].recipient,'@'+username);
  assert.equal((await inboundRow(mid('out'))).length,0,'a matched echo is a sent message, not an inbound row');
 
- // Echo with exactly one open management links to it; with two open managements it stays at business level.
+ // A second business with its own username: each echo is stored on its business, never anywhere else.
  const igsidLead=igs(6),leadName=uname('l');profiles.set(igsidLead,leadName);
- const accountLead=await makeAccount('lead',`https://www.instagram.com/${leadName}/`),lead=await makeLead(accountLead);
- assert.equal((await send(payload(mid('echo-lead'),'With management',true,igsidLead))).status,200);
- sent=await messageRows(mid('echo-lead'));assert.equal(sent.length,1);assert.equal(sent[0].leadId,lead);assert.equal(sent[0].accountId,accountLead);
- await makeLead(accountLead);
- assert.equal((await send(payload(mid('echo-two'),'Two managements',true,igsidLead))).status,200);
- sent=await messageRows(mid('echo-two'));assert.equal(sent.length,1);assert.equal(sent[0].leadId,null);assert.equal(sent[0].accountId,accountLead);
+ const accountLead=await makeAccount('lead',`https://www.instagram.com/${leadName}/`);
+ assert.equal((await send(payload(mid('echo-lead'),'Second business',true,igsidLead))).status,200);
+ sent=await messageRows(mid('echo-lead'));assert.equal(sent.length,1);assert.equal(sent[0].accountId,accountLead);
 
  // Echo of an unmatched chat is kept as an outgoing inbound row (D2).
  assert.equal((await send(payload(mid('echo-unmatched'),'Sent to nobody',true,igsidFail))).status,200);
@@ -258,7 +254,7 @@ try{
   await sql`DELETE FROM crm_messages WHERE external_id LIKE ${like}`.execute(db);
   await sql`DELETE FROM crm_inbound_messages WHERE external_id LIKE ${like}`.execute(db);
   await sql`DELETE FROM crm_instagram_contacts WHERE igsid=ANY(${usedIgsids})`.execute(db);
-  if(accountIds.length){await sql`DELETE FROM crm_communication_journal WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_messages WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_inbound_messages WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);for(const table of ['lead_journal','crm_pipeline_events','crm_objections'])await sql.raw(`DELETE FROM ${table} WHERE account_id=ANY('{${accountIds.join(',')}}'::bigint[])`).execute(db);await sql`DELETE FROM leads WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_commercial_journal WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_accounts WHERE id=ANY(${accountIds}::bigint[])`.execute(db);}
+  if(accountIds.length){await sql`DELETE FROM crm_communication_journal WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_messages WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_inbound_messages WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_notices WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_commercial_journal WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);await sql`DELETE FROM crm_accounts WHERE id=ANY(${accountIds}::bigint[])`.execute(db);}
   if(userEmails.length){await sql`DELETE FROM crm_resource_journal WHERE entity='crm_integration_secrets' AND actor_email=ANY(${userEmails})`.execute(db);await sql`DELETE FROM sessions WHERE id=ANY(${userEmails})`.execute(db);await sql`DELETE FROM users WHERE email=ANY(${userEmails})`.execute(db);}
   }});
  }finally{globalThis.fetch=old.fetch;for(const [name,value] of Object.entries({INSTAGRAM_APP_SECRET:old.secret,INSTAGRAM_ACCOUNT_ID:old.account,INSTAGRAM_VERIFY_TOKEN:old.verify,INTEGRATION_SECRETS_KEY:old.key}))if(value===undefined)delete process.env[name];else process.env[name]=value;await holder.end();await db.destroy();}

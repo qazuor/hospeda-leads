@@ -49,13 +49,12 @@ try{
  let checks=0;
  const admin=await identity('admin'),owner=await identity('user'),other=await identity('user');
  await db.insertInto('appSettings').values({key:'brevo_sender_email',value:'sender@example.com'}).onConflict(oc=>oc.column('key').doUpdateSet({value:'sender@example.com'})).execute();
- const a=await db.insertInto('crmAccounts').values({nombre:'Zz Composer '+stamp,status:'reviewed',assignedUserEmail:owner.user.email,telefono:'+5493442000201'}).returningAll().executeTakeFirstOrThrow();
- const l=await db.insertInto('leads').values({accountId:a.id,nombre:a.nombre,estado:'Cargado',assignedUserEmail:owner.user.email}).returningAll().executeTakeFirstOrThrow();
+ const a=await db.insertInto('crmAccounts').values({nombre:'Zz Composer '+stamp,status:'contacted',assignedUserEmail:owner.user.email,telefono:'+5493442000201'}).returningAll().executeTakeFirstOrThrow();
  const c=await db.insertInto('crmContacts').values({accountId:a.id,name:'Persona '+stamp,email:'composer-person@example.com',phone:'+5493442000202'}).returningAll().executeTakeFirstOrThrow();
  const brochure=await material('Folleto '+stamp),big=await material('Video grande '+stamp,{bytes:11*1048576}),tour=await material('Tour '+stamp,{url:'https://example.com/tour'});
  const internal=await material('Interno '+stamp,{kind:'internal'}),gone=await material('Archivado '+stamp);await sql`UPDATE crm_sales_materials SET status='archived',archived_at=now() WHERE id=${gone}::uuid`.execute(db);
- // A distinct variation per prepare: with a repeated one, prepare reuses the open draft of the same lead, contact and channel instead of creating one.
- let variations=10;const prepare=async(channel:'email'|'whatsapp'|'instagram')=>call({action:'prepare',id:randomUUID(),leadId:String(l.id),contactId:String(c.id),channel,templateId:null,variation:variations++},200,owner);
+ // Spec 111: prepare_general is the only prepare. A distinct variation per prepare: with a repeated one, prepare reuses the open draft of the same business, purpose, contact and channel instead of creating one.
+ let variations=10;const prepare=async(channel:'email'|'whatsapp'|'instagram')=>call({action:'prepare_general',id:randomUUID(),accountId:String(a.id),contactId:String(c.id),channel,purpose:'resume',otherPurpose:null,templateId:null,variation:variations++},200,owner);
 
  // material_add on a WhatsApp draft: link in the body, new token, revision up, materials returned; refusals for duplicates, internal, missing, archived, attach on WhatsApp, other users and stale revisions.
  let wa=await prepare('whatsapp');assert.deepEqual(wa.materials,[]);
@@ -64,7 +63,7 @@ try{
  const waToken=tokenOf(r.message.body,'Folleto '+stamp);assert(waToken,'The body carries «Título» en: URL: '+r.message.body);
  assert.equal((await share(r.materials[0].shareId)).messageId,wa.id);wa=r.message;
  await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:brochure,attach:false},409,owner,/ya está en el mensaje/);
- await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:internal,attach:false},403,owner,/interno/);
+ await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:internal,attach:false},400,owner,/interno/);// spec 111 T-214: MATERIAL_NOT_SENDABLE is a 400
  await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:randomUUID(),attach:false},404,owner);
  await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:gone,attach:false},409,owner,/ya no está disponible/);
  await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:tour,attach:true},409,owner,/WhatsApp no adjunta/);
@@ -73,11 +72,10 @@ try{
  assert.equal((await sql<{n:number}>`SELECT count(*)::int AS n FROM crm_sales_material_shares WHERE message_id=${wa.id}::uuid`.execute(db)).rows[0]!.n,1,'Refused adds leave no share behind');
  checks++;
 
- // No contactar and every contact restriction refuse material_add (spec 89 §10), and so does a closed management or a business in the trash.
+ // No contactar and every contact restriction refuse material_add (spec 89 §10), and so does a business in the trash.
  const refuse=async(change:()=>Promise<unknown>,undo:()=>Promise<unknown>,pattern:RegExp)=>{await change();try{await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:tour,attach:false},403,owner,pattern);await call({action:'material_add',id:wa.id,revision:wa.revision,materialId:tour,attach:false},403,admin,pattern);}finally{await undo();}};
  await refuse(()=>sql`UPDATE crm_accounts SET do_not_contact=true WHERE id=${a.id}`.execute(db),()=>sql`UPDATE crm_accounts SET do_not_contact=false WHERE id=${a.id}`.execute(db),/no contactar/i);
  await refuse(()=>sql`INSERT INTO crm_contact_restrictions(account_id,contact_id,channel,reason,actor_email) VALUES(${a.id},${c.id},'whatsapp','Pidió solo email',${admin.user.email})`.execute(db),()=>sql`UPDATE crm_contact_restrictions SET lifted_at=now(),lifted_by=${admin.user.email},lift_reason='fin de prueba' WHERE account_id=${a.id} AND lifted_at IS NULL`.execute(db),/Pidió solo email/);
- await refuse(()=>sql`UPDATE leads SET estado='Ganada' WHERE id=${l.id}`.execute(db),()=>sql`UPDATE leads SET estado='Cargado' WHERE id=${l.id}`.execute(db),/cerrada/);
  await refuse(()=>sql`UPDATE crm_accounts SET deleted_at=now() WHERE id=${a.id}`.execute(db),()=>sql`UPDATE crm_accounts SET deleted_at=NULL WHERE id=${a.id}`.execute(db),/papelera/);
  checks++;
 
@@ -189,7 +187,7 @@ try{
  // Regression (review F3 #1): send A+B, Brevo refuses, A is revoked from «Comunicación», «Reintentar sin adjuntos», dispatch: A's revoked link must never go out.
  // Brevo's error text keeps no presigned signature (X-Amz-*). The new draft keeps task_id and the task completes when the retry is accepted (review #4).
  const catalogue=await material('Catálogo '+stamp);
- const task=await db.insertInto('crmTasks').values({accountId:a.id,leadId:l.id,title:'Mandar material '+stamp,typeId:'call',dueDate:'2027-01-15',assignedUserEmail:owner.user.email}).returningAll().executeTakeFirstOrThrow();
+ const task=await db.insertInto('crmTasks').values({accountId:a.id,title:'Mandar material '+stamp,typeId:'call',dueDate:'2027-01-15',assignedUserEmail:owner.user.email}).returningAll().executeTakeFirstOrThrow();
  let twice=await prepare('email');twice=await call({action:'edit',id:twice.id,revision:twice.revision,subject:'Dos',body:'<p>Te mando dos cosas.</p>'},200,owner);
  r=await call({action:'material_add',id:twice.id,revision:twice.revision,materialId:brochure,attach:true},200,owner);twice=r.message;const shareA=r.materials[0].shareId;
  r=await call({action:'material_add',id:twice.id,revision:twice.revision,materialId:catalogue,attach:false},200,owner);twice=r.message;const shareB=r.materials.find((m:any)=>m.materialId===catalogue).shareId;
@@ -219,7 +217,7 @@ try{
  checks++;
 
  // Regression (review F3 #1): a pasted `/m/<token>` of another business or an unknown token is refused at dispatch, and nothing is recorded as sent.
- const b=await db.insertInto('crmAccounts').values({nombre:'Zz Ajeno '+stamp,status:'reviewed',assignedUserEmail:other.user.email}).returningAll().executeTakeFirstOrThrow();
+ const b=await db.insertInto('crmAccounts').values({nombre:'Zz Ajeno '+stamp,status:'contacted',assignedUserEmail:other.user.email}).returningAll().executeTakeFirstOrThrow();
  const foreignToken=legacyToken();
  await sql`INSERT INTO crm_sales_material_shares(id,token_hash,material_id,account_id,original_account_id,channel,prepared_version,sent_version,created_by_email) VALUES(${randomUUID()}::uuid,${hashShareToken({token:foreignToken})},${brochure}::uuid,${b.id},${b.id},'whatsapp',1,1,${other.user.email})`.execute(db);
  let paste=await prepare('whatsapp');
@@ -267,23 +265,20 @@ try{
  await call({action:'dispatch',id:ext.id,revision:ext.revision,confirm:true},409,owner,/Brevo no adjunta/);globalThis.fetch=realFetch;assert.equal(extSends,0);
  checks++;
 
- // Regression (review F3 #3): revoking lowers exposure. On a No contactar business the responsible of the business or of the management can revoke a link
+ // Regression (review F3 #3): revoking lowers exposure. On a No contactar business the responsible of the business can revoke a link
  // someone else sent; a seller with no role on it gets 403. Removing a link from a draft works under No contactar; adding or attaching does not.
- const leadSeller=await identity('user');
- const l2=await db.insertInto('leads').values({accountId:a.id,nombre:a.nombre,opportunityName:'Segunda '+stamp,estado:'Cargado',assignedUserEmail:leadSeller.user.email}).returningAll().executeTakeFirstOrThrow();
- const adminShare=async(leadId:string|null)=>{const id=randomUUID();await sql`INSERT INTO crm_sales_material_shares(id,token_hash,material_id,account_id,original_account_id,lead_id,channel,prepared_version,sent_version,created_by_email) VALUES(${id}::uuid,${hashShareToken({token:legacyToken()})},${brochure}::uuid,${a.id},${a.id},${leadId},'whatsapp',1,1,${admin.user.email})`.execute(db);return id;};
- const byOwner=await adminShare(String(l.id)),byLeadSeller=await adminShare(String(l2.id)),denied=await adminShare(String(l.id));
+ const adminShare=async()=>{const id=randomUUID();await sql`INSERT INTO crm_sales_material_shares(id,token_hash,material_id,account_id,original_account_id,channel,prepared_version,sent_version,created_by_email) VALUES(${id}::uuid,${hashShareToken({token:legacyToken()})},${brochure}::uuid,${a.id},${a.id},'whatsapp',1,1,${admin.user.email})`.execute(db);return id;};
+ const byOwner=await adminShare(),denied=await adminShare();
  let dnc=await prepare('whatsapp');r=await call({action:'material_add',id:dnc.id,revision:dnc.revision,materialId:catalogue,attach:false},200,owner);dnc=r.message;
  await sql`UPDATE crm_accounts SET do_not_contact=true WHERE id=${a.id}`.execute(db);
  try{
   await revoke({shareId:byOwner,reason:'Pidió no ser contactado'},200,owner);
-  await revoke({shareId:byLeadSeller,reason:'Pidió no ser contactado'},200,leadSeller);
   await revoke({shareId:denied,reason:'No me corresponde'},403,other);
   await call({action:'material_add',id:dnc.id,revision:dnc.revision,materialId:tour,attach:false},403,owner,/no contactar/i);
   r=await call({action:'material_remove',id:dnc.id,revision:dnc.revision,shareId:r.materials[0].shareId},200,owner);
   assert(!r.message.body.includes('/m/'),'The link left the draft under No contactar');
  }finally{await sql`UPDATE crm_accounts SET do_not_contact=false WHERE id=${a.id}`.execute(db);}
- assert.equal((await share(denied)).revokedAt,null);assert(String((await share(byLeadSeller)).revokeReason).includes('Pidió'));
+ assert.equal((await share(denied)).revokedAt,null);assert(String((await share(byOwner)).revokeReason).includes('Pidió'));
  checks++;
 
  // Regression (review F3 #5): the claim locks the material FOR SHARE, so an archive waits for the dispatch instead of racing it.

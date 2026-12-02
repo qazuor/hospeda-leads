@@ -8,11 +8,13 @@ import {setServerSession} from '../src/helpers/getSetServerSession';
 import {post as webhook} from '../src/endpoints/inboundInstagram';
 import {post as communication} from '../src/endpoints/communication';
 import {pendingContactFollowUps} from '../src/helpers/communicationService';
+import {markScriptAttemptNotSent} from '../src/helpers/userscriptOutcome';
+import type {User} from '../src/helpers/User';
 import {CompiledQuery} from 'kysely';
 import {NO_SECRET_SNAPSHOT,assertLocalTestDatabase,cleanupThenRestore,instagramSecretFingerprint,restoreInstagramSecret,snapshotInstagramSecret,type SecretQuery} from './lib/instagram-secret';
 
 /**
- * Spec 92: Instagram chats opened from the composer. Communication gates (prepare / prepare_general / edit / dispatch /
+ * Spec 92: Instagram chats opened from the composer. Communication gates (prepare_general / edit / dispatch /
  * outcome), the opened journal and activity, the waiting period of pending outcomes, and the echo-to-attempt resolution
  * of the Instagram webhook with Meta mocked (no network, nothing is ever sent to Instagram).
  */
@@ -46,11 +48,14 @@ const activityResult=async(id:string|null)=>id?(await sql<{result:string;actorEm
 async function business(label:string,owner:string,over:Record<string,unknown>={}){
  const tag=++tagSeq,username=`zz${tag}_${hex.slice(0,18)}`,igsid=String(BigInt('0x'+hex.slice(0,12))*1000n+BigInt(tag));
  profiles.set(igsid,username);igsids.push(igsid);
- const a=await db.insertInto('crmAccounts').values({nombre:`Zz IG ${label} ${run.slice(0,8)}`,ciudad:'Colón',perfilInstagram:`https://www.instagram.com/${username}/`,assignedUserEmail:owner,status:'reviewed',...over} as never).returningAll().executeTakeFirstOrThrow();
+ const a=await db.insertInto('crmAccounts').values({nombre:`Zz IG ${label} ${run.slice(0,8)}`,ciudad:'Colón',perfilInstagram:`https://www.instagram.com/${username}/`,assignedUserEmail:owner,status:'contacted',...over} as never).returningAll().executeTakeFirstOrThrow();
  accountIds.push(String(a.id));return {id:String(a.id),username,igsid,nombre:a.nombre};
 }
-const openLead=async(account:string,owner:string)=>String((await db.insertInto('leads').values({accountId:account,nombre:'Zz IG lead '+run.slice(0,8),estado:'Cargado',assignedUserEmail:owner}).returningAll().executeTakeFirstOrThrow()).id);
-const general=(accountId:string,over:Record<string,unknown>={})=>({action:'prepare_general',id:randomUUID(),accountId,leadId:null,contactId:null,channel:'instagram',purpose:'first_contact',otherPurpose:null,templateId:null,...over});
+/** Spec 111: the Communication `outcome` action is gone. «No lo voy a enviar» is the script's own path; a hand confirmation is a stored state of
+ * earlier data (set directly), so the webhook rules that read it stay covered. */
+const notSentByScript=(id:string,user:{id:number|string;email:string;displayName:string;role:'admin'|'user'})=>markScriptAttemptNotSent(db,{id},user as unknown as User);
+const storedHandConfirmation=(id:string)=>sql`UPDATE crm_messages SET status='manual_sent',last_interaction_at=now(),revision=revision+1 WHERE id=${id}::uuid`.execute(db);
+const general=(accountId:string,over:Record<string,unknown>={})=>({action:'prepare_general',id:randomUUID(),accountId,contactId:null,channel:'instagram',purpose:'first_contact',otherPurpose:null,templateId:null,...over});
 /** prepare_general → edit → dispatch; returns the dispatch answer and the attempt id. */
 async function openAttempt(accountId:string,text:string,cookie:string){
  const draft=await call(general(accountId),cookie);const edited=await call({action:'edit',id:draft.id,revision:draft.revision,subject:'',body:text},cookie);
@@ -128,22 +133,21 @@ try{
   await backdateOpen(draft.id,16);
   assert.equal((await pending()).some(p=>p.id===draft.id),true,'after 15 minutes it asks «¿Lo enviaste?» like WhatsApp');
 
-  // outcome «No se envió» and «Sí, se envió».
-  await call({action:'outcome',id:draft.id,event:'manual_not_sent',notes:''},seller.cookie);
-  const notSent=await row(draft.id);assert.equal(notSent.status,'manual_not_done');assert.equal((await activityResult(notSent.activityId))?.result,'Instagram marcado como no enviado');
+  // «No lo voy a enviar» (script path); the retired outcome action cannot confirm by hand.
+  await notSentByScript(draft.id,seller.user);
+  const notSent=await row(draft.id);assert.equal(notSent.status,'manual_not_done');
   const second=await openAttempt(b.id,'Segundo mensaje de prueba',seller.cookie);
-  await call({action:'outcome',id:second.id,event:'manual_sent',notes:''},seller.cookie);assert.equal((await row(second.id)).status,'manual_sent');
-  await call({action:'outcome',id:second.id,event:'manual_sent',notes:''},seller.cookie,409);// spec 100 §8: «Este envío ya estaba confirmado.»
+  await call({action:'outcome',id:second.id,event:'manual_sent',notes:''},seller.cookie,400);assert.equal((await row(second.id)).status,'instagram_opened');
  }
 
  // ── Communication gates on every write path.
  {
-  const b=await business('gates',seller.user.email),lead=await openLead(b.id,seller.user.email);
-  // Management prepare with a template; the chosen person stays as context only.
+  const b=await business('gates',seller.user.email);
+  // Spec 111: prepare_general is the only prepare. With a template, the chosen person stays as context only.
   const contact=await db.insertInto('crmContacts').values({accountId:b.id,name:'Persona IG',phone:'+5493442000099'}).returningAll().executeTakeFirstOrThrow();
-  const managed=await call({action:'prepare',id:randomUUID(),leadId:lead,contactId:String(contact.id),channel:'instagram',templateId:String(template.id)},seller.cookie);
+  const managed=await call(general(b.id,{contactId:String(contact.id),templateId:String(template.id)}),seller.cookie);
   const managedRow=await row(managed.id);assert.deepEqual([managedRow.recipient,managedRow.contactId,managedRow.destinationDetail],['@'+b.username,String(contact.id),'instagram']);
-  await call({action:'prepare',id:randomUUID(),leadId:lead,contactId:null,channel:'instagram',templateId:String(template.id)},other.cookie,403);// read access grants nothing
+  await call({action:'prepare',id:randomUUID(),leadId:'1',contactId:null,channel:'instagram',templateId:String(template.id)},seller.cookie,400);// the management prepare is gone
   await call(general(b.id),other.cookie,403);
   const draft=await call(general(b.id),seller.cookie);const reviewed=await call({action:'edit',id:draft.id,revision:draft.revision,subject:'',body:'Texto revisado'},seller.cookie);
   await call({action:'edit',id:draft.id,revision:reviewed.revision,subject:'',body:'x'},other.cookie,403);
@@ -151,7 +155,6 @@ try{
   const blocked=async(label:string,set:()=>Promise<unknown>,reset:()=>Promise<unknown>,status=403)=>{
    await set();
    await call(general(b.id),seller.cookie,status);
-   await call({action:'prepare',id:randomUUID(),leadId:lead,contactId:null,channel:'instagram',templateId:null},seller.cookie,status);
    const current=await row(draft.id);const revision=(await sql<{revision:number}>`SELECT revision FROM crm_messages WHERE id=${draft.id}::uuid`.execute(db)).rows[0]!.revision;
    await call({action:'edit',id:draft.id,revision,subject:'',body:'Texto bloqueado'},seller.cookie,status);
    await call({action:'dispatch',id:draft.id,revision,confirm:true},seller.cookie,status);
@@ -160,16 +163,11 @@ try{
   };
   await blocked('No contactar',()=>db.updateTable('crmAccounts').set({doNotContact:true}).where('id','=',b.id).execute(),()=>db.updateTable('crmAccounts').set({doNotContact:false}).where('id','=',b.id).execute());
   for(const channel of ['social','all'])await blocked('restriction '+channel,()=>db.insertInto('crmContactRestrictions').values({accountId:b.id,channel,reason:'Zz restricción '+channel,actorEmail:admin.user.email,source:'manual'} as never).execute(),()=>sql`DELETE FROM crm_contact_restrictions WHERE account_id=${b.id}::bigint`.execute(db));
-  await blocked('archived',()=>db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',b.id).execute(),()=>db.updateTable('crmAccounts').set({archivedAt:null,status:'reviewed'} as never).where('id','=',b.id).execute());
-  // A closed management refuses its own messages.
-  const closedStage=(await db.selectFrom('crmStages').select('name').where('classification','=','won').executeTakeFirstOrThrow()).name;
-  const closedLead=await openLead(b.id,seller.user.email);await sql`UPDATE leads SET estado=${closedStage} WHERE id=${closedLead}`.execute(db);
-  await call({action:'prepare',id:randomUUID(),leadId:closedLead,contactId:null,channel:'instagram',templateId:null},seller.cookie,403);
-  await call(general(b.id,{leadId:closedLead,purpose:null}),seller.cookie,403);
+  await blocked('archived',()=>db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',b.id).execute(),()=>db.updateTable('crmAccounts').set({archivedAt:null,status:'contacted'}).where('id','=',b.id).execute());
   // «Nuevo»: only the verification purpose.
-  await db.updateTable('crmAccounts').set({status:'new',reviewStatus:null} as never).where('id','=',b.id).execute();
+  await db.updateTable('crmAccounts').set({status:'new'}).where('id','=',b.id).execute();
   await call(general(b.id),seller.cookie,403);await call(general(b.id,{purpose:'verification'}),seller.cookie);
-  await db.updateTable('crmAccounts').set({status:'reviewed'} as never).where('id','=',b.id).execute();
+  await db.updateTable('crmAccounts').set({status:'contacted'}).where('id','=',b.id).execute();
   // Missing username: prepare refuses; a username changed after the draft refuses dispatch.
   const ready=await call(general(b.id),seller.cookie);const readyEdit=await call({action:'edit',id:ready.id,revision:ready.revision,subject:'',body:'Mensaje listo'},seller.cookie);
   await db.updateTable('crmAccounts').set({perfilInstagram:'otro_usuario_'+hex.slice(0,8)}).where('id','=',b.id).execute();
@@ -177,26 +175,20 @@ try{
   await db.updateTable('crmAccounts').set({perfilInstagram:'no es un perfil'}).where('id','=',b.id).execute();
   assert.equal((await call(general(b.id),seller.cookie,409)).error,'El negocio no tiene un usuario de Instagram válido.');
   await db.updateTable('crmAccounts').set({perfilInstagram:`https://www.instagram.com/${b.username}/`}).where('id','=',b.id).execute();
-  // outcome gates: another seller cannot answer; No contactar refuses «Sí, se envió».
+  // Spec 111: the outcome action is gone; an opened attempt is confirmed by the echo (below), never by hand in Communication.
   const opened=await openAttempt(b.id,'Mensaje para responder',seller.cookie);
-  await call({action:'outcome',id:opened.id,event:'manual_sent',notes:''},other.cookie,403);
-  await db.updateTable('crmAccounts').set({doNotContact:true}).where('id','=',b.id).execute();
-  await call({action:'outcome',id:opened.id,event:'manual_sent',notes:''},seller.cookie,403);
-  await db.updateTable('crmAccounts').set({doNotContact:false}).where('id','=',b.id).execute();
-  // Delegation: the delegate prepares and opens from her task, and only from it.
-  const task=await db.insertInto('crmTasks').values({accountId:b.id,leadId:lead,title:'Zz IG delegada',typeId:'message',assignedUserEmail:other.user.email,dueDate:'2026-11-05' as never,priority:'media'}).returningAll().executeTakeFirstOrThrow();
-  const delegated=await call({action:'prepare',id:randomUUID(),leadId:lead,contactId:null,channel:'instagram',templateId:String(template.id),taskId:String(task.id)},other.cookie);
-  const delegatedEdit=await call({action:'edit',id:delegated.id,revision:delegated.revision,subject:'',body:'Mensaje delegado',taskId:String(task.id)},other.cookie);
-  await call({action:'dispatch',id:delegated.id,revision:delegatedEdit.revision,confirm:true},other.cookie,403);
-  const delegatedOpen=await call({action:'dispatch',id:delegated.id,revision:delegatedEdit.revision,confirm:true,taskId:String(task.id)},other.cookie);assert.equal(delegatedOpen.message.status,'instagram_opened');
-  assert.equal(String((await journal(delegated.id,'instagram_opened_unconfirmed'))[0].after?.delegatedTaskId),String(task.id));
+  await call({action:'outcome',id:opened.id,event:'manual_sent',notes:''},seller.cookie,400);
+  assert.equal((await row(opened.id)).status,'instagram_opened');
+  // Spec 111: no delegated sends. A task assigned to a colleague grants her nothing on the seller's business.
+  await db.insertInto('crmTasks').values({accountId:b.id,title:'Zz IG delegada',typeId:'message',assignedUserEmail:other.user.email,dueDate:'2026-11-05' as never,priority:'media'}).execute();
+  await call(general(b.id),other.cookie,403);
  }
 
  // ── Webhook: an echo confirms the opened attempt, without a new row.
  {
   const b=await business('eco',seller.user.email),text=words('eco-'+run.slice(0,6));
   const {id}=await openAttempt(b.id,text,seller.cookie);
-  const task=await db.insertInto('crmTasks').values({accountId:b.id,leadId:null,title:'Zz IG escribir',typeId:'message',assignedUserEmail:seller.user.email,dueDate:'2026-11-05' as never,priority:'media'}).returningAll().executeTakeFirstOrThrow();
+  const task=await db.insertInto('crmTasks').values({accountId:b.id,title:'Zz IG escribir',typeId:'message',assignedUserEmail:seller.user.email,dueDate:'2026-11-05' as never,priority:'media'}).returningAll().executeTakeFirstOrThrow();
   await sql`UPDATE crm_messages SET task_id=${task.id} WHERE id=${id}::uuid`.execute(db);
   const sent=text+' Saludos!';
   await echo(mid('resolve'),sent,b.igsid);
@@ -241,7 +233,7 @@ try{
  // ── L1: a manual «Red social» typed «instagram» never becomes a composer attempt, so an echo never claims it.
  {
   const b=await business('manual-red',seller.user.email),text=words('manualred-'+run.slice(0,6));
-  const manual=await call({action:'manual_start',id:randomUUID(),accountId:b.id,leadId:null,contactId:null,channel:'social',purpose:'first_contact',otherPurpose:null,recipient:'@'+b.username,recipientName:b.nombre,destination:' Instagram ',body:text,result:null,templateId:null},seller.cookie);
+  const manual=await call({action:'manual_start',id:randomUUID(),accountId:b.id,contactId:null,channel:'social',purpose:'first_contact',otherPurpose:null,recipient:'@'+b.username,recipientName:b.nombre,destination:' Instagram ',body:text,result:null,templateId:null},seller.cookie);
   const stored=await row(manual.id);assert.equal(stored.destinationDetail,'Instagram (manual)');
   // A historical manual row stored before the fix with destination «instagram»: no open journal, so never a candidate.
   const legacy=randomUUID();
@@ -258,7 +250,7 @@ try{
   const t=Date.now()-17*60_000;
   await sql`UPDATE crm_communication_journal SET created_at=${new Date(t)} WHERE entity_id=${late.id} AND action='instagram_opened_unconfirmed'`.execute(db);
   await sql`UPDATE crm_messages SET last_interaction_at=${new Date(t)} WHERE id=${late.id}::uuid`.execute(db);
-  await call({action:'outcome',id:late.id,event:'manual_sent',notes:''},seller.cookie);// moves last_interaction_at to now (T+17)
+  await storedHandConfirmation(late.id);// moves last_interaction_at to now (T+17)
   await echo(mid('late-hand'),text,b.igsid,{},t+60_000);
   assert.deepEqual([(await row(late.id)).status,(await row(late.id)).externalId],['manual_sent',mid('late-hand')]);
   assert.equal((await socialRows(b.id)).length,1,'a late echo never duplicates a send confirmed by hand');
@@ -268,12 +260,12 @@ try{
  // ── Hand-confirmed: the echo only links its mid. «No se envió»: the echo stays apart.
  {
   const b=await business('manual',seller.user.email),text=words('manual-'+run.slice(0,6));
-  const confirmed=await openAttempt(b.id,text,seller.cookie);await call({action:'outcome',id:confirmed.id,event:'manual_sent',notes:''},seller.cookie);
+  const confirmed=await openAttempt(b.id,text,seller.cookie);await storedHandConfirmation(confirmed.id);
   await echo(mid('linked'),text,b.igsid);
   const linked=await row(confirmed.id);assert.deepEqual([linked.status,linked.externalId,linked.textBody],['manual_sent',mid('linked'),text]);
   assert.equal((await socialRows(b.id)).length,1);assert.equal((await journal(confirmed.id,'contact_linked'))[0]?.triggeredBy,'instagram-webhook');
   const c=await business('no-enviado',seller.user.email),other2=words('noenviado-'+run.slice(0,6));
-  const refused=await openAttempt(c.id,other2,seller.cookie);await call({action:'outcome',id:refused.id,event:'manual_not_sent',notes:''},seller.cookie);
+  const refused=await openAttempt(c.id,other2,seller.cookie);await notSentByScript(refused.id,seller.user);
   await echo(mid('refused'),other2,c.igsid);
   assert.deepEqual([(await row(refused.id)).status,(await row(refused.id)).externalId],['manual_not_done',null],'the seller answer is never rewritten');
   assert.equal((await socialRows(c.id)).length,2);
@@ -297,12 +289,12 @@ try{
   await db.updateTable('crmAccounts').set({assignedUserEmail:other.user.email}).where('id','=',lost.id).execute();
   await echo(mid('lost'),text,lost.igsid);
   assert.equal((await row(id)).status,'manual_sent');assert.equal((await row(id)).ownerEmail,seller.user.email,'the attempt keeps its owner');
-  const dnc=await business('dnc',seller.user.email,{isClient:false} as Record<string,unknown>),dncText=words('dnc-'+run.slice(0,6));
-  const care=await call(general(dnc.id,{purpose:'care',confirmedClient:true}),seller.cookie);const careEdit=await call({action:'edit',id:care.id,revision:care.revision,subject:'',body:dncText},seller.cookie);await call({action:'dispatch',id:care.id,revision:careEdit.revision,confirm:true},seller.cookie);
+  const dnc=await business('dnc',seller.user.email,{status:'client'}),dncText=words('dnc-'+run.slice(0,6));
+  const care=await call(general(dnc.id,{purpose:'care'}),seller.cookie);const careEdit=await call({action:'edit',id:care.id,revision:care.revision,subject:'',body:dncText},seller.cookie);await call({action:'dispatch',id:care.id,revision:careEdit.revision,confirm:true},seller.cookie);
   await db.updateTable('crmAccounts').set({doNotContact:true}).where('id','=',dnc.id).execute();
   await echo(mid('dnc'),dncText,dnc.igsid);
   assert.equal((await row(care.id)).status,'manual_sent','receiving the echo is not blocked by No contactar');
-  assert.equal((await db.selectFrom('crmAccounts').select('isClient').where('id','=',dnc.id).executeTakeFirstOrThrow()).isClient,false,'D4: the webhook never marks a No contactar business as client');
+  assert.equal((await db.selectFrom('crmAccounts').select('status').where('id','=',dnc.id).executeTakeFirstOrThrow()).status,'client','Spec 111: the echo never changes the business status (care goes to a client only)');
  }
 
  // ── A forced error in the resolution step: the echo is stored on its own and Meta gets 200.
@@ -345,8 +337,7 @@ try{
    await sql`DELETE FROM crm_inbound_messages WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);
    await sql`DELETE FROM crm_contact_restrictions WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);
    await sql`DELETE FROM crm_contacts WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);
-   for(const table of ['lead_journal','crm_pipeline_events','crm_objections'])await sql.raw(`DELETE FROM ${table} WHERE account_id=ANY('{${accountIds.join(',')}}'::bigint[])`).execute(db);
-   await sql`DELETE FROM leads WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);
+   await sql`DELETE FROM crm_notices WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);
    await sql`DELETE FROM crm_commercial_journal WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);
    // Deleting tasks and activities writes crm_work_journal rows, so it goes last.
    await sql`DELETE FROM crm_work_journal WHERE account_id=ANY(${accountIds}::bigint[])`.execute(db);

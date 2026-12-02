@@ -1,9 +1,10 @@
 // @vitest-environment node
 import {describe,expect,it,vi} from 'vitest';
 vi.mock('./db',()=>({db:{}}));
-const {whatsappBlockReason,whatsappGeneralPeople}=await import('./userscriptWhatsappTemplates');
+const {NO_PHONE,NOT_YOUR_BUSINESS,whatsappBlockReason,whatsappGeneralPeople}=await import('./userscriptWhatsappTemplates');
+const {panelPurposes}=await import('./userscriptInstagramTemplates');
 
-describe('WhatsApp «Sin gestión» people (spec 98 decision 4)',()=>{
+describe('WhatsApp panel people (contract v2)',()=>{
  it('without people with a phone, goes to the business WhatsApp or phone',()=>{
   expect(whatsappGeneralPeople({contacts:[{id:1,name:'Sin tel',phone:null,isPrimary:true}],eligibleIds:[],accountPhone:'+54 9 3442 45-3797'})).toEqual({contacts:[],businessPhone:'+54 9 3442 45-3797'});
  });
@@ -18,12 +19,21 @@ describe('WhatsApp «Sin gestión» people (spec 98 decision 4)',()=>{
  });
 });
 
-describe('WhatsApp panel block reason',()=>{
- it('No contactar first, then nothing to prepare (Nuevo explains the verification); «Sin gestión» unblocks a business without managements',()=>{
-  expect(whatsappBlockReason({status:'contacted',doNotContact:true,leads:2,general:true})).toBe('El negocio tiene No contactar activo.');
-  expect(whatsappBlockReason({status:'new',doNotContact:false,leads:0,general:false})).toBe('En estado Nuevo solo se permite el contacto general de verificación.');
-  expect(whatsappBlockReason({status:'contacted',doNotContact:false,leads:0,general:false})).toBe('No hay gestiones abiertas que puedas modificar.');
-  expect(whatsappBlockReason({status:'new',doNotContact:false,leads:0,general:true})).toBeNull();
-  expect(whatsappBlockReason({status:'contacted',doNotContact:false,leads:1,general:false})).toBeNull();
+describe('WhatsApp panel block reason (contract v2)',()=>{
+ it('No contactar first, then a business that is not hers, then nobody to write to',()=>{
+  expect(whatsappBlockReason({doNotContact:true,canModify:false,people:false})).toBe('El negocio tiene No contactar activo.');
+  expect(whatsappBlockReason({doNotContact:false,canModify:false,people:true})).toBe(NOT_YOUR_BUSINESS);
+  expect(whatsappBlockReason({doNotContact:false,canModify:true,people:false})).toBe(NO_PHONE);
+  expect(whatsappBlockReason({doNotContact:false,canModify:true,people:true})).toBeNull();
+ });
+});
+
+describe('panel purposes by business status (spec 111)',()=>{
+ it('Nuevo only verifies; «care» only for a client; never «verification» after Nuevo',()=>{
+  expect(panelPurposes({status:'new'}).map(p=>p.value)).toEqual(['verification']);
+  const contacted=panelPurposes({status:'contacted'}).map(p=>p.value);
+  expect(contacted).not.toContain('verification');expect(contacted).not.toContain('care');expect(contacted).toContain('resume');
+  expect(panelPurposes({status:'sold_pending'}).map(p=>p.value)).not.toContain('care');
+  expect(panelPurposes({status:'client'}).map(p=>p.value)).toContain('care');
  });
 });
