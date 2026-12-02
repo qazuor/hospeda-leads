@@ -79,3 +79,4 @@
  .dialogFoot button[type="submit"]{min-height:48px}
 }
 .required{color:var(--tone-red-ink)}
+.phoneNumber{font-size:26px;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums}.dialLink,.callHintTouch{display:none}@media(pointer:coarse){.phoneNumber{font-size:inherit;font-weight:700;letter-spacing:normal}.dialLink{display:inline-flex}.callHintTouch{display:block}.callHintDesktop{display:none}}

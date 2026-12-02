@@ -175,7 +175,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Cuándo usarlo:** Cada vez que vas a contactar o a revisar un negocio.
 
 1. Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Derivado al admin» o «Archivado». También quién lo tiene a cargo.
-2. Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Se apagan si el negocio no tiene ese dato.
+2. Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Se apagan si el negocio no tiene ese dato. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.
 3. «Registrar comunicación» es el botón principal: lo usás cada vez que hablaste o intentaste hablar con el negocio. Al lado, «Agregar nota».
 4. Si hay tareas, el aviso «Próxima tarea» muestra la más cercana, con «Cambiar fecha» y «Hecha».
 5. Abajo hay tres pestañas: «Historia» (todo lo que pasó, lo más nuevo arriba), «Datos» (personas, teléfonos, Instagram, dirección) y «Tareas».

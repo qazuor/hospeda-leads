@@ -12,7 +12,6 @@ import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { localDay } from '../../helpers/workDates';
 import { postponeReasonLabels, postponeReasons } from '../../helpers/workflowCatalogs';
 import { shortDay } from '../../helpers/businessRecord';
-import { VOCAB } from '../../content/vocabulary';
 import { postponeBlocked, postponeChoiceLabels, postponeChoices, postponeDay, type PostponeChoice } from '../../helpers/taskView';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
 import styles from './Business.module.css';
@@ -33,14 +32,15 @@ export function callablePhones({ account, contacts }: { account: { telefono: str
 }
 
 /**
- * «Llamar» (spec 111 §Ficha): the business phones as `tel:` links and «Registrar comunicación» with Llamada already chosen. Calling records
- * nothing by itself.
+ * «Llamar» (spec 111 §Ficha). On a touch device each phone is a `tel:` link; on a computer (no dialer) the numbers are shown large so the
+ * seller dials them on their phone. «Seguir» opens «Registrar comunicación» with Llamada already chosen. Calling records nothing by itself.
  */
 export function CallDialog({ name, code, phones, onRegister, onClose }: { name: string; code: string; phones: CallablePhone[]; onRegister: () => void; onClose: () => void }) {
   return <CrmDialog opened onClose={onClose} title="Llamar" description={`${name} ${code}`}>
-    <ul className={styles.phoneList}>{phones.map(p => <li key={p.key}><div><b>{p.phone}</b><small>{p.label}</small></div><Button asChild size="sm"><a href={`tel:${p.phone.replace(/[^\d+]/g, '')}`}><Phone size={16} aria-hidden="true"/>Llamar</a></Button></li>)}</ul>
-    <p className={styles.muted}>Cuando cortes, registrá cómo te fue.</p>
-    <div className={styles.dialogFoot}><Button variant="outline" onClick={onClose}>Cerrar</Button><Button onClick={onRegister}>{VOCAB.registerCommunication}</Button></div>
+    <ul className={styles.phoneList}>{phones.map(p => <li key={p.key}><div><b className={styles.phoneNumber}>{p.phone}</b><small>{p.label}</small></div><Button asChild size="sm" className={styles.dialLink}><a href={`tel:${p.phone.replace(/[^\d+]/g, '')}`}><Phone size={16} aria-hidden="true"/>Llamar</a></Button></li>)}</ul>
+    <p className={`${styles.muted} ${styles.callHintDesktop}`}>Marcá el número desde tu celular. Cuando cortes, tocá «Seguir» para registrar cómo te fue.</p>
+    <p className={`${styles.muted} ${styles.callHintTouch}`}>Cuando cortes, tocá «Seguir» para registrar cómo te fue.</p>
+    <div className={styles.dialogFoot}><Button variant="outline" onClick={onClose}>Cerrar</Button><Button onClick={onRegister}>Seguir</Button></div>
   </CrmDialog>;
 }
 
