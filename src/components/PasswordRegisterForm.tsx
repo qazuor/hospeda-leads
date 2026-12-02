@@ -13,6 +13,8 @@ import { useAuth } from "../helpers/useAuth";
 import { schema,postRegister } from "../endpoints/auth/register_with_password_POST.schema";
 
 export type RegisterFormData=z.infer<typeof schema>;
+/** Shown when the repeated password differs; the form is not sent. */
+export const PASSWORD_MISMATCH="Las contraseñas no coinciden.";
 
 interface PasswordRegisterFormProps{
   className?:string;
@@ -22,6 +24,7 @@ interface PasswordRegisterFormProps{
 export const PasswordRegisterForm:React.FC<PasswordRegisterFormProps>=({className,invitation})=>{
   const [isLoading,setIsLoading]=useState(false);
   const [error,setError]=useState<string|null>(null);
+  const [confirmation,setConfirmation]=useState("");
   const {onLogin}=useAuth();
   const navigate=useNavigate();
 
@@ -40,6 +43,7 @@ export const PasswordRegisterForm:React.FC<PasswordRegisterFormProps>=({classNam
 
   const handleSubmit=async(data:z.infer<typeof schema>)=>{
     setError(null);
+    if(data.password!==confirmation){setError(PASSWORD_MISMATCH);return;}
     setIsLoading(true);
     try{
       const result=await postRegister(data);
@@ -117,11 +121,15 @@ export const PasswordRegisterForm:React.FC<PasswordRegisterFormProps>=({classNam
       <FormItem name="password">
         <FormLabel>Contraseña</FormLabel>
         <FormControl>
-          <Input type="password" value={form.values.password||""} onChange={e=>form.setValues((prev:any)=>({...prev,password:e.target.value}))}/>
+          <Input type="password" autoComplete="new-password" value={form.values.password||""} onChange={e=>form.setValues((prev:any)=>({...prev,password:e.target.value}))}/>
         </FormControl>
         <FormDescription>Mínimo 8 caracteres.</FormDescription>
         <FormMessage/>
       </FormItem>
+
+      <label className={styles.confirmField}>Repetir contraseña
+        <Input type="password" autoComplete="new-password" required value={confirmation} onChange={e=>setConfirmation(e.target.value)} disabled={isLoading}/>
+      </label>
 
       <Button type="submit" disabled={isLoading} disabledReason="La operación está en curso. Esperá a que termine para continuar." className={styles.submitButton}>
         {isLoading?<><Spinner size="sm"/>Creando acceso…</>:"Crear usuario e ingresar"}
