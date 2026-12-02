@@ -179,3 +179,15 @@ describe('mergeDuplicateCandidates',()=>{
   expect(merged).toHaveLength(10);
  });
 });
+
+describe('nameSimilarityScore cost bounds', () => {
+  it('scores two long many-word names quickly', () => {
+    // Arrange
+    const long = Array.from({ length: 40 }, (_, i) => 'palabra' + 'x'.repeat(i % 7) + 'larguisima'.repeat(20)).join(' ');
+    // Act
+    const started = performance.now();
+    for (let i = 0; i < 50; i++) nameSimilarityScore({ a: long, b: long + ' extra' });
+    // Assert
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

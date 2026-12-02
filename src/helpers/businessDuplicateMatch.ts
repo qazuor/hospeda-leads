@@ -107,27 +107,35 @@ export function wordSimilarity({a,b}:{a:string;b:string}):number {
  if(/\p{N}/u.test(a)||/\p{N}/u.test(b))return 0;
  const [short,long]=a.length<=b.length?[a,b]:[b,a];
  if(short.length>=DUPLICATE_PREFIX_MIN_LENGTH&&long.startsWith(short))return NAME_PREFIX_WORD_SCORE;
+ // The edit distance is at least the length difference: skip it when no typo budget can cover that (also bounds the cost).
+ if(long.length-short.length>typoBudget({length:short.length}))return 0;
  const distance=editDistance({a,b});
  return distance<=typoBudget({length:short.length})?Math.round(100*(1-distance/long.length)):0;
 }
 
-/** Best total `wordSimilarity` pairing each word of `few` with a distinct word of `many` (memoized over the used words; names are short). */
+/**
+ * Best total `wordSimilarity` pairing each word of `few` with a distinct word of `many`. The word similarities are computed once
+ * (at most MAX_NAME_WORDS² edit distances) and the pairing search is memoized over the used words, so the cost stays bounded.
+ */
 const bestPairing=({few,many}:{few:readonly string[];many:readonly string[]}):number=>{
- const memo=new Map<string,number>();
+ const scores=few.map(a=>many.map(b=>wordSimilarity({a,b})));
+ const memo=new Map<number,number>();
  const best=(i:number,used:number):number=>{
   if(i===few.length)return 0;
-  const key=i+':'+used;
+  const key=i*(1<<many.length)+used;
   const cached=memo.get(key);
   if(cached!==undefined)return cached;
   let top=0;
-  for(let j=0;j<many.length;j++)if(!(used&(1<<j)))top=Math.max(top,wordSimilarity({a:few[i]!,b:many[j]!})+best(i+1,used|(1<<j)));
+  for(let j=0;j<many.length;j++)if(!(used&(1<<j)))top=Math.max(top,scores[i]![j]!+best(i+1,used|(1<<j)));
   memo.set(key,top);
   return top;
  };
  return best(0,0);
 };
 /** Words compared per name (more are ignored): keeps the pairing search small. */
-const MAX_NAME_WORDS=12;
+const MAX_NAME_WORDS=8;
+/** Characters compared per word (longer words are cut): bounds each edit distance. */
+const MAX_WORD_LENGTH=30;
 
 /**
  * Name similarity score (0–100, owner decision 2026-12-02): significant words (`duplicateNameWords`) of the shorter name paired with
@@ -136,7 +144,8 @@ const MAX_NAME_WORDS=12;
  * block every «Cabañas …» of the city. A name with no significant word scores 0. Blocks in the same city from `NAME_BLOCK_SCORE`.
  */
 export function nameSimilarityScore({a,b}:{a:string|null|undefined;b:string|null|undefined}):number {
- const x=duplicateNameWords({value:a}).slice(0,MAX_NAME_WORDS),y=duplicateNameWords({value:b}).slice(0,MAX_NAME_WORDS);
+ const words=(value:string|null|undefined)=>duplicateNameWords({value}).slice(0,MAX_NAME_WORDS).map(word=>word.slice(0,MAX_WORD_LENGTH));
+ const x=words(a),y=words(b);
  if(!x.length||!y.length)return 0;
  const [few,many]=x.length<=y.length?[x,y]:[y,x];
  if(few.length===1&&many.length>1)return 0;
