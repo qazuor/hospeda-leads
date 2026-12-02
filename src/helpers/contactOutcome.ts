@@ -2,7 +2,7 @@
 type WorkPurpose='commercial'|'care';
 
 /**
- * Message statuses that record a real contact or attempt, so the seller can say "¿Cómo salió?" (decision 2B).
+ * Message statuses that record a real contact or attempt, so the seller can register how it went (decision 2B).
  * Drafts, cancelled messages, failed or uncertain email sends (`submitting`, `unknown`, `failed`) and attempts marked
  * as not done never qualify: nothing is inferred from opening a channel or saving a draft.
  */
@@ -14,7 +14,7 @@ export const UNCONFIRMED_STALE_HOURS=72;
 /** Spec 100 §7 (D1): a management's «Anotá cómo salió» group expires as a whole this many days after its newest send. */
 export const OUTCOME_STALE_DAYS=7;
 /** Spec 100 §7 (D1): what «Vencidos» means, in the strip and in Hoy. */
-export const EXPIRED_FOLLOW_UPS_HELP='Preguntas de más de 3 días (envíos sin confirmar) o 7 días (gestiones sin resultado). No cuentan como pendientes, pero podés responderlas igual.';
+export const EXPIRED_FOLLOW_UPS_HELP='Preguntas de más de 3 días (envíos sin confirmar) o 7 días (contactos sin registrar). No cuentan como pendientes, pero podés responderlas igual.';
 /** Spec 100 §9 (D7): a WhatsApp open younger than this waits for the user script to confirm it before «¿Lo enviaste?» counts it. */
 export const WHATSAPP_SCRIPT_WAIT_MS=5*60_000;
 /** Spec 100: newest sends listed per follow-up group; the counts still cover every send. */

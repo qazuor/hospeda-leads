@@ -20,7 +20,7 @@ export {FilterLegend} from './FilterLegend';
 const cloneGroups=(groups:AdvancedFilterGroup[])=>groups.map(group=>({rules:group.rules.map(rule=>({...rule}))}));
 
 export const FilterBuilderDialog=({
-  open,onOpenChange,fields,value,search="",title="Filtrar gestiones",onApply,onApplyAndSave,additionalFilters=[]
+  open,onOpenChange,fields,value,search="",title="Filtrar negocios",onApply,onApplyAndSave,additionalFilters=[]
 }:{
   open:boolean;
   onOpenChange:(open:boolean)=>void;

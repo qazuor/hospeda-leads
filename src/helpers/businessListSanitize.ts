@@ -5,7 +5,7 @@ import {isBusinessStatus} from './businessStatus';
 /**
  * Spec 111 (§API, `/_api/leads`; T-205): saved views and URLs written before 111 may carry filters on fields that no longer exist
  * (management stage, priority, commercial profile, «quién cargó», «asignado a» text, «medio de contacto», last result, recurrent,
- * attachment, «creado por», «Revisado», management type) or old business status values. They are dropped, never reinterpreted, and the
+ * attachment, «creado por», the old review mark, management type) or old business status values. They are dropped, never reinterpreted, and the
  * caller tells the user that some filters were removed.
  */
 

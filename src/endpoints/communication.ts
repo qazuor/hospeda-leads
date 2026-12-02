@@ -57,7 +57,7 @@ export async function get(request:Request){
    ${replySql.canReply} AS can_reply,
    ${replySql.replyRestricted} AS reply_restricted
    FROM crm_inbound_messages i JOIN crm_accounts a ON a.id=i.account_id WHERE i.account_id=${accountId} AND (${includeVoided} OR i.status<>'voided') ORDER BY i.received_at DESC LIMIT ${COMMUNICATION_LIST_LIMIT}`.execute(db)).rows;
-  // Decision 2B and spec 99 §3.6: the viewer's own contacts here, unconfirmed or without «¿Cómo salió?»; the same lists as Hoy.
+  // Decision 2B and spec 99 §3.6: the viewer's own contacts here, unconfirmed or without a registered communication; the same lists as Hoy.
   const followUps=await pendingContactFollowUps(db,{ownerEmail:user.email,isAdmin:user.role==='admin',accountId});
   // Spec 91 §12, read-only: the caller's previous visit, for the «Nuevo desde tu última visita» divider.
   const lastSeenAt=(await sql<{lastSeenAt:Date}>`SELECT last_seen_at AS "lastSeenAt" FROM crm_communication_reads WHERE user_id=${user.id} AND account_id=${accountId}`.execute(db)).rows[0]?.lastSeenAt??null;

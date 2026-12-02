@@ -3,7 +3,7 @@ import {systemViewsSchema} from './businessSystemViews';
 import {advancedFilterGroup, schema as leadsSchema} from '../endpoints/leads_GET.schema';
 const TABLE_COLUMNS=[
   {key:"id",label:"ID"},
-  {key:"nombre",label:"Gestión / negocio"},
+  {key:"nombre",label:"Negocio"},
   {key:"assignedUserEmail",label:"Responsable"},
   {key:"contactName",label:"Persona de contacto"},
   {key:"whatsapp",label:"WhatsApp"},
@@ -15,7 +15,7 @@ const TABLE_COLUMNS=[
   {key:"ciudad",label:"Ciudad"},
   {key:"estado",label:"Estado"},
   {key:"businessStatus",label:"Estado del negocio"},
-  {key:"reviewStatus",label:"Revisados"},
+  {key:"reviewStatus",label:"Revisión (anterior)"},
   {key:"suscripcion",label:"Suscripción"},
   {key:"email",label:"Email"},
   {key:"telefono",label:"Teléfono"},
@@ -46,7 +46,7 @@ export const ACTIONS_MIN_WIDTH=260;
 /** Rendered width of a column: stored width (or 160) with the actions column clamped to its minimum. */
 export const columnWidthFor=(widths:Record<string,number>,key:string)=>Math.max(key==='actions'?ACTIONS_MIN_WIDTH:key.startsWith('group:')?180:100,widths[key]??160);
 const DEFAULT_WIDTHS:Record<string,number>={actions:ACTIONS_MIN_WIDTH,nombre:220,assignedUserEmail:190,ciudad:170,telefono:150,email:220,fechaProximaAccion:180,fechaUltimoContacto:170,reviewStatus:140};
-export const BUSINESS_FILTER_COLUMNS=[...TABLE_COLUMNS.map(c=>({...c,label:c.key==='nombre'?'Nombre del negocio':c.key==='id'?'ID de entrada original':c.key==='estado'?'Etapas de gestiones':c.label})),{key:'notes',label:'Notas'}];
+export const BUSINESS_FILTER_COLUMNS=[...TABLE_COLUMNS.map(c=>({...c,label:c.key==='nombre'?'Nombre del negocio':c.key==='id'?'ID de entrada original':c.key==='estado'?'Estado anterior':c.label})),{key:'notes',label:'Notas'}];
 export const BUSINESS_DATA_COLUMNS=TABLE_COLUMNS.filter(c=>!['id','estado','suscripcion','prioridad','resultadoUltimoContacto','archivoAdjunto'].includes(c.key)).map(c=>({...c,label:c.key==='nombre'?'Nombre':c.key==='fechaProximaAccion'?'Próximo paso':c.label}));
 export const BUSINESS_COLUMNS=[...BUSINESS_DATA_COLUMNS,{key:'actions',label:'Contactar'}];
 const groupField=z.string().regex(/^group:[a-z0-9][a-z0-9_-]{0,59}$/);
@@ -62,10 +62,10 @@ export type ListPreferences=z.infer<typeof listPreferencesSchema>;
 // Restore this switch to expose pagination again; schema, queries and return context support both modes.
 export const BUSINESS_PAGINATION_CONTROLS_ENABLED=false;
 export const BUSINESS_RESULTS_CONTROL_ENABLED=false;
-/** The old default "Revisados" column counts as untouched (safe to drop) when it has no pin, default width, is not the sort and no filter uses it. */
+/** The old default review column (`reviewStatus`) counts as untouched (safe to drop) when it has no pin, default width, is not the sort and no filter uses it. */
 const untouchedReviewColumn=(p:ListPreferences)=>!p.pins.reviewStatus&&(p.widths.reviewStatus===undefined||p.widths.reviewStatus===DEFAULT_WIDTHS.reviewStatus)&&p.sortBy!=='reviewStatus'&&!p.filters.some(g=>g.rules.some(r=>r.field==='reviewStatus'));
 export function availableListPreferences(preferences:ListPreferences):ListPreferences{
- // Layout v4 drops untouched "Revisados" and adds "Último contacto"; v5 normalizes legacy actions widths; v6 fits all row actions.
+ // Layout v4 drops the untouched review column and adds "Último contacto"; v5 normalizes legacy actions widths; v6 fits all row actions.
  const v4=preferences.columnLayoutVersion!==undefined&&preferences.columnLayoutVersion>=4?preferences:{...preferences,columnLayoutVersion:4 as const,columns:[...preferences.columns.filter(key=>key!=='actions'&&!(key==='reviewStatus'&&untouchedReviewColumn(preferences))),...(preferences.columns.includes('fechaUltimoContacto')?[]:['fechaUltimoContacto']),'actions'],widths:{...preferences.widths,fechaUltimoContacto:preferences.widths.fechaUltimoContacto??DEFAULT_WIDTHS.fechaUltimoContacto,actions:Math.max(preferences.widths.actions??0,ACTIONS_MIN_WIDTH)},pins:{...preferences.pins,actions:'right' as const}};
  const v5=v4.columnLayoutVersion!==undefined&&v4.columnLayoutVersion>=5?v4:{...v4,columnLayoutVersion:5 as const,widths:{...v4.widths,actions:v4.widths.actions===undefined||v4.widths.actions<=220?ACTIONS_MIN_WIDTH:v4.widths.actions}};
  const layout={...v5,columnLayoutVersion:6 as const,widths:{...v5.widths,actions:Math.max(v5.widths.actions??0,ACTIONS_MIN_WIDTH)}};
@@ -109,7 +109,7 @@ export function preferencesFromSavedView(current:ListPreferences,config:Record<s
 }
 
 export function legacyFilterLabels(filters:NonNullable<ListPreferences['legacyFilters']>):string[]{
- const labels:Record<string,string>={classification:'Clasificación comercial',ciudades:'Ciudad',excludeCiudades:'Excluir ciudad',estados:'Etapa',excludeEstados:'Excluir etapa',tipos:'Vertical',excludeTipos:'Excluir vertical',subtipos:'Subtipo',excludeSubtipos:'Excluir subtipo',commercialProfiles:'Perfil comercial',excludeCommercialProfiles:'Excluir perfil',prioridades:'Prioridad',excludePrioridades:'Excluir prioridad',assignedUsers:'Responsable',excludeAssignedUsers:'Excluir responsable',suscripciones:'Suscripción',excludeSuscripciones:'Excluir suscripción',origenes:'Origen',excludeOrigenes:'Excluir origen',quienesCargaron:'Quién cargó',excludeQuienesCargaron:'Excluir quién cargó',mediosContacto:'Medio de contacto',excludeMediosContacto:'Excluir medio',creadosPor:'Creado por',excludeCreadosPor:'Excluir creador',idExact:'ID exacto',idMin:'ID mínimo',idMax:'ID máximo',recurrent:'Potencial recurrente',notesMode:'Condición sobre notas',notesText:'Texto en notas',nextAction:'Próximo paso'};
+ const labels:Record<string,string>={classification:'Clasificación comercial',ciudades:'Ciudad',excludeCiudades:'Excluir ciudad',estados:'Estado anterior',excludeEstados:'Excluir estado anterior',tipos:'Vertical',excludeTipos:'Excluir vertical',subtipos:'Subtipo',excludeSubtipos:'Excluir subtipo',commercialProfiles:'Perfil comercial',excludeCommercialProfiles:'Excluir perfil',prioridades:'Prioridad',excludePrioridades:'Excluir prioridad',assignedUsers:'Responsable',excludeAssignedUsers:'Excluir responsable',suscripciones:'Suscripción',excludeSuscripciones:'Excluir suscripción',origenes:'Origen',excludeOrigenes:'Excluir origen',quienesCargaron:'Quién cargó',excludeQuienesCargaron:'Excluir quién cargó',mediosContacto:'Medio de contacto',excludeMediosContacto:'Excluir medio',creadosPor:'Creado por',excludeCreadosPor:'Excluir creador',idExact:'ID exacto',idMin:'ID mínimo',idMax:'ID máximo',recurrent:'Potencial recurrente',notesMode:'Condición sobre notas',notesText:'Texto en notas',nextAction:'Próximo paso'};
  const mode:Record<string,string>={contains:'contiene',not_contains:'no contiene',equals:'es',not_equals:'no es',empty:'sin valor',not_empty:'con valor',with:'con fecha',without:'sin fecha',overdue:'atrasado',open:'abierta',won:'ganada',lost:'perdida'};
  return Object.entries(filters).flatMap(([key,v])=>{if(v===undefined||v===''||Array.isArray(v)&&!v.length)return [];
  if(key==='textFilters')return filters.textFilters.map(f=>`${BUSINESS_FILTER_COLUMNS.find(c=>c.key===f.field)?.label??f.field} ${mode[f.mode]??f.mode} ${f.value??''}`);

@@ -29,7 +29,7 @@ const json=(value:unknown)=>JSON.parse(JSON.stringify(value));
 const can=(check:()=>void)=>{try{check();return true;}catch{return false;}};
 /** Result of the automatic tasks cancelled when an admin archives a business. */
 export const ARCHIVED_TASK_RESULT='Se canceló porque el negocio se archivó';
-/** Same lookup the pipeline used for the «Derivar a Leandro» owner: exactly one user named Leandro. */
+/** Same lookup the pipeline used for the «Derivar al admin» owner: exactly one user named Leandro. */
 const LEANDRO_NOT_FOUND='No se encontró un único usuario Leandro. Revisá el nombre visible del usuario en Configuración.';
 
 /** GET /_api/commercial?accountId=. Auth: session. Permission: `assertBusinessVisible` (a seller only opens her own businesses). */
@@ -142,7 +142,7 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   return {id:input.id};
 }
 
-/** «Derivar a Leandro» (whoever may write the business) and «Quitar derivación» (admin). Automatic tasks follow the new responsible. */
+/** «Derivar al admin» (whoever may write the business) and «Quitar derivación» (admin). Automatic tasks follow the new responsible. */
 async function refer(trx:Trx,user:Actor,input:Extract<CommercialMutation,{action:'refer'}>,account:AccountRow):Promise<void> {
   await setStateChangeOrigin(trx,{origin:'manual',cause:input.note?.trim()||null});
   if(input.referred){

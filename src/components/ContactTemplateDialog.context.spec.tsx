@@ -22,7 +22,7 @@ const templates=[{id:'1',name:'Presentación',channel:'whatsapp',purpose:'first_
 const history=(over:Record<string,unknown>={})=>({restrictions:[],activeRestrictions:[],recentMessages:[],recentContactHours:72,openManagements:[],...over});
 const html=()=>document.documentElement;
 const show=(props:Partial<React.ComponentProps<typeof ContactTemplateDialog>>={})=>render(<MantineProvider><MemoryRouter><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ContactTemplateDialog open channel="whatsapp" lead={null} general={{accountId:'5',purpose:'first_contact',otherPurpose:''}} templates={templates as never} onOpenChange={vi.fn()} {...props}/></QueryClientProvider></MemoryRouter></MantineProvider>);
-const summary=()=>screen.findByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002 · Sin gestión · Presentación \/ primer contacto/.test(el.textContent??''));
+const summary=()=>screen.findByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002 · Presentación \/ primer contacto/.test(el.textContent??''));
 const inCollapsed=(el:HTMLElement)=>!!el.closest('[hidden]');
 
 beforeAll(()=>{window.ResizeObserver=window.ResizeObserver||class{observe(){}unobserve(){}disconnect(){}};Element.prototype.scrollIntoView=Element.prototype.scrollIntoView||(()=>{});});

@@ -28,7 +28,7 @@ const actionLabel:Record<string,string>={
   ...INBOUND_HISTORY_LABELS
 };
 const fieldLabel:Record<string,string>={
-  opportunityName:"Nombre de la gestión",nombre:"Nombre",contactName:"Persona de contacto",tipo:"Vertical",subtipo:"Subtipo",commercialProfile:"Perfil comercial",ciudad:"Ciudad",
+  nombre:"Nombre",contactName:"Persona de contacto",tipo:"Vertical",subtipo:"Subtipo",commercialProfile:"Perfil comercial",ciudad:"Ciudad",
   estado:"Estado",suscripcion:"Suscripción",email:"Email",telefono:"Teléfono",sitioWeb:"Sitio web",urlGmap:"Google Maps",
   perfilInstagram:"Instagram",perfilFacebook:"Facebook",perfilAirbnb:"Airbnb",perfilBooking:"Booking",perfilTurismoEntreRios:"Turismo Entre Ríos",
   origen:"Origen",quienCargo:"Quién cargó",asignadoA:"Responsable",assignedUserEmail:"Responsable",fechaCreacion:"Fecha creación",
@@ -82,13 +82,13 @@ export default function HistoryPage(){
     <section className={styles.card}>
       <div className={styles.meta}><strong>{(shownData?.total??0).toLocaleString("es-AR")} eventos</strong><span>Página {page} de {Math.max(1,Math.ceil((shownData?.total??0)/50))}</span></div>
       {shown.error&&<QueryErrorNotice error={shown.error} onRetry={shown.refetch} busy={shown.isFetching}/> }
-      {shown.isLoading?<div className={styles.loading}><QueryLoadingNotice>Cargando historial…</QueryLoadingNotice>{Array.from({length:8}).map((_,i)=><Skeleton key={i} className={styles.skeleton}/>)}</div>:<div className={styles.scroller}><Table><thead><tr><th>Fecha</th><th>Negocio / gestión</th><th>Ciudad</th><th>Vertical</th><th>Usuario</th><th>Acción</th><th>Campo</th><th>Cambio</th></tr></thead><tbody>
+      {shown.isLoading?<div className={styles.loading}><QueryLoadingNotice>Cargando historial…</QueryLoadingNotice>{Array.from({length:8}).map((_,i)=><Skeleton key={i} className={styles.skeleton}/>)}</div>:<div className={styles.scroller}><Table><thead><tr><th>Fecha</th><th>Negocio</th><th>Ciudad</th><th>Vertical</th><th>Usuario</th><th>Acción</th><th>Campo</th><th>Cambio</th></tr></thead><tbody>
         {(shownData?.rows??[]).map(row=><tr key={row.id}>
           <td>{formatDate(row.createdAt,true)}</td>
           <td>{row.accountId?<Link className={styles.leadLink} to={row.accountDeleted?"/trash":"/accounts/"+row.accountId}><strong>{row.accountName||row.leadName}</strong><small>{row.accountDeleted?"En Papelera":"H"+row.accountId}</small></Link>:<strong>{row.leadName}</strong>}</td>
           <td>{row.leadCity||"Vacío"}</td><td>{row.leadType||"Vacío"}</td>
           <td><strong>{actorLabel(row.actorName||row.actorEmail)}</strong><small>{row.actorEmail??""}</small></td>
-          <td><Badge variant={["deleted","soft_deleted","hard_deleted"].includes(row.action)?"destructive":row.action==="created"||row.action==="restored"?"success":"outline"}>{actionLabel[row.action]??row.action}</Badge>{row.source&&<small>{{lead:"Gestión histórica",business:"Negocio / persona",work:"Tarea / actividad",resource:"Documento / comunicación",pipeline:"Etapas de gestiones",configuration:"Configuración"}[row.source]||row.source}</small>}</td>
+          <td><Badge variant={["deleted","soft_deleted","hard_deleted"].includes(row.action)?"destructive":row.action==="created"||row.action==="restored"?"success":"outline"}>{actionLabel[row.action]??row.action}</Badge>{row.source&&<small>{{business:"Negocio / persona",work:"Tarea / actividad",resource:"Documento / comunicación",configuration:"Configuración"}[row.source]||row.source}</small>}</td>
           <td>{row.fieldName?fieldLabel[row.fieldName]??row.fieldName:"—"}</td>
           <td className={styles.change}>{row.fieldName?<><span>{journalValue(row.fieldName,row.oldValue)}</span><b>→</b><strong>{journalValue(row.fieldName,row.newValue)}</strong></>:auditChanges(row.metadata).length?<details><summary>Ver cambios</summary>{auditChanges(row.metadata).map((line,i)=><p key={i}>{line}</p>)}</details>:"—"}</td>
         </tr>)}
