@@ -89,7 +89,7 @@ export function editDistance({a,b}:{a:string;b:string}):number {
 export const typoBudget=({length}:{length:number}):number=>length<=3?0:length<=6?1:2;
 
 /** Name score (0–100) from which a «casi igual» name blocks in the same city. The single knob of the name rule; the owner tunes it. */
-export const NAME_BLOCK_SCORE=85;
+export const NAME_BLOCK_SCORE=80;
 /** Score of a word that is an abbreviation or prefix of the other («cab» ~ «cabañas»). */
 export const NAME_PREFIX_WORD_SCORE=90;
 /** Points taken off per extra word of the longer name (at most `NAME_EXTRA_WORDS_MAX_PENALTY`): containment scores high, below an exact match. */

@@ -39,7 +39,7 @@ describe('word-by-word name match («nombre casi igual», owner decision 2026-12
   expect(businessNamesMatch({a:'Cabañas del Río 2',b:'Cabañas Rio 3'})).toBe(false);
  });
  it('scores names over the shorter one, penalizing extra words a little (the table the owner tunes NAME_BLOCK_SCORE with)',()=>{
-  expect(NAME_BLOCK_SCORE).toBe(85);
+  expect(NAME_BLOCK_SCORE).toBe(80);
   const score=(b:string,a='Cabañas del Río')=>nameSimilarityScore({a,b});
   expect([score('cabanios del rio'),score('Cabañas Rio'),score('Rio Cabañas'),score('Cab. del Río'),score('cabanas del rio')]).toEqual([88,100,100,95,100]);
   expect([score('Complejo Cabañas del Río'),score('Cabañas del Río Grande')]).toEqual([95,95]);
