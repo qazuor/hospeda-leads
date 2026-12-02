@@ -151,21 +151,23 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Cuándo usarlo:** Cuando conocés un negocio que no está en el CRM.
 
 1. Tocá «Agregar negocio» en «Mis negocios», en «Inicio» o con Ctrl+K. Se abre «Primero buscamos si ya está cargado».
-2. Escribí el nombre, el teléfono o el Instagram. El CRM busca negocios parecidos mientras escribís.
+2. Escribí el nombre, el teléfono, el Instagram o el email. El CRM busca negocios parecidos mientras escribís.
 3. Si el negocio ya es tuyo, tocá «Abrir». Si lo tiene otra persona, tocá «Pedir que me lo pasen». Si no tiene responsable o está archivado, tocá «Pedir que me lo asignen». Un admin decide y te avisa en «Inicio».
-4. Si aparece «Ya existe un negocio parecido.», no lo podés crear: pedilo con el botón de la fila.
-5. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». Completá nombre, ciudad y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Rol (opcional)».
-6. Tocá «Crear negocio». Se abre la ficha del negocio nuevo.
+4. Si no lo podés crear, el aviso dice con qué negocio choca (nombre, código y ciudad) y qué coincide: el mismo teléfono, WhatsApp, Instagram o email, o un nombre casi igual en la misma ciudad (en la fila se ve cuánto se parece, por ejemplo “95% parecido”). Si es el mismo negocio, pedilo con el botón de la fila.
+5. Si es otro negocio, tocá «Es otro negocio, pedirle al admin». Si todavía no cargaste los datos, se abre el formulario: completalo y tocá «Pedirle al admin». Un admin revisa y, si es otro, lo crea a tu nombre y te avisa en «Inicio».
+6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». Completá nombre, ciudad y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Rol (opcional)».
+7. Tocá «Crear negocio». Se abre la ficha del negocio nuevo.
 
 **Qué queda al terminar:** El negocio queda a tu nombre, en estado Nuevo y Verificado, sin repetir uno que ya existía.
 
 **Ejemplo:**
 
 - Escribís “Hostería del Río”. Aparece una con el mismo teléfono a cargo de otra persona: tocás «Pedir que me lo pasen» y esperás el aviso.
+- Escribís “Cabañas Rio” y en tu ciudad ya está “Cabañas del Río”: no podés crearlo. Si en realidad es otro negocio, tocás «Es otro negocio, pedirle al admin».
 
 **Tené en cuenta:**
 
-- Un nombre casi igual en la misma ciudad, o el mismo teléfono o Instagram, bloquea la creación. Así no hay dos vendedores con el mismo negocio.
+- El mismo teléfono, WhatsApp, Instagram o email bloquea en cualquier ciudad. Un nombre bloquea solo si es casi igual (aunque tenga un error de tipeo, una abreviatura o las palabras en otro orden) y está en la misma ciudad. Así no hay dos vendedores con el mismo negocio.
 - El email, la dirección y la web los completás después en la ficha.
 
 **Dónde ir:** Agregar negocio (/accounts/new)
@@ -531,7 +533,8 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 1. Abrí «Administración». Arriba está lo que hay para revisar, lo más viejo primero.
 2. «Venta por confirmar»: revisá la venta y tocá «Confirmar venta». El negocio pasa a Cliente. Si no corresponde, tocá «Rechazar», escribí el motivo y confirmá con «Rechazar venta»: el negocio vuelve al estado anterior.
 3. «Pedido de negocio»: alguien pide un negocio que tiene otra persona o que no tiene responsable. Aprobalo con el botón que dice a quién se lo pasás, o tocá «Rechazar». Los negocios vinculados se mueven juntos.
-4. «Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.
+4. «Pedido de alta»: un vendedor dice que el negocio que lo bloqueó es otro y te manda los datos. Si es otro, crealo con el botón que dice para quién; si es el mismo, tocá «Es el mismo» y no se crea nada.
+5. «Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.
 
 **Qué queda al terminar:** Cada vendedor recibe un aviso con tu decisión.
 

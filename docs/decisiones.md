@@ -1,12 +1,21 @@
 # Decisiones estables del CRM
 
+## Spec 111 — Duplicados en «Agregar negocio» — 02/12/2026 (propietario, pregunta abierta 2)
+
+- Teléfono, WhatsApp, Instagram y email iguales a los de otro negocio bloquean la creación en cualquier ciudad. El teléfono o el email de una persona del negocio cuentan como del negocio.
+- El nombre bloquea solo si su puntaje de parecido (`nameSimilarityScore`, 0–100) llega a `NAME_BLOCK_SCORE` (una sola constante que el propietario ajusta; arranca en 85) y el negocio está en la misma ciudad normalizada. Normalización: minúsculas, sin acentos, ñ ≈ n (solo en esta comparación; la búsqueda general mantiene ñ ≠ n), sin `de, del, la, las, el, los, y, e`. Puntaje por palabra: igual 100, abreviatura o prefijo de 3+ letras 90, error de tipeo chico `100 × (1 − distancia / largo)` (hasta 0 errores con 3 letras, 1 hasta 6, 2 desde 7), si no 0. Se promedian las palabras del nombre más corto emparejadas con palabras distintas del otro, en cualquier orden, y se restan 5 puntos por cada palabra de más del nombre largo (máximo 20). Ese puntaje es el «NN% parecido» de la pantalla; los trigramas solo prefiltran y ordenan en SQL. Con 85, contra «Cabañas del Río» bloquean «cabanios del rio» (88), «Cabañas Rio» y «Rio Cabañas» (100), «Cab. del Río» (95) y «cabanas del rio» (100); «Cabañas del Sol», «Hotel del Río» y «Cabañas Los Aromos» (50) solo avisan.
+- Detalles de implementación que quedan fijos hasta que el propietario diga otra cosa: un nombre de una sola palabra contra uno más largo puntúa 0 (para que «Cabañas» no bloquee todos los «Cabañas …» de la ciudad) y una palabra con números solo coincide consigo misma («Cabañas 2» ≠ «Cabañas 3»).
+- El aviso de bloqueo dice con qué negocio choca (nombre, código y ciudad) y qué coincidió; nunca nombra al otro vendedor.
+- Salida del vendedor: «Es otro negocio, pedirle al admin» crea un pedido `new_business` en `crm_business_requests` (migración 073) sobre el negocio que bloquea, con los datos del formulario. El admin lo ve en «Para revisar» como «Pedido de alta»: «Crearlo para {vendedor}» lo crea a su nombre y Verificado; «Es el mismo» no crea nada. Un No contactar con el mismo teléfono o WhatsApp no tiene salida (sigue el mensaje de No contactar). El admin sigue pudiendo «Crear igual».
+- La parte pura del algoritmo vive en `src/helpers/businessDuplicateMatch.ts` (compartida con el cliente); el SQL en `src/helpers/businessDuplicates.ts`.
+
 ## Spec 111 — CRM sin gestiones — 02/12/2026
 
 - Las decisiones D1–D24 del propietario están en `docs/crm-roadmap/111-rediseno-flujo-de-venta.md` (§Decisiones). Resumen: el negocio es el único objeto comercial (no hay gestiones, etapas ni resultados); el estado del negocio (Nuevo, Contactado, Interesado, Vendido · por confirmar, Cliente, No le interesa) es la única fuente de verdad y cambia con «Registrar comunicación»; Verificado y No contactar son marcas aparte; Cliente solo lo confirma un admin; «No le interesa» agenda la retomada.
 - La acción para pasar un negocio al administrador se llama «Derivar al admin». La interfaz y la guía nunca nombran a la persona que administra.
 - El script de WhatsApp exige como mínimo la versión 2.0.0 (`USERSCRIPT_MIN_VERSION`); las anteriores reciben «Actualizá el script desde el CRM.».
 - Se quitó la confirmación manual de envíos («Sí, se envió» / «No se envió») del flujo de la ficha: lo que pasó se registra con «Registrar comunicación»; WhatsApp e Instagram se confirman solos con el script o el eco de Meta.
-- Respuestas provisorias, **pendientes de confirmación del propietario**: clientes filtrados → Cliente en el paso de datos; el bloqueo por nombre parecido exige además la misma ciudad (teléfono o Instagram iguales bloquean siempre); archivar solo admin; avisos arriba de «Tus números».
+- Respuestas provisorias, **pendientes de confirmación del propietario**: clientes filtrados → Cliente en el paso de datos; archivar solo admin; avisos arriba de «Tus números». (El bloqueo por nombre parecido ya está decidido: ver la sección siguiente.)
 - Paso de datos de producción: script aparte, dry run por defecto, ejecución con nombre de base y conteos esperados, una transacción `SERIALIZABLE`, antes del deploy que aplica 067–072. Las migraciones nunca borran datos.
 
 ## Privacidad de correos del personal en MCP — 07/11/2026
