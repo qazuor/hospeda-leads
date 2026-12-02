@@ -208,9 +208,9 @@ jobs:
         run: npm run test:business-state-migration
         env:
           CRM_TEST_DATABASE: "1"
-      - name: Business and management state integration tests
+      - name: Spec 111 business workflow integration tests
         if: steps.filter.outputs.code == 'true'
-        run: npm run test:business-state
+        run: npm run test:register-communication && npm run test:business-status && npm run test:business-similar && npm run test:business-requests && npm run test:admin-review && npm run test:notices
         env:
           CRM_TEST_DATABASE: "1"
       - name: Business list team defaults and permissions

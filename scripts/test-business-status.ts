@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import {sql} from 'kysely';
+import {handle as changeStatus} from '../src/endpoints/business_status_POST';
+import type {OutputType as StatusOutput} from '../src/endpoints/business_status_POST.schema';
+import {handle as decide} from '../src/endpoints/business_sale_POST';
+import {handle as verification} from '../src/endpoints/business_verification_POST';
+import {handle as notes} from '../src/endpoints/business_notes_POST';
+import {localDay} from '../src/helpers/workDates';
+import {addDaysTo,SALE_REJECTED_TASK_RESULT} from '../src/helpers/businessWorkflow';
+import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
+
+/** Spec 111 T-202/T-203: manual status (HU-03), sale decision (HU-04), verification and «Avisar que no existe» (HU-06), notes. */
+const today=localDay();
+const status=(user:TestUser,body:Record<string,unknown>)=>call<StatusOutput&ApiError>(changeStatus,{user,path:'/_api/business/status',body});
+const sale=(user:TestUser,body:Record<string,unknown>)=>call<{accountId:string;status:string}&ApiError>(decide,{user,path:'/_api/business/sale',body});
+const verify=(user:TestUser,body:Record<string,unknown>)=>call<{changed?:boolean;verified?:boolean}&ApiError>(verification,{user,path:'/_api/business/verification',body});
+const note=(user:TestUser,body:Record<string,unknown>)=>call<{id:string}&ApiError>(notes,{user,path:'/_api/business/notes',body});
+const lastJournal=async(accountId:string)=>(await sql<{action:string;origin:string|null;cause:string|null;role:string|null}>`SELECT action,metadata->>'origin' AS origin,metadata->>'cause' AS cause,metadata->>'actor_role' AS role FROM crm_commercial_journal WHERE account_id=${accountId} AND metadata->'before' ? 'status' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+const noticesOf=async(email:string,kind:string)=>db.selectFrom('crmNotices').select(['title','body']).where('userEmail','=',email).where('kind','=',kind as never).orderBy('id').execute();
+try{
+ const seller=await makeUser({role:'user',tag:'bs-seller'}),other=await makeUser({role:'user',tag:'bs-other'}),admin=await makeUser({role:'admin',tag:'bs-admin'});
+
+ // --- Manual status (HU-03) ---
+ const account=await makeAccount({assignedUserEmail:seller.email});
+ const contacted=expectStatus(await status(seller,{accountId:account,status:'contacted',expectedStatus:'new',reason:'Ya hablamos por teléfono'}),200,'to contacted');
+ assert.equal(contacted.status,'contacted');assert.equal(contacted.createdTask,null);
+ const journal=await lastJournal(account);assert.equal(journal?.origin,'manual');assert.equal(journal?.cause,'Ya hablamos por teléfono');assert.equal(journal?.role,'user');
+ assert.equal(expectStatus(await status(seller,{accountId:account,status:'interested',expectedStatus:'new'}),409,'stale').code,'STATUS_CHANGED');
+ assert.equal(expectStatus(await status(seller,{accountId:account,status:'contacted',expectedStatus:'contacted'}),400,'same').code,'SAME_STATUS');
+ expectStatus(await status(seller,{accountId:account,status:'client',expectedStatus:'contacted'}),403,'seller never sets client');
+ expectStatus(await status(other,{accountId:account,status:'interested',expectedStatus:'contacted'}),403,'other seller');
+ expectStatus(await status(seller,{accountId:account,status:'not_interested',expectedStatus:'contacted'}),400,'retake required');
+ assert.equal(expectStatus(await status(seller,{accountId:account,status:'not_interested',expectedStatus:'contacted',retake:{kind:'date',date:addDaysTo(today,-1)}}),400,'past retake').code,'PAST_DATE');
+ const lost=expectStatus(await status(seller,{accountId:account,status:'not_interested',expectedStatus:'contacted',retake:{kind:'preset',choice:'in_3_months'}}),200,'not interested');
+ assert.equal(lost.createdTask?.title,'Retomar');
+ assert.equal((await db.selectFrom('crmTasks').select('kind').where('id','=',lost.createdTask!.id).executeTakeFirstOrThrow()).kind,'retake');
+ expectStatus(await status(seller,{accountId:account,status:'interested',expectedStatus:'not_interested'}),200,'back to interested');
+
+ // To Vendido by hand: pending sale + follow-up; the seller is then locked out of the status chip.
+ const sold=expectStatus(await status(seller,{accountId:account,status:'sold_pending',expectedStatus:'interested'}),200,'sold by hand');
+ assert.ok(sold.saleId);assert.equal(sold.createdTask?.title,'Preguntarle cómo le va');
+ expectStatus(await status(seller,{accountId:account,status:'interested',expectedStatus:'sold_pending'}),403,'seller locked from sold_pending');
+
+ // --- Sale decision (HU-04) ---
+ expectStatus(await sale(seller,{action:'confirm',saleId:sold.saleId}),403,'seller cannot decide');
+ expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'no'}),400,'reason too short');
+ const rejected=expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'No pagó la seña'}),200,'reject');
+ assert.equal(rejected.status,'interested');
+ const rejectedJournal=await lastJournal(account);assert.equal(rejectedJournal?.origin,'sale_rejected');assert.equal(rejectedJournal?.cause,'No pagó la seña');
+ const followups=await db.selectFrom('crmTasks').select(['status','result']).where('accountId','=',account).where('kind','=','sold_followup').execute();
+ assert.ok(followups.every(task=>task.status==='cancelled'&&task.result===SALE_REJECTED_TASK_RESULT),'the follow-up is cancelled');
+ assert.match((await noticesOf(seller.email,'sale_decided')).at(-1)?.body??'',/No pagó la seña/);
+ assert.equal(expectStatus(await sale(admin,{action:'confirm',saleId:sold.saleId}),409,'already decided').code,'SALE_ALREADY_DECIDED');
+ const again=expectStatus(await status(seller,{accountId:account,status:'sold_pending',expectedStatus:'interested'}),200,'sold again');
+ assert.equal(expectStatus(await status(admin,{accountId:account,status:'sold_pending',expectedStatus:'sold_pending'}),400,'same as admin').code,'SAME_STATUS');
+ const confirmed=expectStatus(await sale(admin,{action:'confirm',saleId:again.saleId}),200,'confirm');
+ assert.equal(confirmed.status,'client');
+ const client=await db.selectFrom('crmAccounts').select(['isClient','commercialStatus','clientSince']).where('id','=',account).executeTakeFirstOrThrow();
+ assert.deepEqual([client.isClient,client.commercialStatus,!!client.clientSince],[true,'client',true]);
+ assert.equal((await lastJournal(account))?.origin,'sale_confirmed');
+ // Admin may move a client anywhere (any transition by hand).
+ expectStatus(await status(admin,{accountId:account,status:'contacted',expectedStatus:'client',reason:'Se dio de baja'}),200,'admin from client');
+ assert.equal((await lastJournal(account))?.role,'admin');
+
+ // Admin leaving sold_pending by hand closes the pending sale; a pending sale blocks a second one (409 SALE_PENDING).
+ const pendingAccount=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+ const pending=expectStatus(await status(seller,{accountId:pendingAccount,status:'sold_pending',expectedStatus:'interested'}),200,'pending');
+ expectStatus(await status(admin,{accountId:pendingAccount,status:'contacted',expectedStatus:'sold_pending',reason:'Se cargó por error'}),200,'admin exits sold_pending');
+ assert.equal((await db.selectFrom('crmAccountSales').select('status').where('id','=',pending.saleId!).executeTakeFirstOrThrow()).status,'rejected');
+ const twice=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+ await db.insertInto('crmAccountSales').values({accountId:twice,sellerEmail:seller.email,previousStatus:'interested'}).execute();
+ assert.equal(expectStatus(await status(seller,{accountId:twice,status:'sold_pending',expectedStatus:'interested'}),409,'sale pending').code,'SALE_PENDING');
+
+ // No contactar and archived are read-only for the seller.
+ const dnc=await makeAccount({assignedUserEmail:seller.email,doNotContact:true});
+ assert.equal(expectStatus(await status(seller,{accountId:dnc,status:'contacted',expectedStatus:'new'}),403,'dnc').code,'DO_NOT_CONTACT_READ_ONLY');
+
+ // --- Verification and «Avisar que no existe» (HU-06) ---
+ const unverified=await makeAccount({assignedUserEmail:seller.email,verified:false});
+ const first=expectStatus(await verify(seller,{action:'verify',accountId:unverified}),200,'verify');assert.equal(first.changed,true);
+ assert.equal(expectStatus(await verify(seller,{action:'verify',accountId:unverified}),200,'verify again').changed,false);
+ assert.equal((await sql<{n:number}>`SELECT count(*)::int AS n FROM crm_commercial_journal WHERE account_id=${unverified} AND action='business_verified'`.execute(db)).rows[0]?.n,1);
+ expectStatus(await verify(other,{action:'verify',accountId:unverified}),403,'other cannot verify');
+ expectStatus(await verify(seller,{action:'report_not_exists',accountId:unverified,note:'Cerró hace un año'}),200,'report');
+ assert.equal(expectStatus(await verify(seller,{action:'report_not_exists',accountId:unverified}),409,'report twice').code,'REPORT_PENDING');
+ assert.equal((await db.selectFrom('crmAccountReports').select('status').where('accountId','=',unverified).executeTakeFirstOrThrow()).status,'pending');
+
+ // --- Notes ---
+ const noteAccount=await makeAccount({assignedUserEmail:seller.email});
+ const key=randomUUID();
+ const created=expectStatus(await note(seller,{accountId:noteAccount,body:'Prefiere que lo llamen a la tarde',requestKey:key}),200,'note');
+ assert.equal(expectStatus(await note(seller,{accountId:noteAccount,body:'Prefiere que lo llamen a la tarde',requestKey:key}),200,'note retry').id,created.id,'a retry does not duplicate');
+ expectStatus(await note(other,{accountId:noteAccount,body:'x',requestKey:randomUUID()}),403,'other cannot note');
+ assert.equal(expectStatus(await note(seller,{accountId:dnc,body:'x',requestKey:randomUUID()}),403,'dnc note').code,'DO_NOT_CONTACT_READ_ONLY');
+ expectStatus(await note(other,{action:'delete',noteId:created.id}),403,'only author or admin deletes');
+ expectStatus(await note(seller,{action:'delete',noteId:created.id}),200,'author deletes');
+ assert.ok((await db.selectFrom('crmAccountNotes').select('deletedAt').where('id','=',created.id).executeTakeFirstOrThrow()).deletedAt);
+ console.log('business status tests passed');
+}finally{await finish();}
