@@ -1,0 +1,31 @@
+/* Spec 111 «Agregar negocio» (tablero 7, M11). */
+.page{display:flex;flex-direction:column;gap:14px;padding:22px 28px 36px;max-width:720px;width:100%;min-width:0}
+.back{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:var(--primary-ink);text-decoration:none;align-self:flex-start}
+.card{display:flex;flex-direction:column;gap:14px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px 22px}
+.card header h1{margin:0;font-size:22px;font-weight:800}
+.muted{margin:0;color:var(--muted-foreground);font-size:13.5px}
+.field{display:grid;gap:6px;font-size:14px;font-weight:600;min-width:0}
+.searchBox{position:relative;display:flex;align-items:center}.searchBox>svg{position:absolute;left:12px;z-index:1;color:var(--muted-foreground);pointer-events:none}.searchBox input{padding-left:38px!important;min-height:46px}
+.found{margin:0;font-size:13px;font-weight:800;color:var(--muted-foreground)}
+.candidates{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.candidate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:12px}
+.candidateStrong{border-color:color-mix(in srgb,var(--tone-red) 35%,var(--border));background:color-mix(in srgb,var(--tone-red-soft) 45%,var(--card))}
+.candidateMain{flex:1;min-width:180px;display:flex;flex-direction:column;gap:2px}.candidateMain small{color:var(--muted-foreground);font-size:12.5px}
+.code{color:var(--muted-foreground);font-size:12px;font-weight:600}
+.match{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:6px;font-size:12px;font-weight:700;background:var(--muted);color:var(--tone-slate-ink)}.matchStrong{background:var(--tone-red-soft);color:var(--tone-red-ink)}
+.sent{font-size:13px;font-weight:700;color:var(--tone-green-ink)}
+.rowError{flex-basis:100%;margin:0;color:var(--tone-red-ink);font-size:13px}
+.banner{display:flex;align-items:flex-start;gap:10px;margin:0;padding:12px 14px;border-radius:12px;font-size:14px;font-weight:600}.banner svg{flex:none;margin-top:1px}
+.bannerInfo{background:var(--tone-blue-soft);color:var(--tone-blue-ink)}.bannerDnc{background:var(--tone-red-soft);color:var(--tone-red-ink)}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border)}.foot>span{max-width:320px}
+.form{display:flex;flex-direction:column;gap:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.error{margin:0;color:var(--tone-red-ink);font-size:14px}
+@media(max-width:767px){
+ .page{padding:12px 16px 24px}
+ .card{padding:16px;border-radius:14px}
+ .candidate{flex-direction:column;align-items:stretch}.candidate .match{align-self:flex-start}
+ .grid2{grid-template-columns:minmax(0,1fr)}
+ .foot{flex-direction:column;align-items:stretch;text-align:center}.foot>span{max-width:none}
+ .foot button,.foot a{width:100%}
+}
