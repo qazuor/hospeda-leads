@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMediaQuery } from '@mantine/hooks';
 import { ChevronLeft } from 'lucide-react';
@@ -32,7 +32,7 @@ type Dialog =
   | { kind: 'register'; openedFrom: 'whatsapp' | 'call' | 'general'; fromTaskId?: string }
   | { kind: 'note' } | { kind: 'call' } | { kind: 'message'; channel: 'whatsapp' | 'instagram' | 'email' }
   | { kind: 'editor'; target: EditorTarget } | { kind: 'postpone'; task: WorkTask } | { kind: 'task' }
-  | { kind: 'not_exists' } | { kind: 'dnc' } | { kind: 'refer'; referred: boolean };
+  | { kind: 'not_exists' } | { kind: 'dnc' } | { kind: 'dnc_clear' } | { kind: 'refer'; referred: boolean };
 
 /** Everything both layouts of the record need: data, derived reasons and the actions that open dialogs. */
 export type RecordModel = {
@@ -54,6 +54,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const { authState } = useAuth();
   const admin = authState.type === 'authenticated' && authState.user.role === 'admin';
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const phone = useMediaQuery('(max-width: 767px)', false, { getInitialValueInEffect: false });
   const query = useQuery({ queryKey: ['commercial-detail', accountId], queryFn: ({ signal }) => getCommercialDetail(accountId, { signal }) });
   const tasks = useQuery({ queryKey: businessTasksKey(accountId), queryFn: () => loadBusinessTasks(accountId), enabled: !!query.data });
@@ -97,6 +98,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     onRecordDnc: own && !account.doNotContact ? () => setDialog({ kind: 'dnc' }) : undefined,
     onRefer: !account.referredToLeandro && !account.deletedAt ? () => setDialog({ kind: 'refer', referred: true }) : undefined,
     onUnrefer: admin && account.referredToLeandro ? () => setDialog({ kind: 'refer', referred: false }) : undefined,
+    onClearDnc: admin && account.doNotContact && !account.deletedAt ? () => setDialog({ kind: 'dnc_clear' }) : undefined,
     onArchive: admin ? () => setDialog({ kind: 'editor', target: { kind: 'archive' } }) : undefined,
     onTrash: admin ? () => setDialog({ kind: 'editor', target: { kind: 'delete_account' } }) : undefined,
   };
@@ -116,15 +118,16 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const business = { id, code: account.code, name: account.nombre };
   const close = () => setDialog(null);
   const dialogs = <>
-    {dialog?.kind === 'register' && <RegisterCommunicationDialog target={{ ...business, person: model.person, status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={dialog.openedFrom} fromTaskId={dialog.fromTaskId} onClose={close} onReload={() => void query.refetch()}/>}
+    {dialog?.kind === 'register' && <RegisterCommunicationDialog target={{ ...business, person: model.person, status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={dialog.openedFrom} phoneless={!!baseChannels.whatsapp && !!baseChannels.call} fromTaskId={dialog.fromTaskId} onClose={close} onReload={() => void query.refetch()}/>}
     {dialog?.kind === 'note' && <BusinessNoteDialog target={business} onClose={close}/>}
     {dialog?.kind === 'call' && <CallDialog name={account.nombre} code={account.code} phones={callablePhones({ account, contacts: detail.contacts })} onClose={close} onRegister={() => setDialog({ kind: 'register', openedFrom: 'call' })}/>}
     {dialog?.kind === 'message' && <BusinessContactDialog detail={detail} initialChannel={dialog.channel} onClose={close}/>}
-    {dialog?.kind === 'editor' && <CommercialEditor target={dialog.target} detail={detail} onClose={close}/>}
+    {dialog?.kind === 'editor' && <CommercialEditor target={dialog.target} detail={detail} onClose={close} onTrashed={() => navigate('/accounts', { replace: true })}/>}
     {dialog?.kind === 'postpone' && <PostponeTaskDialog task={dialog.task} onClose={close}/>}
     {dialog?.kind === 'task' && <BusinessTaskDialog business={business} onClose={close}/>}
     {dialog?.kind === 'not_exists' && <ReasonDialog title="Avisar que no existe" description={`${account.nombre} ${account.code} · Un admin lo revisa y decide si lo archiva. El negocio no cambia mientras tanto.`} label="¿Qué viste? (opcional)" placeholder="Ej.: cerró, la dirección es un terreno" confirmLabel="Avisar" successMessage="Aviso enviado al admin" run={note => saveBusinessVerification({ action: 'report_not_exists', accountId: id, ...(note ? { note } : {}) })} onClose={close}/>}
     {dialog?.kind === 'dnc' && <ReasonDialog title="Pidió no ser contactado" description={`${account.nombre} ${account.code} · No se le van a poder mandar mensajes ni registrar comunicaciones, y se cancelan sus tareas pendientes. Solo un admin puede quitar esta marca.`} label="¿Qué dijo?" required confirmLabel="Marcar No contactar" successMessage="Marcado No contactar" run={reason => saveCommercial({ action: 'dnc_record', accountId: id, reason })} onClose={close}/>}
+    {dialog?.kind === 'dnc_clear' && <ReasonDialog title="Quitar «No contactar»" description={`${account.nombre} ${account.code} · Se van a poder volver a mandar mensajes y registrar comunicaciones. Las tareas que se cancelaron no vuelven. Queda en la historia con el motivo.`} label="¿Por qué se quita?" required confirmLabel="Quitar «No contactar»" successMessage="Se quitó «No contactar»" run={reason => saveCommercial({ action: 'dnc_clear', accountId: id, reason })} onClose={close}/>}
     {dialog?.kind === 'refer' && <ReasonDialog title={dialog.referred ? 'Derivar al admin' : 'Quitar derivación'} description={dialog.referred ? `${account.nombre} ${account.code} · El negocio pasa al admin. Solo un admin puede quitar la derivación.` : `${account.nombre} ${account.code} · El negocio vuelve a quien lo derivó.`} label="Nota (opcional)" confirmLabel={dialog.referred ? 'Derivar' : 'Quitar derivación'} successMessage={dialog.referred ? 'Negocio derivado al admin' : 'Derivación quitada'} run={note => saveCommercial({ action: 'refer', accountId: id, referred: dialog.referred, ...(note ? { note } : {}) })} onClose={close}/>}
   </>;
   if (phone) return <>{<BusinessMobileRecord model={model}/>}{dialogs}</>;
@@ -135,8 +138,8 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
       <div className={styles.headTop}>
         <div className={styles.headTitle}>
           <div className={styles.titleRow}><h1>{account.nombre} <span className={styles.code}>{account.code}</span></h1>
-            <BusinessStatusMenu target={{ ...business, status: account.status }} admin={admin} readOnly={!own}/><RecordFlags account={account}/></div>
-          <p className={styles.muted}>{subtitle}{subtitle ? ' · ' : ''}{account.responsibleName ? <>A cargo de <b className={styles.strong}>{account.responsibleName}</b></> : 'Sin responsable'}</p>
+            <BusinessStatusMenu target={{ ...business, status: account.status }} admin={admin} readOnly={!own} users={detail.users} responsibleEmail={account.assignedUserEmail}/><RecordFlags account={account}/></div>
+          <p className={styles.muted}>{subtitle}{subtitle ? ' · ' : ''}{account.responsibleName ? <>A cargo de <b className={styles.strong}>{account.responsibleName}</b></> : account.responsibleIsAdmin ? 'A cargo del admin' : account.hasResponsible ? 'A cargo de otro vendedor' : 'Sin responsable'}</p>
         </div>
         <RecordActionsMenu actions={menu} archived={!!account.archivedAt}/>
       </div>

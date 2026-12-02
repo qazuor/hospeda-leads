@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {dailyNoticeText,effectiveNoticePreferences,isNoticeEnabled,isNoticeKind,noticeKinds,parseNoticePreferences} from './notices';
+import {currentDailyNotices,dailyNoticeText,effectiveNoticePreferences,isNoticeEnabled,isNoticeKind,noticeKinds,parseNoticePreferences} from './notices';
 
 describe('notice preferences',()=>{
   it('keeps only known kinds with boolean values',()=>{
@@ -32,4 +32,13 @@ describe('notice preferences',()=>{
     expect(dailyNoticeText.tasks_today(3).title).toBe('Tenés 3 tareas para hoy');
     expect(dailyNoticeText.task_overdue(2).title).toBe('Tenés 2 tareas vencidas');
   });
+});
+
+describe('currentDailyNotices (spec 111 smoke N5)',()=>{
+ const base={accountId:null,body:'',link:'/tasks',createdAt:new Date(),readAt:null};
+ const list=[{...base,id:'1',kind:'task_overdue' as const,title:'Tenés 1 tarea vencida'},{...base,id:'2',kind:'tasks_today' as const,title:'Tenés 3 tareas para hoy'},{...base,id:'3',kind:'sale_decided' as const,title:'Venta confirmada'}];
+ it('drops the overdue notice once nothing is overdue and refreshes the count of the rest',()=>{
+  expect(currentDailyNotices({notices:list,dueToday:2,overdue:0}).map(n=>n.title)).toEqual(['Tenés 2 tareas para hoy','Venta confirmada']);
+  expect(currentDailyNotices({notices:list,dueToday:0,overdue:1}).map(n=>n.id)).toEqual(['1','3']);
+ });
 });

@@ -63,7 +63,7 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
   const pendingCount = detail.nextTasks.length;
   const showTab = (next: Tab) => setTab(next);
   const line = [account.ciudad, model.person].filter(Boolean).join(' · ');
-  const status = <BusinessStatusMenu target={{ ...business, status: account.status }} admin={admin} readOnly={!own}/>;
+  const status = <BusinessStatusMenu target={{ ...business, status: account.status }} admin={admin} readOnly={!own} users={detail.users} responsibleEmail={account.assignedUserEmail}/>;
   return <div className={styles.root} data-collapsed={collapsed || undefined} style={{ ['--compact-h' as string]: `${compactHeight}px` }}>
     <header className={styles.full}>
       <span ref={sentinel} className={styles.sentinel} style={{ top: 48 }} aria-hidden="true"/>

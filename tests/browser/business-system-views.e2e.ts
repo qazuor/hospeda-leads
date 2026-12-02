@@ -21,14 +21,14 @@ for(const width of [1280])test(`system views coexist with personal views at ${wi
  await page.goto('/accounts');await expect(page.locator('tbody tr[data-business-id]')).toHaveCount(3);
 
  const selector=page.getByRole('region',{name:'Vistas guardadas',exact:true});
- await expect(selector.locator('[data-view-id^="system:"]')).toHaveCount(7);
+ await expect(selector.locator('[data-view-id^="system:"]')).toHaveCount(5);await expect(selector.locator('[data-view-id="system:all"],[data-view-id="system:unassigned"]'),'a seller does not get «Todos» or «Sin responsable»').toHaveCount(0);
  await expect(selector.locator('[data-view-id^="personal:"]')).toHaveCount(1);
  const mine=page.waitForRequest(r=>{const url=new URL(r.url());return url.pathname.endsWith('/leads')&&(url.searchParams.get('filterGroups')??'').includes('viewer@example.com');});
  await selector.locator('[data-view-id="system:mine"]').click();await mine;
  const personal=page.waitForRequest(r=>new URL(r.url()).searchParams.get('q')==='personal');await selector.locator('[data-view-id="personal:personal-mine"]').click();await personal;
  await expect(page.getByRole('textbox',{name:'Buscar negocios'})).toHaveValue('personal');
  await expect(page.getByRole('status').filter({hasText:'Mis negocios'})).toBeVisible();await expect(page.getByRole('button',{name:/Cambiar valor del filtro/})).toHaveCount(0);await expect(page.locator('[aria-label="Filtros aplicados"]')).toContainText('Sin filtros agregados manualmente');
- await selector.locator('[data-view-id="system:all"]').click();await expect(page.getByRole('textbox',{name:'Buscar negocios'})).toHaveValue('');
+ await selector.locator('[data-view-id="system:today"]').click();await expect(page.getByRole('textbox',{name:'Buscar negocios'})).toHaveValue('');
  await expect(selector.locator('[aria-pressed="true"]')).toHaveCount(1);const manager=page.getByRole('button',{name:'Administrar tus vistas',exact:true}),reset=page.getByRole('button',{name:'Restablecer configuraciones por defecto',exact:true});expect(Math.abs((await manager.boundingBox())!.y-(await reset.boundingBox())!.y)).toBeLessThanOrEqual(2);
  await selector.locator('[data-view-id="personal:personal-mine"]').click();await expect(page.getByRole('textbox',{name:'Buscar negocios'})).toHaveValue('personal');
  await page.getByRole('textbox',{name:'Buscar negocios'}).fill('manual');const activeStatus=page.getByRole('status').filter({hasText:'Mis negocios'});await expect(activeStatus).toBeVisible();await expect(activeStatus).toContainText('Vista: Mis negocios');const manualFilter=page.getByRole('button',{name:/Cambiar valor del filtro Texto libre/});await expect(manualFilter).toBeVisible();await expect(page.getByRole('button',{name:/Cambiar valor del filtro Ciudad/})).toHaveCount(0);await expect(page.locator('[aria-label="Filtros aplicados"]')).not.toContainText('personal');

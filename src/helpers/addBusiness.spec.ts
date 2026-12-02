@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {candidateAction,canSearch,createLabel,instagramUser,isStrongMatch,matchLabel,prefillFromSearch,relationLabel,searchKind} from './addBusiness';
+import {candidateAction,canSearch,createLabel,instagramUser,isStrongMatch,matchLabel,prefillFromSearch,relationLabel,searchKind,showRequestHint} from './addBusiness';
 
 describe('search text',()=>{
  it('classifies phones, Instagram users and names',()=>{
@@ -55,5 +55,14 @@ describe('candidates',()=>{
  it('cuts the create label',()=>{
   expect(createLabel({q:'Sol'})).toBe('Crear “Sol” nuevo');
   expect(createLabel({q:'Hostería del Río Uruguay'})).toBe('Crear “Hostería del Río…” nuevo');
+ });
+});
+
+describe('showRequestHint (smoke N1)',()=>{
+ it('only when a match can be requested by a seller',()=>{
+  const c=(relation:'mine'|'other'|'unassigned',doNotContact=false)=>({relation,doNotContact,reason:'name' as const});
+  expect(showRequestHint({candidates:[c('mine')],admin:false})).toBe(false);
+  expect(showRequestHint({candidates:[c('mine'),c('other')],admin:false})).toBe(true);
+  expect(showRequestHint({candidates:[c('other')],admin:true})).toBe(false);
  });
 });

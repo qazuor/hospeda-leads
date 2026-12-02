@@ -1,10 +1,11 @@
+import {plural} from '../content/vocabulary';
 import {sql} from 'kysely';
 import {db} from '../helpers/db';
 import {getServerUserSession} from '../helpers/getServerUserSession';
 import {parseBody} from '../helpers/parseBody';
 import {lockAccounts} from '../helpers/crmPermissions';
 import {setWorkActor} from '../helpers/workAudit';
-import {businessCode,decideSale,effectiveOwnerEmail} from '../helpers/businessWorkflow';
+import {businessCode,cancelSaleReviewTasks,decideSale,effectiveOwnerEmail} from '../helpers/businessWorkflow';
 import {approveBusinessRequest,rejectBusinessRequest} from '../helpers/businessRequests';
 import {newBusinessDraftSchema} from './business_requests.schema';
 import {loadSellerGroups} from '../helpers/accountSellerGroups';
@@ -15,17 +16,22 @@ import {mutationSchema,type MutationOutput,type OutputType,type ReviewItem} from
 const ADMIN_ONLY='Solo un administrador puede ver y decidir lo que hay para revisar.';
 const account=(row:{accountId:string|number;nombre:string;ciudad:string|null})=>({id:String(row.accountId),code:businessCode(row.accountId),name:row.nombre,city:row.ciudad});
 
-/** GET /_api/admin/review. Admin only (403). Pending sales, business requests and «no existe» reports, oldest first. */
+/** GET /_api/admin/review. Admin only (403). Pending sales, business requests, «no existe» reports and referred businesses, oldest first. */
 export async function get(request:Request):Promise<Response> {
  try{
   const {user}=await getServerUserSession(request);
   assertAdmin({user,message:ADMIN_ONLY});
-  const [sales,requests,reports]=await Promise.all([
+  const [sales,requests,reports,referrals]=await Promise.all([
    db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','a.nombre','a.ciudad','a.tipo','u.displayName']).where('s.status','=','pending').execute(),
    sql<{id:string;accountId:string;createdAt:Date;nombre:string;ciudad:string|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;requesterName:string|null;lastAt:Date|null;kind:'transfer'|'assign'|'new_business';newBusiness:unknown}>`SELECT r.id,r.account_id,r.created_at,r.kind,r.new_business,a.nombre,a.ciudad,a.assigned_user_email,a.referred_to_leandro,a.referred_original_owner_email,u.display_name AS requester_name,lc.at AS last_at
     FROM crm_business_requests r JOIN crm_accounts a ON a.id=r.account_id LEFT JOIN users u ON u.email=r.requester_email ${lastContactLateral({accountId:sql`a.id`,alias:'lc'})}
     WHERE r.status='pending'`.execute(db),
    db.selectFrom('crmAccountReports as r').innerJoin('crmAccounts as a','a.id','r.accountId').leftJoin('users as u','u.email','r.reporterEmail').select(['r.id','r.accountId','r.createdAt','r.note','a.nombre','a.ciudad','u.displayName']).where('r.status','=','pending').execute(),
+   // Referred businesses (spec 111 smoke M3): the referral goes to the admin role; the note is the cause of the latest referral journal entry.
+   sql<{accountId:string;nombre:string;ciudad:string|null;sellerName:string|null;note:string|null;createdAt:Date|null;updatedAt:Date}>`SELECT a.id AS account_id,a.nombre,a.ciudad,u.display_name AS seller_name,j.note,j.created_at,a.updated_at
+    FROM crm_accounts a LEFT JOIN users u ON u.email=a.referred_original_owner_email
+    LEFT JOIN LATERAL (SELECT metadata->>'cause' AS note,created_at FROM crm_commercial_journal WHERE account_id=a.id AND action='leandro_referral_changed' ORDER BY id DESC LIMIT 1) j ON true
+    WHERE a.referred_to_leandro AND a.deleted_at IS NULL AND a.merged_into_id IS NULL`.execute(db),
   ]);
   const owners=[...new Set(requests.rows.map(row=>effectiveOwnerEmail(row)).filter((email):email is string=>!!email))];
   const [ownerNames,groups]=await Promise.all([
@@ -41,6 +47,7 @@ export async function get(request:Request):Promise<Response> {
     lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt,
     requestKind:row.kind,newBusiness:row.kind==='new_business'?newBusinessDraftSchema.safeParse(row.newBusiness).data??null:null}};}),
    ...reports.map(row=>({at:row.createdAt,item:{kind:'not_exists' as const,reportId:String(row.id),account:account(row),reporterName:row.displayName??'',note:row.note,createdAt:row.createdAt}})),
+   ...referrals.rows.map(row=>{const at=row.createdAt??row.updatedAt;return {at,item:{kind:'referral' as const,account:account(row),sellerName:row.sellerName,note:row.note||null,createdAt:at}};}),
   ];
   items.sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
   return jsonResponse({items:items.map(entry=>entry.item),count:items.length} satisfies OutputType);
@@ -57,7 +64,8 @@ export async function post(request:Request):Promise<Response> {
    await setWorkActor(trx,user);
    switch(input.action){
     case 'confirm_sale':await decideSale(trx,{saleId:input.saleId,action:'confirm',actor:user});return null;
-    case 'reject_sale':await decideSale(trx,{saleId:input.saleId,action:'reject',reason:input.reason,actor:user});return null;
+    case 'reject_sale':await decideSale(trx,{saleId:input.saleId,action:'reject',reason:input.reason,retakeOn:input.retakeOn,actor:user});return null;
+    case 'cancel_sale_tasks':{const {cancelled}=await cancelSaleReviewTasks(trx,{saleId:input.saleId});return cancelled.length?`Se ${cancelled.length===1?'canceló':'cancelaron'} ${plural(cancelled.length,'tarea','tareas')}. La venta sigue por confirmar.`:'No había tareas pendientes. La venta sigue por confirmar.';}
     case 'approve_request':return (await approveBusinessRequest(trx,{actor:user,requestId:input.requestId})).message;
     case 'reject_request':await rejectBusinessRequest(trx,{actor:user,requestId:input.requestId,reason:input.reason});return null;
     default:{

@@ -13,6 +13,7 @@ import type {ImportReview,ImportResult} from '../src/endpoints/dataQuality.schem
 assert.equal(process.env.CRM_TEST_DATABASE,'1','Use disposable DB');
 const stamp=Date.now(),token=randomBytes(32).toString('base64url');
 const admin=await db.insertInto('users').values({email:`api-import-${stamp}@example.com`,displayName:'API test admin',role:'admin'}).returningAll().executeTakeFirstOrThrow();
+await db.insertInto('userPasswords').values({userId:admin.id,passwordHash:'test-only'}).execute();// B-7: an active responsible accepted the invitation (has a password).
 const other={...admin,email:`other-api-${stamp}@example.com`,role:'user' as const};
 await db.insertInto('users').values({email:other.email,displayName:'Other API test'}).execute();
 const user={...admin,role:'user' as const};

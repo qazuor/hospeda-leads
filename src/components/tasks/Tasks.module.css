@@ -59,7 +59,7 @@
 .timeRow{display:flex;align-items:flex-end;gap:10px}
 .fab{display:none}
 @media(max-width:767px){
- .page{padding:16px 16px 96px;gap:12px}.top h1{font-size:22px}.desktopOnly{display:none}
+ .page{padding:16px 16px calc(160px + env(safe-area-inset-bottom,0px));gap:12px}/* the last row scrolls clear of the floating «+» */.top h1{font-size:22px}.desktopOnly{display:none}
  .topActions{margin-left:0;width:100%}.viewSwitch{width:100%}.viewSwitch button{flex:1;justify-content:center}
  .responsible{margin-left:0}
  .row{padding:12px 14px;gap:10px;flex-wrap:wrap}.rowMain{flex-basis:100%}.due{margin-right:auto}

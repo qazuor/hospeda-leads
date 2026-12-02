@@ -4,11 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SELLER_STATUS_LOCKED } from '../../helpers/businessStatus';
+import { nextBusinessDay } from '../../helpers/crmDates';
+import { localDay } from '../../helpers/workDates';
 
 const api = vi.hoisted(() => ({ change: vi.fn(), success: vi.fn() }));
 vi.mock('../../endpoints/business_status_POST.schema', () => ({ changeBusinessStatus: api.change }));
 vi.mock('../../helpers/crmFeedback', () => ({ crmSuccess: api.success }));
-import { BusinessStatusMenu, retakeValue, type StatusTarget } from './BusinessStatusMenu';
+import { BusinessStatusMenu, defaultSaleSeller, retakeValue, type StatusTarget } from './BusinessStatusMenu';
 
 const target: StatusTarget = { id: '42', code: 'H42', name: 'Hotel Sol', status: 'contacted' };
 const show = (props: Partial<React.ComponentProps<typeof BusinessStatusMenu>> = {}) =>
@@ -18,6 +20,15 @@ const openSheet = () => fireEvent.click(screen.getByRole('button', { name: /Camb
 // Phone layout (M6): the options are plain buttons in a bottom sheet.
 beforeEach(() => { window.matchMedia = vi.fn().mockImplementation(query => ({ matches: query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('defaultSaleSeller', () => {
+  it('uses the responsible only when it is an offered seller', () => {
+    const sellers = [{ email: 'ana@example.com', displayName: 'Ana', role: 'user' as const }];
+    expect(defaultSaleSeller({ sellers, responsibleEmail: 'ana@example.com' })).toBe('ana@example.com');
+    expect(defaultSaleSeller({ sellers, responsibleEmail: 'boss@example.com' })).toBe('');
+    expect(defaultSaleSeller({ sellers, responsibleEmail: null })).toBe('');
+  });
+});
 
 describe('retakeValue', () => {
   it('builds the retake of «No le interesa»', () => {
@@ -71,7 +82,52 @@ describe('BusinessStatusMenu', () => {
     show({ admin: true, target: { ...target, status: 'sold_pending' } });
     openSheet();
     fireEvent.click(await screen.findByRole('button', { name: 'Cliente' }));
+    // Owner decision N7: Cliente asks first; from Vendido · por confirmar there is no «Registrar la venta» (the pending sale is confirmed).
+    expect(api.change).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Registrar la venta')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como Cliente' }));
     await waitFor(() => expect(api.change).toHaveBeenCalledWith(expect.objectContaining({ status: 'client' })));
+    expect(api.change.mock.calls[0][0].sale).toBeUndefined();
+  });
+
+  it('rejects the sale with a reason and «¿Cuándo retomar?» when the admin leaves Vendido · por confirmar (M-B)', async () => {
+    api.change.mockResolvedValue({ status: 'contacted', createdTask: null, saleId: '3' });
+    show({ admin: true, target: { ...target, status: 'sold_pending' } });
+    openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Contactado' }));
+    const submit = screen.getByRole('button', { name: 'Rechazar venta' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Motivo del rechazo'), { target: { value: 'Se cargó por error' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
+    expect(api.change.mock.calls[0][0]).toEqual({ accountId: '42', expectedStatus: 'sold_pending', status: 'contacted', reason: 'Se cargó por error', retakeOn: nextBusinessDay({ today: localDay() }) });
+  });
+
+  const users = [{ email: 'ana@example.com', displayName: 'Ana', role: 'user' as const }, { email: 'boss@example.com', displayName: 'Admin', role: 'admin' as const }, { email: 'beto@example.com', displayName: 'Beto', role: 'user' as const }];
+  it('sets Cliente without a sale by default (owner decision N7)', async () => {
+    api.change.mockResolvedValue({ status: 'client', createdTask: null, saleId: null });
+    show({ admin: true, users, responsibleEmail: 'ana@example.com' });
+    openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cliente' }));
+    expect((screen.getByLabelText('Registrar la venta') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como Cliente' }));
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
+    expect(api.change.mock.calls[0][0]).toEqual({ accountId: '42', expectedStatus: 'contacted', status: 'client' });
+  });
+
+  it('records the sale for the chosen seller, defaulting to the responsible and offering sellers only', async () => {
+    api.change.mockResolvedValue({ status: 'client', createdTask: null, saleId: '9' });
+    show({ admin: true, users, responsibleEmail: 'ana@example.com' });
+    openSheet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cliente' }));
+    fireEvent.click(screen.getByLabelText('Registrar la venta'));
+    const select = screen.getByLabelText('¿Quién hizo la venta?') as HTMLSelectElement;
+    expect(select.value).toBe('ana@example.com');
+    expect([...select.options].map(o => o.textContent)).toEqual(['Elegí una vendedora', 'Ana', 'Beto']);
+    fireEvent.change(select, { target: { value: 'beto@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como Cliente' }));
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
+    expect(api.change.mock.calls[0][0]).toEqual({ accountId: '42', expectedStatus: 'contacted', status: 'client', sale: { sellerEmail: 'beto@example.com' } });
   });
 
   it('asks when to retake «No le interesa» and sends the reason', async () => {

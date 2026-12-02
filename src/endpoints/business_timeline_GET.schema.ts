@@ -29,6 +29,9 @@ export type TimelineItem=Base&(
  |{kind:'assignment';fromName:string|null;toName:string|null}
  |{kind:'dnc';doNotContact:boolean;reason:string|null}
  |{kind:'referral';referred:boolean}
+ /** Smoke N4: from the commercial journal (`account_created`, `contact_created`, `contact_updated`). */
+ |{kind:'business_created';actorName:string|null}
+ |{kind:'person';added:boolean;personName:string|null;actorName:string|null}
  |{kind:'task_created';taskId:string;title:string;dueDate:string;taskKind:string}
  |{kind:'task_postponed';taskId:string;title:string;fromDate:string;toDate:string;reasonCode:string;reasonText:string|null}
 );

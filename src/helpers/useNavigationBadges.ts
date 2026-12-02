@@ -3,6 +3,7 @@ import { getHome, type OutputType as HomeOutput } from '../endpoints/home_GET.sc
 import { getAdminReview } from '../endpoints/admin_review.schema';
 import { getProfile } from '../endpoints/profile_GET.schema';
 import type { NavigationBadge } from './appNavigation';
+import { normalizeUserSex } from './userSex';
 
 /** Query key of Inicio; the shell badges read the same cache entry. */
 export const HOME_QUERY_KEY = ['home'] as const;
@@ -21,7 +22,7 @@ export function navigationBadgeCounts({ home, reviewCount }: { home?: Pick<HomeO
 export const badgeText = ({ count }: { count: number }): string | null => count <= 0 ? null : count > 99 ? '99+' : String(count);
 
 /** Role line of the sidebar footer and «Más»: «Admin», or «Vendedora»/«Vendedor» from `users.sex` (unknown → «Vendedor»). */
-export const roleLabel = ({ role, sex }: { role: 'admin' | 'user'; sex?: string | null }): string => role === 'admin' ? 'Admin' : sex === 'femenino' ? 'Vendedora' : 'Vendedor';
+export const roleLabel = ({ role, sex }: { role: 'admin' | 'user'; sex?: string | null }): string => role === 'admin' ? 'Admin' : normalizeUserSex(sex) === 'femenino' ? 'Vendedora' : 'Vendedor';
 
 /** Live badge counts for the shell; refreshes every two minutes and on focus. */
 export function useNavigationBadges({ enabled, isAdmin }: { enabled: boolean; isAdmin: boolean }): Record<NavigationBadge, number> {

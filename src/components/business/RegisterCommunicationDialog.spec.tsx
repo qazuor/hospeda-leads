@@ -22,6 +22,12 @@ beforeEach(() => { window.matchMedia = vi.fn().mockImplementation(query => ({ ma
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('RegisterCommunicationDialog', () => {
+  it('starts with «Otro» on a business without phone and says why Guardar is off (smoke N16)', () => {
+    show({ phoneless: true });
+    expect(screen.getByRole('button', { name: 'Otro', pressed: true })).toBeTruthy();
+    expect(screen.getByText('Para guardar: elegí qué pasó.')).toBeTruthy();
+  });
+
   it('preselects Llamada when opened from Llamar and needs an outcome before saving', () => {
     // Arrange + Act
     show({ openedFrom: 'call' });

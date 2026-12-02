@@ -76,6 +76,12 @@ try{
  await write(other,{action:'edit',id:draft.id,revision:edited.revision,subject:'',body:'Ajeno'},403);
  const opened=await write<{message:Message}|Message>(seller,{action:'dispatch',id:draft.id,revision:edited.revision,confirm:true});
  const openedStatus=(await sql<{status:string}>`SELECT status FROM crm_messages WHERE id=${draft.id}::uuid`.execute(db)).rows[0].status;assert.equal(openedStatus,'whatsapp_opened',JSON.stringify(opened).slice(0,200));
+ // B-2: the business landline used as WhatsApp fallback opens as stored (no mobile 9); the business WhatsApp gets the 9.
+ const wa=async(phones:{telefono?:string;whatsapp?:string})=>{const id=await makeAccount({assignedUserEmail:seller.email,telefono:phones.telefono});if(phones.whatsapp)await db.updateTable('crmAccounts').set({whatsapp:phones.whatsapp}).where('id','=',id).execute();
+  const d=await write<Message>(seller,general(id));const e=await write<Message>(seller,{action:'edit',id:d.id,revision:d.revision,subject:'',body:'Hola'});
+  return JSON.stringify(await write(seller,{action:'dispatch',id:d.id,revision:e.revision,confirm:true}));};
+ assert.match(await wa({telefono:'03447 421180'}),/wa\.me\/543447421180\?/,'landline: no 9');
+ assert.match(await wa({telefono:'03447 421180',whatsapp:'3447 600700'}),/wa\.me\/5493447600700\?/,'business WhatsApp: 9 added');
  const toCancel=await write(seller,general(contacted,{purpose:'resume'}));
  await write(seller,{action:'cancel_draft',id:toCancel.id,revision:toCancel.revision+1},409);await write(seller,{action:'cancel_draft',id:toCancel.id,revision:toCancel.revision});
  assert(!(await detail(seller,contacted)).messages.some(m=>m.id===toCancel.id&&m.status==='draft'),'A cancelled draft leaves the list');

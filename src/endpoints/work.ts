@@ -14,6 +14,8 @@ import {createNotice} from '../helpers/notices';
 import {monthGrid,postponeError,taskBucketFor,taskContext,weekEnd} from '../helpers/taskList';
 import {TASK_SAVE_CONFLICT_MESSAGE,TASK_SAVE_STALE_PAGE_MESSAGE,sameTaskVersion} from '../helpers/taskSaveConflict';
 import {WorkflowError,assertAdmin,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
+import {formatTaskDay} from '../helpers/communicationOutcome';
+import {acceptedInvitation} from '../helpers/operationalUsersSql';
 import {workMutation,workQuery,type WorkCounts,type WorkData,type WorkMutation,type WorkResult,type WorkTask} from './work.schema';
 
 /**
@@ -87,7 +89,7 @@ async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise
  });
  const [types,assignableUsers]=await Promise.all([
   db.selectFrom('crmWorkTypes').selectAll().orderBy('name').execute(),
-  user.role==='admin'?db.selectFrom('users').select(['email','displayName','role']).where('deactivatedAt','is',null).orderBy('displayName').execute():Promise.resolve([]),
+  user.role==='admin'?db.selectFrom('users').select(['email','displayName','role']).where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').execute():Promise.resolve([]),
  ]);
  return {view:input.view,tasks,counts,total,page,pageSize,...extra,types,assignableUsers:assignableUsers.map(u=>({email:u.email,displayName:u.displayName,role:u.role==='admin'?'admin':'user'}))};
 }
@@ -130,7 +132,7 @@ async function resolveAssignees(trx:Trx,{user,assignees}:{user:Actor;assignees:s
  const own=Array.isArray(assignees)&&assignees.length===1&&assignees[0]===user.email;
  if(!own)assertAdmin({user,message:'Solo un administrador puede asignar tareas a otras personas.'});
  if(assignees==='all_sellers'){
-  const sellers=(await trx.selectFrom('users').select('email').where('role','=','user').where('deactivatedAt','is',null).orderBy('email').execute()).map(row=>row.email);
+  const sellers=(await trx.selectFrom('users').select('email').where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('email').execute()).map(row=>row.email);
   if(!sellers.length)throw new WorkflowError('No hay vendedores activos para asignar la tarea.',400);
   return sellers;
  }
@@ -181,7 +183,7 @@ async function createTasks(trx:Trx,user:Actor,input:Extract<WorkMutation,{action
   ids.push(String(row.id));
   // «Del admin»: the notice never names the admin.
   if(origin==='admin')await createNotice(trx,{userEmail:assignee,kind:'task_assigned',accountId:input.accountId??null,link:'/tasks',
-   title:`Tenés una tarea nueva del admin: ${input.title}`,body:account?`${account.nombre} · ${businessCode(account.id)} · para el ${input.dueDate}`:`Tarea general · para el ${input.dueDate}`});
+   title:`Tenés una tarea nueva del admin: ${input.title}`,body:account?`${account.nombre} · ${businessCode(account.id)} · para el ${formatTaskDay({day:input.dueDate})}`:`Tarea general · para el ${formatTaskDay({day:input.dueDate})}`});
  }
  return {id:ids[0]!,ids,batchId};
 }
@@ -208,7 +210,7 @@ async function editTask(trx:Trx,user:Actor,input:Extract<WorkMutation,{action:'t
  if(input.dueDate<localDay()&&input.dueDate!==calendarDay(task.dueDate))throw new WorkflowError('Elegí hoy o una fecha posterior.',400);
  await trx.updateTable('crmTasks').set({...fields,updatedAt:sql`now()`}).where('id','=',String(task.id)).execute();
  if(assignee!==task.assignedUserEmail&&origin==='admin')await createNotice(trx,{userEmail:assignee,kind:'task_assigned',accountId:task.accountId==null?null:String(task.accountId),link:'/tasks',
-  title:`Tenés una tarea nueva del admin: ${input.title}`,body:account?`${account.nombre} · ${businessCode(account.id)} · para el ${input.dueDate}`:`Tarea general · para el ${input.dueDate}`});
+  title:`Tenés una tarea nueva del admin: ${input.title}`,body:account?`${account.nombre} · ${businessCode(account.id)} · para el ${formatTaskDay({day:input.dueDate})}`:`Tarea general · para el ${formatTaskDay({day:input.dueDate})}`});
  return {id:String(task.id)};
 }
 

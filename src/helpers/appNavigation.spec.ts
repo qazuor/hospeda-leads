@@ -49,7 +49,7 @@ describe('app navigation (spec 111 §Navegación)',()=>{
   expect(breadcrumbTrail({pathname:'/accounts/new',search:'',isAdmin:false})).toEqual([{label:'Mis negocios',url:'/accounts'},{label:'Agregar negocio'}]);
   expect(breadcrumbTrail({pathname:'/accounts',search:'?adminTool=import',isAdmin:true})).toEqual([{label:'Administración',url:'/admin'},{label:'Importar negocios'}]);
   expect(breadcrumbTrail({pathname:'/admin',search:'',isAdmin:true})).toEqual([{label:'Administración'}]);
-  expect(breadcrumbTrail({pathname:'/userscript',search:'',isAdmin:false})).toEqual([{label:'Configuración',url:'/settings'},{label:'User script de WhatsApp'}]);
+  expect(breadcrumbTrail({pathname:'/userscript',search:'',isAdmin:false})).toEqual([{label:'Configuración',url:'/settings'},{label:'Script de WhatsApp'}]);
   expect(breadcrumbTrail({pathname:'/library',search:'',isAdmin:true})).toEqual([{label:'Hospeda CRM'}]);
  });
  it('names sections for the mobile header and the document title',()=>{

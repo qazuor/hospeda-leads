@@ -60,14 +60,16 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
     WHEN j.action IN ('business_verified','business_unverified') THEN 'verified'
     WHEN j.action='contact_policy' THEN 'dnc'
     WHEN j.action='leandro_referral_changed' THEN 'referral'
+    WHEN j.action='account_created' THEN 'business_created'
+    WHEN j.action IN ('contact_created','contact_updated') THEN 'person'
     ELSE 'assignment' END,
    j.created_at,j.actor_email,
    jsonb_build_object('from',j.metadata->'before'->>'status','to',j.metadata->'after'->>'status','origin',j.metadata->>'origin','actorRole',j.metadata->>'actor_role','cause',j.metadata->>'cause',
     'verified',j.action='business_verified','doNotContact',(j.metadata->'after'->>'do_not_contact')::boolean,'referred',(j.metadata->'after'->>'referred_to_leandro')::boolean,
-    'fromEmail',${ASSIGNEE_BEFORE},'toEmail',${ASSIGNEE_AFTER})
+    'fromEmail',${ASSIGNEE_BEFORE},'toEmail',${ASSIGNEE_AFTER},'added',j.action='contact_created','personName',j.metadata->'after'->>'name')
   FROM crm_commercial_journal j WHERE ${inFamily('j.account_id',family)} AND (
    (j.action IN ('business_status_changed','converted_to_client','client_unmarked') AND j.metadata->'before' ? 'status')
-   OR j.action IN ('business_verified','business_unverified','contact_policy','leandro_referral_changed')
+   OR j.action IN ('business_verified','business_unverified','contact_policy','leandro_referral_changed','account_created','contact_created','contact_updated')
    OR (j.action='account_updated' AND jsonb_typeof(j.metadata->'after')='object' AND ${ASSIGNEE_BEFORE} IS DISTINCT FROM ${ASSIGNEE_AFTER}))
   UNION ALL
   SELECT 'task:'||t.id::text,'task_created',t.created_at,t.created_by_email,jsonb_build_object('taskId',t.id::text,'title',t.title,'dueDate',t.due_date::text,'taskKind',t.kind)
@@ -104,6 +106,8 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    case 'verified':return {...base,kind:'verified',verified:d.verified===true,actorName:visibleName(row.actorEmail)};
    case 'dnc':return {...base,kind:'dnc',doNotContact:d.doNotContact===true,reason:text(d.cause)};
    case 'referral':return {...base,kind:'referral',referred:d.referred===true};
+   case 'business_created':return {...base,kind:'business_created',actorName:visibleName(row.actorEmail)};
+   case 'person':return {...base,kind:'person',added:d.added===true,personName:text(d.personName),actorName:visibleName(row.actorEmail)};
    case 'assignment':return {...base,kind:'assignment',fromName:d.fromEmail?visibleName(d.fromEmail)??'otro usuario':null,toName:d.toEmail?visibleName(d.toEmail)??'otro usuario':null};
    case 'task_created':return {...base,kind:'task_created',taskId:text(d.taskId)??'',title:text(d.title)??'',dueDate:text(d.dueDate)??'',taskKind:text(d.taskKind)??'manual'};
    case 'task_postponed':return {...base,kind:'task_postponed',taskId:text(d.taskId)??'',title:text(d.title)??'',fromDate:text(d.fromDate)??'',toDate:text(d.toDate)??'',reasonCode:text(d.reasonCode)??'other',reasonText:text(d.reasonText)};

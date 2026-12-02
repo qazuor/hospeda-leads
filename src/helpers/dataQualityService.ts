@@ -15,6 +15,7 @@ import {setWorkActor} from './workAudit';
 import type {User} from './User';
 import {loadSellerGroups,effectiveSellerEmail,isActiveSellerGroupMember} from './accountSellerGroups';
 import {parseClassificationImport} from './classificationImport';
+import {mergeSelectionsWithDefaults} from './mergeSelections';
 export class QualityForbidden extends Error{}
 export class QualityConflict extends Error{}
 export class QualityValidation extends Error{}
@@ -179,8 +180,9 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    if(latestIds.rows.some(r=>!lockedIds.includes(r.id)))throw new QualityConflict('Cambió el negocio o sus relaciones. Revisá un nuevo preview antes de fusionar.');
    const p=await mergePreview(trx,input.sourceId,input.destinationId);
    if(p.token!==input.token)throw new QualityConflict('Cambió el negocio o sus relaciones. Revisá un nuevo preview antes de fusionar.');
-   if(businessFields.some(f=>!['tipo','subtipo'].includes(f)&&!input.selections[f]))throw new QualityValidation('Elegí el valor de cada campo.');
-   const fields=Object.fromEntries(businessFields.filter(f=>!['tipo','subtipo'].includes(f)).map(f=>[f,p[input.selections[f]!][f]]));
+   const selections=mergeSelectionsWithDefaults({selections:input.selections});
+   if(businessFields.some(f=>!['tipo','subtipo'].includes(f)&&!selections[f]))throw new QualityValidation('Elegí el valor de cada campo.');
+   const fields=Object.fromEntries(businessFields.filter(f=>!['tipo','subtipo'].includes(f)).map(f=>[f,p[selections[f]!][f]]));
    const group=p.sellerGroup as {groupId:string;members:Array<{id:string}>;destinationTakesSourcePlace:boolean}|null;
    if(group){
     const memberIds=group.members.map(m=>m.id);

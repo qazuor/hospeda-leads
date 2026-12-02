@@ -111,7 +111,7 @@ export function SalesMaterialPanel({admin,selectedId,header}:{admin:boolean;sele
   {/* Owner request: search, filters and the view toggle stay pinned under the app header while the list scrolls. */}
   <div className={styles.stickyBar} data-testid="material-sticky-bar"><SalesMaterialFiltersBar admin={admin} categories={q.data?.categories??[]} verticals={q.data?.verticals??[]} value={filters} onChange={setFilters}/>
   <SegmentedControl className={styles.viewToggle} aria-label="Vista del material de venta" value={view} onChange={v=>setView(v as 'grid'|'list')} data={[{value:'grid',label:'Tarjetas'},{value:'list',label:'Lista'}]}/></div>
-  {limits&&!limits.storageConfigured&&<p className={styles.warning} role="note">Almacenamiento no configurado. Los archivos no se pueden subir ni abrir hasta que un administrador cargue las variables R2 en el servidor. Los enlaces externos siguen funcionando.</p>}
+  {limits&&!limits.storageConfigured&&<p className={styles.warning} role="note">{admin?'Almacenamiento no configurado. Los archivos no se pueden subir ni abrir hasta que un administrador cargue las variables R2 en el servidor. Los enlaces externos siguen funcionando.':'Por ahora los archivos no se pueden abrir. Los enlaces externos siguen funcionando.'}</p>}
   {pending&&<p role="status" className={styles.status}><Loader size="xs" aria-hidden="true"/>{pending}</p>}{error&&<p role="alert" className={styles.error}>{error}</p>}
   {q.isPending?<QueryLoadingNotice>Cargando material de venta…</QueryLoadingNotice>:!q.data?<QueryErrorNotice error={q.error!} onRetry={q.refetch} busy={q.isFetching} label="Reintentar material"/>:<>
    {q.error&&<QueryErrorNotice error={q.error} onRetry={q.refetch} busy={q.isFetching} label="Reintentar material"/>}

@@ -46,7 +46,11 @@ try{
  assert.equal(expectStatus(await register(seller,{accountId:fresh,how:'call',outcome:'talked',next:{kind:'date',date:addDaysTo(today,-1)}}),400,'past').code,'PAST_DATE');
 
  // Vendido: sold_pending, pending sale and «Preguntarle cómo le va» at +7; a second Vendido is not allowed from sold_pending.
+ // Owner decision N6: «Vendido» keeps the business's pending contact tasks while the sale waits for the admin.
+ const contactTasks=async()=>(await db.selectFrom('crmTasks').select('id').where('accountId','=',fresh).where('status','=','pending').where('kind','in',['next_contact','retake']).orderBy('id').execute()).map(t=>String(t.id));
+ const beforeSold=await contactTasks();assert.ok(beforeSold.length>0,'the business has a pending contact task before Vendido');
  const sold=expectStatus(await register(seller,{accountId:fresh,how:'in_person',outcome:'sold',next:{kind:'none'}}),200,'sold');
+ assert.deepEqual(await contactTasks(),beforeSold,'Vendido keeps the pending tasks');
  assert.equal(sold.status,'sold_pending');assert.ok(sold.saleId);assert.equal(sold.createdTask?.title,'Preguntarle cómo le va');assert.equal(sold.createdTask?.dueDate,addDaysTo(today,7));
  const sale=await db.selectFrom('crmAccountSales').select(['status','previousStatus','sellerEmail']).where('id','=',sold.saleId!).executeTakeFirstOrThrow();
  assert.deepEqual([sale.status,sale.previousStatus,sale.sellerEmail],['pending','interested',seller.email]);

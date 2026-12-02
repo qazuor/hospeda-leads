@@ -1,8 +1,10 @@
 import {sql,type Selectable,type Transaction} from 'kysely';
 import type {CrmAccounts,DB} from './schema';
 import {isSalePreviousStatus,businessStatusLabels,type BusinessStatus} from './businessStatus';
-import {SOLD_FOLLOWUP_DAYS} from './communicationOutcome';
+import {SALE_REJECTED_RETAKE_TITLE,SOLD_FOLLOWUP_DAYS,formatTaskDay} from './communicationOutcome';
+import {localDay} from './workDates';
 import {createNotice} from './notices';
+import {acceptedInvitation} from './operationalUsersSql';
 import {WorkflowError} from './workflowHttp';
 
 /**
@@ -29,6 +31,8 @@ export const businessCode=(id:string|number|bigint):string=>`H${id}`;
 export const effectiveOwnerEmail=(account:Pick<AccountRow,'assignedUserEmail'|'referredToLeandro'|'referredOriginalOwnerEmail'>):string|null=>account.referredToLeandro?account.referredOriginalOwnerEmail??account.assignedUserEmail:account.assignedUserEmail;
 
 /** Automatic task kinds that follow the responsible when it changes (§Casos borde, Reasignación). */
+/** A free text as one sentence ending in a single period (a reason typed with its own «.» never reads «todavía.. Volvió»). */
+export const sentence=({text}:{text:string}):string=>`${text.trim().replace(/[.\s]+$/,'')}.`;
 export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup'] as const;
 /** Task type used for automatic tasks. */
 const AUTOMATIC_TASK_TYPE='followup';
@@ -83,28 +87,70 @@ export async function createPendingSale(trx:Trx,{account,previousStatus,sellerEm
  return {saleId:String(sale.id),task};
 }
 
+/** Contact tasks a sale review cancels (owner decision N6): on confirm, or with «Cancelar sus tareas» while the sale is pending. */
+export const SALE_REVIEW_TASK_KINDS=['next_contact','retake'] as const;
+/** Result of the contact tasks cancelled when the admin confirms the sale. */
+export const SALE_CONFIRMED_TASK_RESULT='Se canceló porque el admin confirmó la venta';
+/** Result of the contact tasks the admin cancelled from «Para revisar» while the sale is pending. */
+export const SALE_REVIEW_TASK_RESULT='El admin canceló las tareas mientras revisa la venta';
 /** Result written on the «Preguntarle cómo le va» task when the admin rejects the sale. */
 export const SALE_REJECTED_TASK_RESULT='Se canceló porque el admin rechazó la venta';
 
-/**
- * Admin decision on a pending sale. Confirm: sale `confirmed`, business → Cliente (origin `sale_confirmed`). Reject: sale `rejected` with the
- * reason, business back to `previous_status` (origin `sale_rejected`, the reason as cause), the pending follow-up task cancelled. Either way the
- * seller gets `sale_decided`. A sale that is not pending is a 409. Locks the sale and its business.
- */
-export async function decideSale(trx:Trx,{saleId,action,reason,actor}:{saleId:string;action:'confirm'|'reject';reason?:string;actor:{email:string}}):Promise<{accountId:string;status:BusinessStatus}> {
- const sale=await trx.selectFrom('crmAccountSales').selectAll().where('id','=',saleId).forUpdate().executeTakeFirst();
- if(!sale)throw new WorkflowError('No encontramos esa venta.',404);
- await sql`SELECT id FROM crm_accounts WHERE id=${sale.accountId} FOR UPDATE`.execute(trx);
+/** Locks a pending sale in the order every sale path uses: its business first, then the sale (B-4: no deadlock between paths). */
+async function lockPendingSale(trx:Trx,{saleId}:{saleId:string}) {
+ const found=await trx.selectFrom('crmAccountSales').select('accountId').where('id','=',saleId).executeTakeFirst();
+ if(!found)throw new WorkflowError('No encontramos esa venta.',404);
+ await sql`SELECT id FROM crm_accounts WHERE id=${found.accountId} FOR UPDATE`.execute(trx);
+ const sale=await trx.selectFrom('crmAccountSales').selectAll().where('id','=',saleId).forUpdate().executeTakeFirstOrThrow();
  if(sale.status!=='pending')throw new WorkflowError('Esta venta ya se decidió.',409,'SALE_ALREADY_DECIDED');
+ return sale;
+}
+
+/** «Cancelar sus tareas» of a pending sale (owner decision N6): cancels the business's contact tasks; the sale stays pending. Idempotent. */
+export async function cancelSaleReviewTasks(trx:Trx,{saleId}:{saleId:string}):Promise<{accountId:string;cancelled:string[]}> {
+ const sale=await lockPendingSale(trx,{saleId});
+ return {accountId:String(sale.accountId),cancelled:await cancelTasksOfKinds(trx,{accountId:String(sale.accountId),kinds:SALE_REVIEW_TASK_KINDS,result:SALE_REVIEW_TASK_RESULT})};
+}
+
+/** Who picks a rejected sale up again (B-5): the effective responsible when it is an active seller who accepted the invitation, else the seller of the sale. */
+async function retakeOwner(trx:Trx,{account,sellerEmail}:{account:AccountRow;sellerEmail:string|null}):Promise<string|null> {
+ const owner=effectiveOwnerEmail(account);
+ if(owner){const active=await trx.selectFrom('users').select('email').where('email','=',owner).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).executeTakeFirst();if(active)return owner;}
+ return sellerEmail??owner;
+}
+
+/**
+ * Admin decision on a pending sale. Confirm: sale `confirmed`, business → Cliente (origin `sale_confirmed`), its contact tasks cancelled.
+ * Reject (reason and `retakeOn` required, not before today): sale `rejected`, business back to `status` (default `previous_status`; origin
+ * `sale_rejected`, the reason as cause), the follow-up task cancelled and the «Retomar» step for the seller: an existing pending
+ * `next_contact` task moves to that day with the reason appended, otherwise a new admin task. The confirm notice goes to the seller of the sale;
+ * the reject notice to the same person as the task. A sale that is not pending is a 409. Locks the business, then the sale.
+ */
+export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:target,today=localDay(),actor}:{saleId:string;action:'confirm'|'reject';reason?:string;/** Reject: day of the «Retomar» step (not before today). */retakeOn?:string;/** Reject: status to return to (a pre-sale status). */status?:BusinessStatus;today?:string;actor:{email:string}}):Promise<{accountId:string;status:BusinessStatus;retakeTask?:CreatedTask}> {
+ const sale=await lockPendingSale(trx,{saleId});
  if(action==='reject'&&!(reason&&reason.trim().length>=3))throw new WorkflowError('Escribí el motivo del rechazo (al menos 3 caracteres).',400);
+ if(action==='reject'&&!retakeOn)throw new WorkflowError('Elegí cuándo retomar.',400,'RETAKE_REQUIRED');
+ if(action==='reject'&&retakeOn!<today)throw new WorkflowError('La fecha para retomar no puede ser anterior a hoy.',400,'RETAKE_IN_PAST');
+ if(action==='reject'&&target&&!isSalePreviousStatus(target))throw new WorkflowError('Elegí un estado anterior a la venta.',400);
  const account=await trx.selectFrom('crmAccounts').selectAll().where('id','=',String(sale.accountId)).executeTakeFirstOrThrow();
- const status:BusinessStatus=action==='confirm'?'client':sale.previousStatus;
+ const status:BusinessStatus=action==='confirm'?'client':target??sale.previousStatus;
  await setStateChangeOrigin(trx,{origin:action==='confirm'?'sale_confirmed':'sale_rejected',cause:action==='reject'?reason!.trim():null});
  await trx.updateTable('crmAccountSales').set({status:action==='confirm'?'confirmed':'rejected',decidedByEmail:actor.email,decidedAt:sql`now()`,rejectReason:action==='reject'?reason!.trim():null}).where('id','=',saleId).execute();
  if(account.status!==status)await trx.updateTable('crmAccounts').set({status,updatedAt:sql`now()`}).where('id','=',String(account.id)).execute();
- if(action==='reject')await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:['sold_followup'],result:SALE_REJECTED_TASK_RESULT});
- await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
-  title:action==='confirm'?`El admin confirmó la venta de ${account.nombre}`:`El admin rechazó la venta de ${account.nombre}`,
-  body:action==='confirm'?`${businessCode(account.id)} ya es Cliente.`:`Motivo: ${reason!.trim()}. Volvió a ${businessStatusLabels[status]}.`});
- return {accountId:String(account.id),status};
+ if(action==='confirm'){
+  await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:SALE_REVIEW_TASK_KINDS,result:SALE_CONFIRMED_TASK_RESULT});
+  if(sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin confirmó la venta de ${account.nombre}`,body:`${businessCode(account.id)} ya es Cliente.`});
+  return {accountId:String(account.id),status};
+ }
+ await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:['sold_followup'],result:SALE_REJECTED_TASK_RESULT});
+ const owner=await retakeOwner(trx,{account,sellerEmail:sale.sellerEmail});
+ const why=`Motivo del admin: ${sentence({text:reason!})}`;
+ const existing=await trx.selectFrom('crmTasks').select(['id','description']).where('accountId','=',String(account.id)).where('status','=','pending').where('deletedAt','is',null).where('kind','=','next_contact').orderBy('dueDate').orderBy('id').executeTakeFirst();
+ const row=existing
+  ?await trx.updateTable('crmTasks').set({dueDate:retakeOn!,description:[existing.description?.trim(),why].filter(Boolean).join('\n'),updatedAt:sql`now()`}).where('id','=',existing.id).returning(['id','title','dueDate']).executeTakeFirstOrThrow()
+  :await trx.insertInto('crmTasks').values({accountId:String(account.id),title:SALE_REJECTED_RETAKE_TITLE,description:why,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:owner,dueDate:retakeOn!,kind:'manual',origin:'admin',createdByEmail:actor.email}).returning(['id','title','dueDate']).executeTakeFirstOrThrow();
+ const retakeTask:CreatedTask={id:String(row.id),title:row.title,dueDate:dayText(row.dueDate)};
+ if(owner)await createNotice(trx,{userEmail:owner,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin rechazó la venta de ${account.nombre}`,
+  body:`Motivo: ${sentence({text:reason!})} Volvió a ${businessStatusLabels[status]}. Te dejamos la tarea «${retakeTask.title}» para el ${formatTaskDay({day:retakeTask.dueDate})}.`});
+ return {accountId:String(account.id),status,retakeTask};
 }

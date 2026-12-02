@@ -26,7 +26,7 @@ const parseJsonArray=(value:unknown):unknown[]=>{
 const jsonArraySchema=<T extends z.ZodTypeAny>(item:T)=>z.preprocess(parseJsonArray,z.array(item).max(100)).default([]);
 const textField=z.enum([
   "nombre","contactName","email","telefono","contactPhone","contactEmail","whatsapp","sitioWeb","urlGmap","perfilInstagram","perfilFacebook",
-  "perfilAirbnb","perfilBooking","perfilTurismoEntreRios","resultadoUltimoContacto","fuenteReferencia","archivoAdjunto"
+  "perfilAirbnb","perfilBooking","perfilTurismoEntreRios","perfilMercadoLibre","resultadoUltimoContacto","fuenteReferencia","archivoAdjunto"
 ]);
 const textMode=z.enum(["contains","not_contains","equals","not_equals","empty","not_empty"]);
 const dateField=z.enum(["fechaCreacion","fechaUltimoContacto","fechaProximaAccion","createdAt","updatedAt"]);
@@ -34,7 +34,7 @@ const dateField=z.enum(["fechaCreacion","fechaUltimoContacto","fechaProximaAccio
 export const advancedFilterField=z.enum([
   "id","nombre","contactName","assignedUserEmail","tipo","subtipo","ciudad","businessStatus",
   "suscripcion","email","telefono","contactPhone","contactEmail","whatsapp","sitioWeb","urlGmap","perfilInstagram","perfilFacebook","perfilAirbnb",
-  "perfilBooking","perfilTurismoEntreRios","origen","fechaCreacion","fechaUltimoContacto","fechaProximaAccion",
+  "perfilBooking","perfilTurismoEntreRios","perfilMercadoLibre","origen","fechaCreacion","fechaUltimoContacto","fechaProximaAccion",
   "fuenteReferencia","createdAt","updatedAt","notes","deletedAt","verified","noAnswerStreak","doNotContact"
 ]);
 export const advancedFilterOperator=z.enum([
@@ -105,7 +105,7 @@ export const schema=z.object({
   sortBy:z.enum([
     "id","nombre","contactName","tipo","subtipo","commercialProfile","ciudad","estado","businessStatus","reviewStatus","suscripcion","email","telefono","contactPhone","contactEmail","whatsapp","assignedUserEmail",
     "sitioWeb","urlGmap","perfilInstagram","perfilFacebook","perfilAirbnb","perfilBooking",
-    "perfilTurismoEntreRios","origen","quienCargo","asignadoA","fechaCreacion","fechaUltimoContacto",
+    "perfilTurismoEntreRios","perfilMercadoLibre","origen","quienCargo","asignadoA","fechaCreacion","fechaUltimoContacto",
     "medioContactoPreferido","resultadoUltimoContacto","prioridad","fechaProximaAccion",
     "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt",
     /* Spec 111 */"verified","noAnswerStreak"

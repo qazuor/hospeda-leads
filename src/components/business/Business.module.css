@@ -68,6 +68,8 @@
 .opt:hover:not(:disabled){border-color:var(--primary)}.opt:disabled{opacity:.6;cursor:not-allowed}
 .optOn,.optOn:hover{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
 .field{display:grid;gap:6px;font-size:14px;font-weight:600}
+.checkField{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.field select{min-height:40px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface,#fff);font:inherit;font-weight:400}
 .errorBox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--tone-red-soft);color:var(--tone-red-ink);font-size:14px;font-weight:600}
 .errorText{margin:0;color:var(--tone-red-ink);font-size:14px}
 .dialogFoot{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;position:sticky;bottom:0;background:var(--card);padding-top:8px}

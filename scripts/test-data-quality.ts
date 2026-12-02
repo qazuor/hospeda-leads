@@ -15,6 +15,7 @@ assert.equal(process.env.CRM_TEST_DATABASE,'1','Use disposable DB');
 const stamp=Date.now();
 async function identity(role:'admin'|'user'){
  const u=await db.insertInto('users').values({email:`quality-${role}-${stamp}@example.com`,displayName:'Quality '+role,role}).returningAll().executeTakeFirstOrThrow();
+ await db.insertInto('userPasswords').values({userId:u.id,passwordHash:'test-only'}).execute();// B-7: an active responsible accepted the invitation (has a password).
  const session={id:u.email,createdAt:Date.now(),lastAccessed:Date.now()};await db.insertInto('sessions').values({id:session.id,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();const r=new Response();await setServerSession(r,session);return {user:u,cookie:r.headers.get('set-cookie')!.split(';')[0]};
 }
  const admin=await identity('admin'),user=await identity('user');

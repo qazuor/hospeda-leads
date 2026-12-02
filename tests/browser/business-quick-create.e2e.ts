@@ -35,13 +35,13 @@ test('a seller is blocked by similar and No contactar businesses and creates a n
   await expect(seller.getByRole('heading',{name:'Nuevo negocio',exact:true})).toBeVisible();await expect(seller.getByRole('textbox',{name:'Nombre *',exact:true})).toHaveValue(fresh);
   await seller.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await seller.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Gastronomía');
   await seller.getByRole('textbox',{name:'Teléfono / WhatsApp',exact:true}).fill(freshPhone);
-  await seller.getByRole('textbox',{name:'Nombre de la persona (opcional)',exact:true}).fill('Carlos');await seller.getByRole('textbox',{name:'Rol (opcional)',exact:true}).fill('Dueño');
+  await seller.getByRole('textbox',{name:'Nombre de la persona (opcional)',exact:true}).fill('Carlos');await seller.getByRole('combobox',{name:'Cargo (opcional)',exact:true}).selectOption('Propietario/a');
   await seller.getByRole('button',{name:'Crear negocio',exact:true}).click();
   await expect(seller).toHaveURL(/\/accounts\/\d+$/);await expect(seller.getByRole('heading',{level:1,name:new RegExp(fresh)})).toBeVisible();
   const id=new URL(seller.url()).pathname.split('/').pop()!;
   const detail=await get<{account:{status:string;verified:boolean;assignedUserEmail:string|null;ciudad:string|null;classifications:{tipo:string}[]};contacts:{name:string;position:string|null;isPrimary:boolean}[]}>({page:seller,path:'commercial?accountId='+id});
   expect(detail.account).toMatchObject({status:'new',verified:true,assignedUserEmail:SELLER.email,ciudad:'Colón'});expect(detail.account.classifications.map(c=>c.tipo)).toEqual(['Gastronomía']);
-  expect(detail.contacts).toEqual([expect.objectContaining({name:'Carlos',position:'Dueño',isPrimary:true})]);
+  expect(detail.contacts).toEqual([expect.objectContaining({name:'Carlos',position:'Propietario/a',isPrimary:true})]);
  }finally{await seller.close();}
 });
 

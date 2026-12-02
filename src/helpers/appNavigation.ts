@@ -90,7 +90,7 @@ export type Breadcrumb = { label: string; url?: string };
 export function breadcrumbTrail({ pathname, search, isAdmin, pageLabel }: { pathname: string; search: string; isAdmin: boolean; pageLabel?: string | null }): Breadcrumb[] {
   const adminTool = isAdmin ? adminNavigation.find(item => item.url !== '/admin' && isNavigationActive({ url: item.url, pathname, search })) : undefined;
   if (adminTool) return [{ label: adminEntry.label, url: adminEntry.url }, { label: adminTool.label }];
-  if (pathname === '/userscript') return [{ label: 'Configuración', url: '/settings' }, { label: 'User script de WhatsApp' }];
+  if (pathname === '/userscript') return [{ label: 'Configuración', url: '/settings' }, { label: 'Script de WhatsApp' }];
   if (pathname === '/accounts/new') return [{ label: VOCAB.myBusinesses, url: '/accounts' }, { label: VOCAB.addBusiness }];
   if (pathname.startsWith('/accounts/')) return [{ label: VOCAB.myBusinesses, url: '/accounts' }, { label: pageLabel || 'Ficha' }];
   const section = sectionTitle({ pathname });

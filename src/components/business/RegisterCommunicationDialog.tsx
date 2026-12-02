@@ -36,10 +36,10 @@ export function savedSummary({ result }: { result: RegisterResult }): string {
  * an optional note and the live summary. Desktop dialog, full-screen sheet on phones. One `requestKey` per opening: «Reintentar» resends
  * the same key, so an uncertain answer never registers twice; on error everything chosen and typed stays.
  */
-export function RegisterCommunicationDialog({ target, openedFrom = 'general', fromTaskId, onClose, onReload }: { target: RegisterTarget; openedFrom?: 'whatsapp' | 'call' | 'general'; fromTaskId?: string; onClose: () => void; /** Reloads the record after a 409 (the status changed meanwhile). */ onReload?: () => void }) {
+export function RegisterCommunicationDialog({ target, openedFrom = 'general', phoneless = false, fromTaskId, onClose, onReload }: { target: RegisterTarget; openedFrom?: 'whatsapp' | 'call' | 'general'; /** The business has no phone: «Otro» starts selected. */ phoneless?: boolean; fromTaskId?: string; onClose: () => void; /** Reloads the record after a 409 (the status changed meanwhile). */ onReload?: () => void }) {
   const queryClient = useQueryClient();
   const [requestKey] = React.useState(() => crypto.randomUUID());
-  const [how, setHow] = React.useState<CommunicationHow | null>(() => defaultHow({ openedFrom }));
+  const [how, setHow] = React.useState<CommunicationHow | null>(() => defaultHow({ openedFrom, phoneless }));
   const [outcome, setOutcome] = React.useState<CommunicationOutcome | null>(null);
   const [step3, setStep3] = React.useState<Step3 | null>(null);
   const [date, setDate] = React.useState('');
@@ -90,6 +90,7 @@ export function RegisterCommunicationDialog({ target, openedFrom = 'general', fr
       <label className={styles.field}>Nota (opcional)<Textarea value={note} maxLength={4000} rows={3} placeholder="Ej.: tiene 3 cabañas, quiere ver precios" onChange={event => setNote(event.target.value)} disabled={saving}/></label>
       {summary && <p className={`${styles.banner} ${outcome === 'sold' ? styles.bannerWarn : styles.bannerInfo}`} role="status"><Info size={18} aria-hidden="true"/><span>{summary}</span></p>}
       {error && <div role="alert" className={styles.errorBox}><span>{error.message}</span>{error.conflict && onReload && <Button size="sm" variant="outline" onClick={() => { setError(null); onReload(); }}>Cargar lo último</Button>}</div>}
+      {blocked && !saving && <p className={styles.muted} role="status">Para guardar: {blocked.charAt(0).toLowerCase() + blocked.slice(1)}</p>}
       <div className={styles.dialogFoot}>
         <Button variant="outline" onClick={onClose} disabled={saving} disabledReason="Estamos guardando la comunicación.">Cancelar</Button>
         <Button type="submit" size="lg" disabled={!!blocked || saving} disabledReason={saving ? 'Estamos guardando la comunicación.' : blocked}>{saving ? 'Guardando…' : error && !error.conflict ? 'Reintentar' : 'Guardar'}</Button>

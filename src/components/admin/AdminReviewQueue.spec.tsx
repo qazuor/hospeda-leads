@@ -8,7 +8,9 @@ import type {ReviewItem} from '../../endpoints/admin_review.schema';
 const mocks=vi.hoisted(()=>({get:vi.fn(),save:vi.fn()}));
 vi.mock('../../endpoints/admin_review.schema',async original=>({...await original<typeof import('../../endpoints/admin_review.schema')>(),getAdminReview:mocks.get,saveAdminReview:mocks.save}));
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}));
-import {AdminReviewQueue,reasonBlocked,reviewCardText} from './AdminReviewQueue';
+import {AdminReviewQueue,reasonBlocked,retakeBlocked,reviewCardText} from './AdminReviewQueue';
+import {nextBusinessDay} from '../../helpers/crmDates';
+import {localDay} from '../../helpers/workDates';
 
 const account={id:'12',code:'H12',name:'Café de la Plaza',city:'Concepción del Uruguay'};
 const sale:ReviewItem={kind:'sale',saleId:'3',account,sellerName:'Morena',soldAt:new Date('2026-11-27T15:00:00Z'),rubro:'Comer y salir'};
@@ -24,6 +26,10 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
  it('writes each card as the mockup does',()=>{
   expect(reviewCardText({item:sale})).toEqual({title:'Venta por confirmar',detail:'Morena la marcó como vendida el vie 27/11 · Comer y salir'});
   expect(reviewCardText({item:request}).detail).toBe('Morena lo pide · hoy lo tiene Lucía (último contacto hace 40 días)');
+  // Spec 111 smoke M3: a referral reaches the admin role through the queue, whoever the admin is.
+  const referral:ReviewItem={kind:'referral',account,sellerName:'Morena',note:'Quiere hablar con alguien de Hospeda',createdAt:new Date()};
+  expect(reviewCardText({item:referral})).toEqual({title:'Derivado al admin',detail:'Morena lo derivó al admin: «Quiere hablar con alguien de Hospeda». Cuando termines, quitá la derivación desde el negocio.'});
+  expect(reviewCardText({item:{...referral,sellerName:null,note:null} as ReviewItem}).detail).toBe('Lo derivaron al admin. Cuando termines, quitá la derivación desde el negocio.');
   expect(reviewCardText({item:{...request,ownerName:null} as ReviewItem}).detail).toBe('Morena lo pide · hoy no tiene responsable');
   expect(reviewCardText({item:report}).detail).toBe('Lucía avisa que el negocio no existe: «Cerró en 2025»');
   expect(reasonBlocked({text:'no',min:3})).toBe('Escribí el motivo (al menos 3 letras).');expect(reasonBlocked({text:'',min:0})).toBe('');
@@ -47,13 +53,29 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   fireEvent.click((await screen.findAllByRole('button',{name:'Rechazar'}))[0]!);
   const dialog=await screen.findByRole('dialog');
   const submit=within(dialog).getByRole('button',{name:'Rechazar venta'}) as HTMLButtonElement;expect(submit.disabled).toBe(true);
-  fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'  No pagó todavía '}});
+  fireEvent.change(dialog.querySelector('textarea')!,{target:{value:'  No pagó todavía '}});
   fireEvent.click(submit);
   expect((await within(dialog).findByRole('alert')).textContent).toBe('La venta ya fue revisada');
-  expect((within(dialog).getByRole('textbox') as HTMLTextAreaElement).value).toBe('  No pagó todavía ');
+  expect(dialog.querySelector('textarea')!.value).toBe('  No pagó todavía ');
   fireEvent.click(within(dialog).getByRole('button',{name:'Reintentar'}));
   await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));
-  expect(mocks.save.mock.calls[1][0]).toEqual({action:'reject_sale',saleId:'3',reason:'No pagó todavía'});
+  // Owner decision N6: the reject carries «¿Cuándo retomar?», prefilled with the next business day.
+  expect(mocks.save.mock.calls[1][0]).toEqual({action:'reject_sale',saleId:'3',reason:'No pagó todavía',retakeOn:nextBusinessDay({today:localDay()})});
+ });
+ it('«Cancelar sus tareas» asks first and keeps the sale pending (owner decision N6)',async()=>{
+  mocks.save.mockResolvedValue({ok:true,message:'Se canceló 1 tarea. La venta sigue por confirmar.'});
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:'Cancelar sus tareas'}));
+  const dialog=await screen.findByRole('dialog');
+  expect(mocks.save).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button',{name:'Cancelar sus tareas'}));
+  await waitFor(()=>expect(mocks.save.mock.calls[0]?.[0]).toEqual({action:'cancel_sale_tasks',saleId:'3'}));
+ });
+ it('blocks a past or missing retake day',()=>{
+  expect(retakeBlocked({retakeOn:'',today:'2026-12-02'})).toBe('Elegí cuándo retomar.');
+  expect(retakeBlocked({retakeOn:'2026-12-01',today:'2026-12-02'})).toBe('La fecha para retomar no puede ser anterior a hoy.');
+  expect(retakeBlocked({retakeOn:'2026-12-02',today:'2026-12-02'})).toBe('');
+  expect(nextBusinessDay({today:'2026-12-04'})).toBe('2026-12-07');
  });
  it('handles requests and «no existe» reports',async()=>{
   mocks.save.mockResolvedValue({ok:true,message:null});

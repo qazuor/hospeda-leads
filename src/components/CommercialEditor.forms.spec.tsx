@@ -91,3 +91,103 @@ describe('city from the catalog (spec 104, 37)',()=>{
   await waitFor(()=>expect(mocks.success).toHaveBeenCalledWith('Negocio guardado',expect.anything(),'Se guardó como «San José», la ciudad de la lista.'));
  });
 });
+
+describe('business data editor (spec 111 smoke B1)',()=>{
+ it('shows «Datos de contacto» then «Links» and saves a payload the strict contract accepts, even with legacy research values',async()=>{
+  const {commercialMutation}=await vi.importActual<typeof import('../endpoints/commercial.schema')>('../endpoints/commercial.schema');
+  const legacy={...account,whatsapp:'3447 600700',verificationUrls:'https://x.example/a',verifiedOn:'2025-01-02',discoverySource:'Google',direccion:'Urquiza 1'} as unknown as Account;
+  wrap(<CommercialEditor target={{kind:'account',item:legacy}} detail={{...detail,account:legacy}} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  const legends=[...document.querySelectorAll('legend')].map(l=>l.textContent);
+  expect(legends.indexOf('Datos de contacto')).toBeLessThan(legends.indexOf('Links'));
+  for(const name of ['WhatsApp','Email','Dirección','Teléfono fijo','Facebook','Instagram','Google Maps','Airbnb','Booking','Mercado Libre','Turismo Entre Ríos','Sitio web propio'])expect(screen.getByLabelText(name)).toBeTruthy();
+  expect(screen.queryByText(/Fecha de verificación|Fuente de descubrimiento/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
+  const payload=mocks.save.mock.calls[0][0];
+  expect(commercialMutation.safeParse(payload).success).toBe(true);
+  expect(payload).not.toHaveProperty('verifiedOn');expect(payload).not.toHaveProperty('discoverySource');
+  expect(payload).toMatchObject({whatsapp:'3447 600700',direccion:'Urquiza 1'});
+  expect(payload).not.toHaveProperty('verificationUrls');// B-3: untouched links are not sent
+ });
+ it('does not block saving because of untouched legacy links, and sends them only when changed (B-3)',async()=>{
+  const legacy={...account,verificationUrls:'https://a.example/x https://b.example/y http://intranet/x'} as unknown as Account;
+  wrap(<CommercialEditor target={{kind:'account',item:legacy}} detail={{...detail,account:legacy}} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  expect((screen.getByLabelText('Otro link 3') as HTMLInputElement).value).toBe('http://intranet/x');
+  fireEvent.change(screen.getByLabelText('Nombre del negocio'),{target:{value:'Hotel Sol 2'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(1));
+  expect(mocks.save.mock.calls[0][0]).not.toHaveProperty('verificationUrls');
+  fireEvent.change(screen.getByLabelText('Otro link 2'),{target:{value:'https://c.example/z'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));
+  expect(mocks.save.mock.calls[1][0].verificationUrls).toBe('https://a.example/x\nhttps://c.example/z\nhttp://intranet/x');
+ });
+ it('round-trips Mercado Libre and several «Otros links»',async()=>{
+  const {commercialMutation}=await vi.importActual<typeof import('../endpoints/commercial.schema')>('../endpoints/commercial.schema');
+  const item={...account,perfilMercadoLibre:'https://listado.mercadolibre.com.ar/hotel-sol',verificationUrls:'https://a.example\nhttps://b.example'} as unknown as Account;
+  wrap(<CommercialEditor target={{kind:'account',item}} detail={{...detail,account:item}} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  expect((screen.getByLabelText('Mercado Libre') as HTMLInputElement).value).toBe('https://listado.mercadolibre.com.ar/hotel-sol');
+  expect((screen.getByLabelText('Otro link 2') as HTMLInputElement).value).toBe('https://b.example');
+  fireEvent.click(screen.getByRole('button',{name:'Agregar link'}));
+  fireEvent.change(screen.getByLabelText('Otro link 3'),{target:{value:'https://c.example/x'}});
+  fireEvent.click(screen.getAllByRole('button',{name:'Quitar'})[0]);
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
+  const payload=mocks.save.mock.calls[0][0];
+  expect(commercialMutation.safeParse(payload).success).toBe(true);
+  expect(payload).toMatchObject({perfilMercadoLibre:'https://listado.mercadolibre.com.ar/hotel-sol',verificationUrls:'https://b.example\nhttps://c.example/x'});
+ });
+ it('an invalid «Otro link» is explained before saving and nothing is sent',async()=>{
+  wrap(<CommercialEditor target={{kind:'account',item:account}} detail={detail} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  fireEvent.click(screen.getByRole('button',{name:'Agregar link'}));
+  fireEvent.change(screen.getByLabelText('Otro link 1'),{target:{value:'mi pagina'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Revisá/);
+  expect(mocks.save).not.toHaveBeenCalled();
+ });
+ it('a failed save shows a friendly message, never Zod JSON',async()=>{
+  const {z}=await import('zod');
+  mocks.save.mockImplementation(async()=>{z.object({}).strict().parse({verifiedOn:'x'});});
+  wrap(<CommercialEditor target={{kind:'account',item:account}} detail={detail} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  const alert=await screen.findByRole('alert');
+  expect(alert.textContent).not.toContain('unrecognized_keys');expect(alert.textContent).toContain('Revisá');
+ });
+ it('the contract rejects an «Otro link» that is not a URL with a friendly message',async()=>{
+  const {commercialMutation}=await vi.importActual<typeof import('../endpoints/commercial.schema')>('../endpoints/commercial.schema');
+  const {crmError}=await import('../helpers/crmErrors');
+  const r=commercialMutation.safeParse({action:'account_save',id:'7',nombre:'Hotel Sol',verificationUrls:'https://ok.example\nnope'});
+  expect(r.success).toBe(false);if(!r.success)expect(crmError(r.error)).toContain('otros links');
+ });
+});
+
+describe('Enviar a Papelera (smoke N21)',()=>{
+ it('drops the record queries and leaves the record instead of refetching it',async()=>{
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  client.setQueryData(['commercial-detail','7'],detail);client.setQueryData(['work','business','7','pending'],[]);
+  const onTrashed=vi.fn(),onSaved=vi.fn(),onClose=vi.fn();
+  render(<MantineProvider><QueryClientProvider client={client}><MemoryRouter><CommercialEditor target={{kind:'delete_account'}} detail={detail} onClose={onClose} onSaved={onSaved} onTrashed={onTrashed}/></MemoryRouter></QueryClientProvider></MantineProvider>);
+  fireEvent.change(await screen.findByRole('textbox'),{target:{value:'Registro duplicado'}});
+  fireEvent.click(screen.getByRole('button',{name:/Enviar a Papelera|Guardar/}));
+  await waitFor(()=>expect(onTrashed).toHaveBeenCalledTimes(1));
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'account_trash',accountIds:['7'],deleted:true,reason:'Registro duplicado'});
+  expect(client.getQueryData(['commercial-detail','7'])).toBeUndefined();
+  expect(client.getQueryData(['work','business','7','pending'])).toBeUndefined();
+  expect(onSaved).not.toHaveBeenCalled();expect(onClose).toHaveBeenCalled();
+ });
+});
+
+describe('legacy free-text roles (smoke N3)',()=>{
+ it('shows «Dueña» as «Propietario/a», not as off-list',async()=>{
+  wrap(<CommercialEditor target={{kind:'contact',item:person('Dueña')}} detail={detail} onClose={()=>{}}/>);
+  const position=await screen.findByRole('combobox',{name:'Cargo'}) as HTMLSelectElement;
+  await screen.findByRole('option',{name:'Propietario/a'});
+  await waitFor(()=>expect(position.value).toBe('Propietario/a'));
+  expect(screen.queryByRole('option',{name:'Dueña · no está en la lista'})).toBeNull();
+ });
+});

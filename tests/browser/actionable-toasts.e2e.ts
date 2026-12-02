@@ -13,7 +13,7 @@ test('a note toast opens the saved record and navigation protects a dirty editor
  await expect(page).toHaveURL(new RegExp(`/accounts/${accountId}$`));await expect(page.getByRole('heading',{level:1,name:new RegExp(nombre)})).toBeVisible();await expect(page.getByText('Prefiere que lo llamen a la mañana',{exact:true})).toBeVisible();
  // A dirty «Editar» dialog survives Escape on the prompt and only leaves after «Descartar cambios y salir».
  await page.getByRole('region',{name:'Datos',exact:true}).getByRole('button',{name:'Editar',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Datos del negocio',exact:true});await expect(dialog).toBeVisible();
- const field=dialog.getByRole('textbox',{name:'Negocio',exact:true});await field.fill(nombre+' editado');
+ const field=dialog.getByRole('textbox',{name:'Nombre del negocio',exact:true});await field.fill(nombre+' editado');
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('crm:navigate',{detail:'/accounts'})));await expect(page.getByRole('heading',{name:'Tenés cambios sin guardar',exact:true})).toBeVisible();
  const prompt=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Tenés cambios sin guardar',exact:true})});await prompt.getByRole('button',{name:'Descartar cambios y salir',exact:true}).focus();await page.keyboard.press('Tab');await expect.poll(()=>prompt.evaluate(element=>element.contains(document.activeElement))).toBe(true);
  await page.keyboard.press('Escape');await expect(prompt).toHaveCount(0);await expect(field).toHaveValue(nombre+' editado');await expect(page).toHaveURL(new RegExp(`/accounts/${accountId}$`));

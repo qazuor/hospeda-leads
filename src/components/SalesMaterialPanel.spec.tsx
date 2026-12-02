@@ -65,7 +65,9 @@ describe('SalesMaterialPanel',()=>{
  });
  it('warns when storage is not configured and disables file links',async()=>{
   api.list.mockResolvedValue(data([material()],false));setup(false);
-  expect(await screen.findByText(/Almacenamiento no configurado/)).toBeTruthy();
+  // Smoke N20: sellers get a plain note, never the server setup (R2 variables).
+  expect(await screen.findByText('Por ahora los archivos no se pueden abrir. Los enlaces externos siguen funcionando.')).toBeTruthy();
+  expect(screen.queryByText(/R2|Almacenamiento no configurado/)).toBeNull();
   expect(screen.queryByRole('link',{name:'Ver'})).toBeNull();expect((screen.getByRole('button',{name:'Ver'}) as HTMLButtonElement).disabled).toBe(true);
  });
  it('explains the empty list differently for sellers and admins',async()=>{

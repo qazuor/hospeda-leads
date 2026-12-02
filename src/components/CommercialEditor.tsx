@@ -1,7 +1,5 @@
-import { Disclosure, DisclosureSummary } from './Disclosure';
 import { Textarea } from './Textarea';
 import { Input } from './Input';
-import {CrmDateInput} from './ui/CrmDateInput';
 import { NativeSelect } from './NativeSelect';
 import { Checkbox } from './Checkbox';
 import {PersonPhoneDncWarning} from './PersonPhoneDncWarning';
@@ -17,6 +15,10 @@ import { getSettings } from "../endpoints/settings_GET.schema";
 import { saveCommercial, type Account, type Contact, type CommercialDetail } from "../endpoints/commercial.schema";
 import { useAuth } from "../helpers/useAuth";
 import {crmSuccess} from '../helpers/crmFeedback';
+import {crmError} from '../helpers/crmErrors';
+import {isOperationalUser} from '../helpers/operationalUsers';
+import {matchContactPosition} from '../helpers/contactPosition';
+import {editedOtherLinks,isWebLink,joinOtherLinks,splitOtherLinks} from '../helpers/otherLinks';
 import styles from "./Commercial.module.css";
 import {CityInput} from './CityInput';
 import {catalogCityNotice,cityToSave} from '../helpers/catalogCity';
@@ -26,19 +28,23 @@ import {BusinessClassificationsField,type BusinessClassification} from './Busine
 
 /** What the editor edits. A new business is created in «Agregar negocio» (`/accounts/new`), never here. */
 export type EditorTarget={kind:"account";item:Account}|{kind:"contact";item?:Contact}|{kind:"archive"}|{kind:"delete_account"}|{kind:"delete_contact";item:Contact};
-const accountFields=[['nombre','Negocio'],['ciudad','Ciudad'],['telefono','Teléfono genérico'],['email','Email genérico'],['sitioWeb','Sitio web'],['urlGmap','Google Maps'],['perfilInstagram','Instagram'],['perfilFacebook','Facebook'],['perfilAirbnb','Airbnb'],['perfilBooking','Booking'],['perfilTurismoEntreRios','Turismo Entre Ríos']];
-const researchFields=[['provincia','Provincia'],['direccion','Dirección'],['whatsapp','WhatsApp comercial'],['discoverySource','Fuente de descubrimiento'],['verificationUrls','URLs de verificación'],['verifiedOn','Fecha de verificación'],['businessNotes','Notas del negocio']];
+/** Name and city head the business editor; the rubro (classifications) goes right after them. */
+const accountFields=[['nombre','Nombre del negocio'],['ciudad','Ciudad']];
+/** Owner decision (smoke B1): «Datos de contacto», all optional. */
+const contactDataFields=[['whatsapp','WhatsApp'],['email','Email'],['direccion','Dirección'],['telefono','Teléfono fijo']];
+/** Owner decision (smoke B1): «Links», all optional, plus «Otros links» (stored one per line in `verificationUrls`). */
+const linkFields=[['perfilFacebook','Facebook'],['perfilInstagram','Instagram'],['urlGmap','Google Maps'],['perfilAirbnb','Airbnb'],['perfilBooking','Booking'],['perfilMercadoLibre','Mercado Libre'],['perfilTurismoEntreRios','Turismo Entre Ríos'],['sitioWeb','Sitio web propio']];
 const contactFields=[['name','Nombre de la persona'],['position','Cargo'],['phone','Teléfono'],['email','Email'],['preferredChannel','Canal preferido'],['notes','Notas']];
 /** Spec 104 (25): a stored value that is not in the current catalog is shown only while the record has it, named for what it is. */
 export const OFF_LIST_HELP='Este valor no está en la lista actual. Elegí uno de la lista para corregirlo.';
 const offListLabel=(value:string)=>value+' · no está en la lista';
 const titles={account:"Datos del negocio",contact:"Persona de contacto",archive:"Archivar negocio",delete_account:"Enviar a Papelera",delete_contact:"Quitar persona"};
-type EditorProps={target:EditorTarget;detail?:CommercialDetail;onClose:()=>void;onSaved?:(id:string)=>void};
+type EditorProps={target:EditorTarget;detail?:CommercialDetail;onClose:()=>void;onSaved?:(id:string)=>void;/** After «Enviar a Papelera»: leave the record (its queries would only answer 403). */onTrashed?:()=>void};
 /** Business data, person, archive and trash dialogs of the business record (spec 111 §Ficha, pestaña Datos). */
 export function CommercialEditor(props:EditorProps){
   return <CommercialEditorForm {...props}/>;
 }
-function CommercialEditorForm({target,detail,onClose,onSaved}:EditorProps){
+function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorProps){
   const {authState}=useAuth();
   const admin=authState.type==="authenticated"&&authState.user.role==="admin";
   /** Decision 8A: a seller with an open management (not the owner) only sees the contact fields; the server enforces the whitelist. */
@@ -53,6 +59,8 @@ function CommercialEditorForm({target,detail,onClose,onSaved}:EditorProps){
     if(target.kind==='account'&&target.item?.referredToLeandro)initial.assignedUserEmail=target.item.referredOriginalOwnerEmail||'';
     return initial;
   });
+  const [originalLinks]=useState<string[]>(()=>target.kind==='account'?splitOtherLinks(target.item?.verificationUrls):[]);
+  const [links,setLinks]=useState<string[]>(()=>originalLinks);
   const [primary,setPrimary]=useState(target.kind==="contact"?(target.item?.isPrimary??(!contactOnly&&!detail?.contacts.some(c=>c.isPrimary&&!c.deletedAt))):false);
   const [classifications,setClassifications]=useState<BusinessClassification[]>(()=>target.kind==='account'?(target.item?.classifications??(target.item?.tipo?[{tipo:target.item.tipo,subtipo:target.item.subtipo??null}]:[{tipo:'',subtipo:null}])):[]);
   const replacesPrimary=target.kind==="contact"&&!!detail?.contacts.some(c=>c.isPrimary&&!c.deletedAt&&String(c.id)!==String(target.item?.id??""));
@@ -70,19 +78,27 @@ function CommercialEditorForm({target,detail,onClose,onSaved}:EditorProps){
   // Never save before the typed phone was checked (debounce lag or request in flight), nor before the warning was acknowledged.
   const phoneReviewReason=target.kind!=="contact"?"":wantedPhoneQuery!==phoneQuery||(phoneQuery!=="null"&&phoneCheck.isFetching)?"Revisando el teléfono…":personKey&&personAcknowledged!==personKey?"Leé el aviso del teléfono de la persona y marcá «Entendido» para seguir.":"";
   const submitting=useRef(false);
-  const [baseline]=useState(()=>JSON.stringify({draft,primary,classifications:(target.kind==='account'?(target.item?.classifications??(target.item?.tipo?[{tipo:target.item.tipo,subtipo:target.item.subtipo??null}]:[{tipo:'',subtipo:null}])):[]).filter(item=>item.tipo.trim())}));
+  const [baseline]=useState(()=>JSON.stringify({draft,primary,links:joinOtherLinks(links),classifications:(target.kind==='account'?(target.item?.classifications??(target.item?.tipo?[{tipo:target.item.tipo,subtipo:target.item.subtipo??null}]:[{tipo:'',subtipo:null}])):[]).filter(item=>item.tipo.trim())}));
   const mutation=useMutation({mutationFn:saveCommercial,onSuccess:async (result,input)=>{
     await qc.cancelQueries({queryKey:["leads"]});
+    if(input.action==='account_trash'&&input.deleted){// Smoke N21: drop the trashed record's queries first so nothing refetches it, then leave.
+     for(const id of input.accountIds){qc.removeQueries({queryKey:["commercial-detail",id]});qc.removeQueries({queryKey:["work","business",id]});}
+     crmSuccess('Negocio enviado a la Papelera');onClose();onTrashed?.();
+    }
     await Promise.all(["commercial","commercial-detail","leads","lead-stats","lead-journal","global-journal","analytics","myStats","trash-businesses","work","crm-search"].map(key=>qc.invalidateQueries({queryKey:[key],refetchType:"all"})));
     if(input.action==='contact_save')crmSuccess('Persona guardada',{label:'Ver persona',href:'/accounts/'+input.accountId+'?section=contacts&contactId='+result.id});
     else if(input.action==='account_save')crmSuccess('Negocio guardado',{label:'Ver negocio',href:'/accounts/'+result.id},input.ciudad&&input.ciudad!==(draft.ciudad||'').trim()?catalogCityNotice(input.ciudad):undefined);
+    if(input.action==='account_trash'&&input.deleted)return;
     onSaved?.(result.id);onClose();
   }});
-  const guard=useUnsavedChanges(JSON.stringify({draft,primary,classifications:classifications.filter(item=>item.tipo.trim())})!==baseline,onClose,mutation.isPending);
-  const field=(key:string,label:string)=> <label key={key}>{label}{key==="notes"||key==="reason"||key==="businessNotes"||key==="verificationUrls"?<Textarea disabled={mutation.isPending} rows={3} required={key==="reason"} minLength={key==="reason"?(target.kind==="archive"||target.kind==="delete_account"?3:1):undefined} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>:key==="ciudad"?<CityInput disabled={mutation.isPending} cities={cities} value={draft.ciudad||""} onValueChange={value=>setDraft(d=>({...d,ciudad:value}))}/>:key==="verifiedOn"?<CrmDateInput disabled={mutation.isPending} value={draft[key]||""} onValueChange={value=>setDraft(d=>({...d,[key]:value}))}/>:<Input disabled={mutation.isPending} type={key==="email"?"email":key==="telefono"||key==="phone"?"tel":"text"} required={["nombre","name"].includes(key)} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>}</label>;
+  const guard=useUnsavedChanges(JSON.stringify({draft,primary,links:joinOtherLinks(links),classifications:classifications.filter(item=>item.tipo.trim())})!==baseline,onClose,mutation.isPending);
+  const field=(key:string,label:string)=> <label key={key}>{label}{key==="notes"||key==="reason"||key==="businessNotes"?<Textarea disabled={mutation.isPending} rows={3} required={key==="reason"} minLength={key==="reason"?(target.kind==="archive"||target.kind==="delete_account"?3:1):undefined} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>:key==="ciudad"?<CityInput disabled={mutation.isPending} cities={cities} value={draft.ciudad||""} onValueChange={value=>setDraft(d=>({...d,ciudad:value}))}/>:<Input disabled={mutation.isPending} type={key==="email"?"email":key==="telefono"||key==="phone"?"tel":"text"} required={["nombre","name"].includes(key)} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>}</label>;
   const offList=(key:string,offListed:boolean)=>offListed?<small id={offListId+key} className={styles.fullField}>{OFF_LIST_HELP}</small>:null;
   // While the catalog loads, a stored value stays selected as itself and is not flagged (`ready` is false until its options are known).
-  const select=(key:string,label:string,options:{value:string;label:string}[],ready=!!settings.data)=>{const missing=!!draft[key]&&!options.some(o=>o.value===draft[key]),offListed=missing&&ready;return <React.Fragment key={key}><label>{label}<NativeSelect disabled={mutation.isPending} aria-describedby={offListed?offListId+key:undefined} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}><option value="" >Sin asignar</option>{missing&&<option value={draft[key]}>{key==="assignedUserEmail"&&settings.data?.users.find(u=>u.email===draft[key]&&u.deactivatedAt)?`${settings.data.users.find(u=>u.email===draft[key])?.displayName||draft[key]} (inactivo)`:offListed?offListLabel(draft[key]):draft[key]}</option>}{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</NativeSelect></label>{offList(key,offListed)}</React.Fragment>;};
+  // Smoke N3: a legacy free-text role that clearly means a catalog role («Dueña») shows and saves as that role.
+  const legacyPosition=matchContactPosition({value:draft.position,positions:settings.data?.contactPositions??[]});
+  const shown=(key:string)=>key==='position'&&legacyPosition?legacyPosition:draft[key];
+  const select=(key:string,label:string,options:{value:string;label:string}[],ready=!!settings.data)=>{const missing=!!shown(key)&&!options.some(o=>o.value===shown(key)),offListed=missing&&ready;return <React.Fragment key={key}><label>{label}<NativeSelect disabled={mutation.isPending} aria-describedby={offListed?offListId+key:undefined} value={shown(key)||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}><option value="" >Sin asignar</option>{missing&&<option value={draft[key]}>{key==="assignedUserEmail"&&settings.data?.users.find(u=>u.email===draft[key]&&u.deactivatedAt)?`${settings.data.users.find(u=>u.email===draft[key])?.displayName||draft[key]} (inactivo)`:offListed?offListLabel(draft[key]):draft[key]}</option>}{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</NativeSelect></label>{offList(key,offListed)}</React.Fragment>;};
   const verticalMissing=!!draft.tipo&&!(settings.data?.types??[]).includes(draft.tipo),verticalOffList=verticalMissing&&!!settings.data;
   const submit=async(event:React.FormEvent)=>{
     event.preventDefault();if(submitting.current||phoneReviewReason)return;submitting.current=true;setError("");
@@ -90,28 +106,34 @@ function CommercialEditorForm({target,detail,onClose,onSaved}:EditorProps){
     const textFields=(fields:string[][])=>Object.fromEntries(fields.map(([k])=>[k,draft[k]||null]));
     try{
       if(target.kind==="account"&&contactOnly)await mutation.mutateAsync({action:"account_save",id:String(target.item!.id),nombre:target.item!.nombre,...textFields([['telefono'],['email'],['whatsapp']])});
-      else if(target.kind==="account")await mutation.mutateAsync({action:"account_save",...textFields([...accountFields,...researchFields]),ciudad:cityToSave({name:draft.ciudad||"",cities}).city,classifications:classifications.filter(item=>item.tipo.trim()),nombre:draft.nombre,id:target.item?String(target.item.id):undefined,...(admin?{assignedUserEmail:draft.assignedUserEmail||null}:{})});
-      if(target.kind==="contact")await mutation.mutateAsync({action:"contact_save",...textFields(contactFields),accountId,id:target.item?String(target.item.id):undefined,name:draft.name,isPrimary:primary,...(personKey&&personAcknowledged===personKey?{personPhoneDncAcknowledged:true}:{})});
+      else if(target.kind==="account"){
+        // B-3: only rows the user typed are checked (a stored legacy link never blocks other fields), and the links go only when they changed.
+        const badLink=editedOtherLinks({links,original:originalLinks}).find(link=>!isWebLink(link));
+        if(badLink){setError(`Revisá «${badLink}» en Otros links: tiene que ser una dirección web completa (https://…).`);return;}
+        const linksChanged=joinOtherLinks(links)!==joinOtherLinks(originalLinks);
+        await mutation.mutateAsync({action:"account_save",...textFields([...accountFields,...contactDataFields,...linkFields]),...(linksChanged?{verificationUrls:joinOtherLinks(links)}:{}),ciudad:cityToSave({name:draft.ciudad||"",cities}).city,classifications:classifications.filter(item=>item.tipo.trim()),nombre:draft.nombre,id:target.item?String(target.item.id):undefined,...(admin?{assignedUserEmail:draft.assignedUserEmail||null}:{})});
+      }
+      if(target.kind==="contact")await mutation.mutateAsync({action:"contact_save",...textFields(contactFields),...(legacyPosition?{position:legacyPosition}:{}),accountId,id:target.item?String(target.item.id):undefined,name:draft.name,isPrimary:primary,...(personKey&&personAcknowledged===personKey?{personPhoneDncAcknowledged:true}:{})});
       if(target.kind==="delete_account")await mutation.mutateAsync({action:"account_trash",accountIds:[accountId],deleted:true,reason:draft.reason||""});
       if(target.kind==="archive")await mutation.mutateAsync({action:"account_archive",accountId,archived:!detail?.account.archivedAt,reason:draft.reason||""});
       if(target.kind==="delete_contact")await mutation.mutateAsync({action:"contact_delete",accountId,id:String(target.item.id)});
-    }catch(e){setError(e instanceof Error?e.message:"Datos inválidos")}finally{submitting.current=false;}
+    }catch(e){setError(crmError(e))}finally{submitting.current=false;}
   };
   return <Dialog open onOpenChange={open=>{if(!open&&!mutation.isPending)guard.requestClose()}}><DialogContent side={target.kind==='account'||target.kind==='contact'} className={styles.editor}>
     <DialogTitle>{target.kind==="archive"&&detail?.account.archivedAt?"Desarchivar negocio":contactOnly&&target.kind==="account"?"Corregir datos de contacto":titles[target.kind]}</DialogTitle><DialogDescription>{target.kind==="delete_account"?"Enviar a Papelera es para un registro inválido o cargado por error. El negocio dejará de aparecer en las listas habituales; sus personas, tareas e historial se conservan. Solo un administrador puede restaurarlo desde Papelera. Si el negocio es válido y solo dejaste de trabajarlo, usá Archivar.":target.kind==="archive"?detail?.account.archivedAt?"El negocio volverá a aparecer en la lista, con su información, tareas e historial. Solo un administrador puede desarchivarlo.":"Archivar es para un negocio válido que no vas a trabajar por ahora. Lo oculta de la lista activa, pero conserva sus personas, tareas e historial. No lo envía a Papelera; solo un administrador puede recuperarlo desde Negocios archivados.":target.kind==="delete_contact"?"Conservaremos el historial. Deja de ser la persona principal si lo era.":contactOnly&&target.kind==="account"?"Podés corregir teléfono, email y WhatsApp del negocio. Queda registrado en el historial.":target.kind==="account"?"Los cambios quedan registrados en la historia del negocio.":"Cada persona tiene sus propios datos. Los teléfonos y emails genéricos del negocio se editan por separado."}</DialogDescription>
     <form onSubmit={submit} className={styles.form} aria-busy={mutation.isPending}>
-      {contactOnly&&target.kind==="account"?<fieldset className={styles.formSection}><legend>Datos de contacto</legend>{field('telefono','Teléfono')}{field('email','Email')}{field('whatsapp','WhatsApp')}</fieldset>:target.kind==="account"?<><fieldset className={styles.formSection}><legend>Lo necesario para empezar</legend>{accountFields.slice(0,2).map(([key,label])=>field(key,label))}<label>Verticales<BusinessClassificationsField value={classifications} settings={settings.data} disabled={mutation.isPending} onChange={setClassifications}/></label></fieldset><Disclosure className={styles.optionalFields}><DisclosureSummary>Ubicación y relevamiento (opcional)</DisclosureSummary><div className={styles.formSection}>{researchFields.map(([key,label])=>field(key,label))}<p>WhatsApp solo si el negocio lo publica como tal. Guardá las URLs consultadas y las dudas en las notas.</p></div></Disclosure><Disclosure className={styles.optionalFields}><DisclosureSummary>Teléfono, email y enlaces (opcional)</DisclosureSummary><div className={styles.formSection}>{accountFields.slice(2).map(([key,label])=>field(key,label))}</div></Disclosure></>:target.kind==="contact"?contactFields.map(([key,label])=>key==="position"||key==="preferredChannel"?select(key,label,(key==="position"?settings.data?.contactPositions:settings.data?.contactChannels)?.map(value=>({value,label:value}))??[]):field(key,label)):null}
+      {contactOnly&&target.kind==="account"?<fieldset className={styles.formSection}><legend>Datos de contacto</legend>{field('telefono','Teléfono')}{field('email','Email')}{field('whatsapp','WhatsApp')}</fieldset>:target.kind==="account"?<><fieldset className={styles.formSection}><legend>Negocio</legend>{accountFields.map(([key,label])=>field(key,label))}<label>Rubro<BusinessClassificationsField value={classifications} settings={settings.data} disabled={mutation.isPending} onChange={setClassifications}/></label></fieldset><fieldset className={styles.formSection}><legend>Datos de contacto</legend>{contactDataFields.map(([key,label])=>field(key,label))}</fieldset><fieldset className={styles.formSection}><legend>Links</legend>{linkFields.map(([key,label])=>field(key,label))}<div className={`${styles.fullField} ${styles.linkGroup}`} role="group" aria-label="Otros links"><span>Otros links</span>{links.map((link,index)=><div key={index} className={styles.linkRow}><Input disabled={mutation.isPending} type="url" aria-label={`Otro link ${index+1}`} placeholder="https://…" value={link} onChange={e=>setLinks(list=>list.map((item,i)=>i===index?e.target.value:item))}/><Button variant="ghost" size="sm" disabled={mutation.isPending} disabledReason="La operación está en curso. Esperá a que termine para continuar." onClick={()=>setLinks(list=>list.filter((_,i)=>i!==index))}>Quitar</Button></div>)}<Button variant="outline" size="sm" disabled={mutation.isPending||links.length>=20} disabledReason={mutation.isPending?"La operación está en curso. Esperá a que termine para continuar.":"Podés cargar hasta 20 links."} onClick={()=>setLinks(list=>[...list,''])}>Agregar link</Button></div></fieldset></>:target.kind==="contact"?contactFields.map(([key,label])=>key==="position"||key==="preferredChannel"?select(key,label,(key==="position"?settings.data?.contactPositions:settings.data?.contactChannels)?.map(value=>({value,label:value}))??[]):field(key,label)):null}
       {target.kind==="contact"&&!contactOnly&&<label className={styles.checkbox}><Checkbox disabled={mutation.isPending}  checked={primary} onChange={e=>setPrimary(e.target.checked)}/>Principal del negocio{replacesPrimary?" (reemplaza al anterior)":""}</label>}
       {target.kind==="contact"&&<PersonPhoneDncWarning matches={personPhoneDnc} acknowledged={!!personKey&&personAcknowledged===personKey} onAcknowledge={v=>setPersonAcknowledged(v?personKey:"")} disabled={mutation.isPending}/>}
       {target.kind==="contact"&&<p className={styles.muted}>Cargo indica el rol de esta persona. Canal preferido registra su preferencia; no envía mensajes automáticamente. Marcar Principal reemplaza la referencia general anterior.</p>}
       {contactOnly&&<p className={styles.muted}>Queda registrado en el historial.</p>}
       {target.kind==="account"&&!contactOnly&&<p className={styles.muted}>Solo un administrador puede cambiar el responsable.</p>}
       {linkedResponsibleNotice&&<p role="note">También cambia el responsable de: {linkedResponsibleNotice}.</p>}
-      {admin&&target.kind==="account"&&select("assignedUserEmail","Responsable",(settings.data?.users??[]).filter(u=>!u.deactivatedAt).map(u=>({value:u.email,label:u.displayName})))}
+      {admin&&target.kind==="account"&&select("assignedUserEmail","Responsable",(settings.data?.users??[]).filter(isOperationalUser).map(u=>({value:u.email,label:u.displayName})))}
       {target.kind==="delete_account"&&field("reason","Motivo para enviar a Papelera (al menos 3 caracteres)")}{target.kind==="archive"&&<>{field("reason",detail?.account.archivedAt?"Motivo para desarchivar (al menos 3 caracteres)":"Motivo para archivar (al menos 3 caracteres)")}<p>{detail?.account.archivedAt?"El negocio volverá a la lista activa.":"Se conserva el negocio y sus tareas; no se envía a Papelera."}</p></>}
       {target.kind==="delete_contact"&&<p>{target.item.name}</p>}
-      {(error||mutation.error)&&<p role="alert" className={styles.error}>{error||mutation.error?.message}</p>}
-      <div className={styles.actions}><Button variant="ghost" disabled={mutation.isPending} disabledReason="La operación está en curso. Esperá a que termine para continuar." onClick={guard.requestClose}>Cancelar</Button><Button type="submit" variant={target.kind==="delete_account"?"destructive":"primary"} disabled={mutation.isPending||!!phoneReviewReason} disabledReason={mutation.isPending?"La operación está en curso. Esperá a que termine para continuar.":phoneReviewReason}>{target.kind==="delete_account"?(mutation.isPending?"Enviando a Papelera…":"Enviar a Papelera"):mutation.isPending?target.kind==="contact"?"Guardando contacto…":target.kind==="delete_contact"?"Quitando persona…":target.kind==="archive"?detail?.account.archivedAt?"Recuperando negocio…":"Archivando negocio…":"Guardando negocio…":target.kind==="archive"?detail?.account.archivedAt?"Desarchivar negocio":"Archivar negocio":target.kind==="delete_contact"?"Confirmar y quitar":target.kind==="account"?"Guardar cambios":"Guardar"}</Button></div>
+      {(error||mutation.error)&&<p role="alert" className={styles.error}>{error||crmError(mutation.error)}</p>}
+      <div className={styles.actions}><Button variant="ghost" disabled={mutation.isPending} disabledReason="La operación está en curso. Esperá a que termine para continuar." onClick={guard.requestClose}>Cancelar</Button><Button type="submit" variant={target.kind==="delete_account"?"destructive":"primary"} disabled={mutation.isPending||!!phoneReviewReason} disabledReason={mutation.isPending?"La operación está en curso. Esperá a que termine para continuar.":phoneReviewReason}>{target.kind==="delete_account"?(mutation.isPending?"Enviando a Papelera…":"Enviar a Papelera"):mutation.isPending?target.kind==="contact"?"Guardando contacto…":target.kind==="delete_contact"?"Quitando persona…":target.kind==="archive"?detail?.account.archivedAt?"Desarchivando negocio…":"Archivando negocio…":"Guardando negocio…":target.kind==="archive"?detail?.account.archivedAt?"Desarchivar negocio":"Archivar negocio":target.kind==="delete_contact"?"Confirmar y quitar":target.kind==="account"?"Guardar cambios":"Guardar"}</Button></div>
     </form>
   </DialogContent>{guard.confirmation}</Dialog>;
 }

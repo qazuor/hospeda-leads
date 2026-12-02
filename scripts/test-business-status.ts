@@ -6,7 +6,7 @@ import {handle as decide} from '../src/endpoints/business_sale_POST';
 import {handle as verification} from '../src/endpoints/business_verification_POST';
 import {handle as notes} from '../src/endpoints/business_notes_POST';
 import {localDay} from '../src/helpers/workDates';
-import {addDaysTo,SALE_REJECTED_TASK_RESULT} from '../src/helpers/businessWorkflow';
+import {addDaysTo,dayText,SALE_REJECTED_TASK_RESULT} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-202/T-203: manual status (HU-03), sale decision (HU-04), verification and «Avisar que no existe» (HU-06), notes. */
@@ -43,13 +43,21 @@ try{
 
  // --- Sale decision (HU-04) ---
  expectStatus(await sale(seller,{action:'confirm',saleId:sold.saleId}),403,'seller cannot decide');
- expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'no'}),400,'reason too short');
- const rejected=expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'No pagó la seña'}),200,'reject');
+ expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'no',retakeOn:localDay()}),400,'reason too short');
+ expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'No pagó la seña'}),400,'retake day required');
+ // B-5: a pending «Volver a llamar» moves to the retake day with the reason instead of a second task.
+ const callTask=await db.insertInto('crmTasks').values({accountId:account,title:'Volver a llamar',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay(),kind:'next_contact',origin:'automatic'}).returning('id').executeTakeFirstOrThrow();
+ const retakeDay=addDaysTo(localDay(),3);
+ const rejected=expectStatus(await sale(admin,{action:'reject',saleId:sold.saleId,reason:'No pagó la seña',retakeOn:retakeDay}),200,'reject');
  assert.equal(rejected.status,'interested');
  const rejectedJournal=await lastJournal(account);assert.equal(rejectedJournal?.origin,'sale_rejected');assert.equal(rejectedJournal?.cause,'No pagó la seña');
  const followups=await db.selectFrom('crmTasks').select(['status','result']).where('accountId','=',account).where('kind','=','sold_followup').execute();
  assert.ok(followups.every(task=>task.status==='cancelled'&&task.result===SALE_REJECTED_TASK_RESULT),'the follow-up is cancelled');
  assert.match((await noticesOf(seller.email,'sale_decided')).at(-1)?.body??'',/No pagó la seña/);
+ const moved=await db.selectFrom('crmTasks').select(['dueDate','description','status']).where('id','=',callTask.id).executeTakeFirstOrThrow();
+ assert.deepEqual([dayText(moved.dueDate),moved.status],[retakeDay,'pending']);assert.match(moved.description??'',/Motivo del admin: No pagó la seña\./);
+ assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',account).where('title','=','Retomar: el admin rechazó la venta').execute()).length,0,'no second task');
+ await db.updateTable('crmTasks').set({status:'cancelled'}).where('id','=',callTask.id).execute();
  assert.equal(expectStatus(await sale(admin,{action:'confirm',saleId:sold.saleId}),409,'already decided').code,'SALE_ALREADY_DECIDED');
  const again=expectStatus(await status(seller,{accountId:account,status:'sold_pending',expectedStatus:'interested'}),200,'sold again');
  assert.equal(expectStatus(await status(admin,{accountId:account,status:'sold_pending',expectedStatus:'sold_pending'}),400,'same as admin').code,'SAME_STATUS');
@@ -65,7 +73,12 @@ try{
  // Admin leaving sold_pending by hand closes the pending sale; a pending sale blocks a second one (409 SALE_PENDING).
  const pendingAccount=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
  const pending=expectStatus(await status(seller,{accountId:pendingAccount,status:'sold_pending',expectedStatus:'interested'}),200,'pending');
- expectStatus(await status(admin,{accountId:pendingAccount,status:'contacted',expectedStatus:'sold_pending',reason:'Se cargó por error'}),200,'admin exits sold_pending');
+ // M-B: leaving it by hand is the same rejection as «Para revisar»: reason and retake day required, «Retomar» task and notice.
+ expectStatus(await status(admin,{accountId:pendingAccount,status:'contacted',expectedStatus:'sold_pending',reason:'Se cargó por error'}),400,'retake day required by hand');
+ const exited=expectStatus(await status(admin,{accountId:pendingAccount,status:'contacted',expectedStatus:'sold_pending',reason:'Se cargó por error',retakeOn:localDay()}),200,'admin exits sold_pending');
+ assert.equal(exited.status,'contacted');assert.equal(exited.createdTask?.title,'Retomar: el admin rechazó la venta');
+ assert.equal((await db.selectFrom('crmAccounts').select('status').where('id','=',pendingAccount).executeTakeFirstOrThrow()).status,'contacted');
+ assert.match((await noticesOf(seller.email,'sale_decided')).at(-1)?.body??'',/Se cargó por error\. Volvió a Contactado\. Te dejamos la tarea/);
  assert.equal((await db.selectFrom('crmAccountSales').select('status').where('id','=',pending.saleId!).executeTakeFirstOrThrow()).status,'rejected');
  const twice=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
  await db.insertInto('crmAccountSales').values({accountId:twice,sellerEmail:seller.email,previousStatus:'interested'}).execute();

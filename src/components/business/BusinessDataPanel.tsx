@@ -7,15 +7,27 @@ import type { CommercialDetail, Contact } from '../../endpoints/commercial.schem
 import { formatDate } from '../../helpers/crmDates';
 import { mainPersonLabel } from '../../helpers/businessRecord';
 import { VOCAB } from '../../content/vocabulary';
+import { normalizeInstagramProfile } from '../../helpers/dataNormalization';
+import { splitOtherLinks } from '../../helpers/otherLinks';
 import styles from './Business.module.css';
 
 /** What the Datos tab can open. */
 export type DataPanelActions = { onEditAccount: () => void; onEditContact: (contact?: Contact) => void; onVerify: () => void; verifying: boolean };
 
 const dash = (value: string | null | undefined) => value?.trim() ? value.trim() : null;
+const LINK_FIELDS = [['perfilFacebook', 'Facebook'], ['perfilInstagram', 'Instagram'], ['urlGmap', 'Google Maps'], ['perfilAirbnb', 'Airbnb'], ['perfilBooking', 'Booking'], ['perfilMercadoLibre', 'Mercado Libre'], ['perfilTurismoEntreRios', 'Turismo Entre Ríos'], ['sitioWeb', 'Sitio web']] as const;
+const href = (value: string) => /^https?:/i.test(value) ? value : `https://${value}`;
+
+/** Links of the Datos section (owner decision, smoke B1): only the ones the business has; Instagram reads «@usuario»; «Otros links» one by one. */
+export function businessLinks({ account }: { account: Partial<Record<(typeof LINK_FIELDS)[number][0] | 'verificationUrls', string | null>> }): { key: string; label: string; href: string; text: string }[] {
+  const fixed = LINK_FIELDS.flatMap(([key, label]) => { const value = dash(account[key]); if (!value) return [];
+    const handle = key === 'perfilInstagram' ? normalizeInstagramProfile(value) : null;
+    return [{ key, label, href: handle ? `https://www.instagram.com/${handle}/` : href(value), text: handle ? `@${handle}` : value }]; });
+  return [...fixed, ...splitOtherLinks(account.verificationUrls).map((url, index) => ({ key: `other-${index}`, label: 'Otro link', href: href(url), text: url }))];
+}
 
 /**
- * «Datos» (spec 111 §Ficha): main person («Hablamos con»), phone, WhatsApp, email, Instagram, address and web; «Más contactos del negocio (N)»
+ * «Datos» (spec 111 §Ficha): main person («Hablamos con»), landline, WhatsApp, email and address, then the links it has; «Más contactos del negocio (N)»
  * folded by default; rubro and verticals; the Verificado mark with «Marcar como verificado»; the linked group when there is one.
  * Editing needs the server's `canModify` (own business or admin, never with No contactar for a seller).
  */
@@ -28,19 +40,20 @@ export function BusinessDataPanel({ detail, actions, compact = false }: { detail
   const editable = detail.canModify;
   const rows: [string, React.ReactNode][] = [
     ['Hablamos con', mainPersonLabel({ contacts: people })],
-    ['Teléfono', dash(account.telefono) ?? dash(main?.phone)],
+    ['Teléfono fijo', dash(account.telefono) ?? dash(main?.phone)],
     ['WhatsApp', dash(account.whatsapp)],
     ['Email', dash(account.email) ?? dash(main?.email)],
-    ['Instagram', dash(account.perfilInstagram)],
     ['Dirección', dash(account.direccion)],
-    ['Web', account.sitioWeb?.trim() ? <a href={/^https?:/i.test(account.sitioWeb) ? account.sitioWeb : `https://${account.sitioWeb}`} target="_blank" rel="noreferrer">{account.sitioWeb}</a> : null],
   ];
+  const links = businessLinks({ account });
   const verticals = account.classifications.map(c => c.subtipo ? `${c.tipo} · ${c.subtipo}` : c.tipo);
   return <section className={compact ? styles.panelCompact : styles.card} aria-label="Datos">
     <div className={styles.cardHead}>{!compact && <h2>Datos</h2>}<div className={styles.grow}/>{editable && <Button size="sm" variant="ghost" onClick={actions.onEditAccount}>Editar</Button>}</div>
     <dl className={styles.kv}>{rows.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd className={value ? undefined : styles.muted}>{value ?? '—'}</dd></React.Fragment>)}
       <dt>Rubro</dt><dd className={verticals.length ? undefined : styles.muted}>{verticals.length ? verticals.join(', ') : '—'}</dd>
     </dl>
+    <p className={styles.subhead}>Links</p>
+    {links.length ? <dl className={styles.kv}>{links.map(link => <React.Fragment key={link.key}><dt>{link.label}</dt><dd><a href={link.href} target="_blank" rel="noreferrer">{link.text}</a></dd></React.Fragment>)}</dl> : <p className={styles.muted}>Sin links cargados.</p>}
     <div className={styles.divider}/>
     <div className={styles.verifiedRow}>{account.verified
       ? <span className={styles.verified}><BadgeCheck size={17} aria-hidden="true"/>{VOCAB.verified}{account.verifiedAt ? ` desde el ${formatDate(account.verifiedAt)}` : ''}</span>
@@ -67,6 +80,6 @@ export function ResponsibleCard({ detail, compact = false }: { detail: Commercia
   return <section className={compact ? styles.panelCompact : styles.card} aria-label="Responsable">
     {!compact && <div className={styles.cardHead}><h2>Responsable</h2></div>}
     <div className={styles.responsible}><span className={styles.avatar} aria-hidden="true">{(name ?? '?').slice(0, 1).toUpperCase()}</span>
-      <div><b>{name ?? (detail.account.assignedUserEmail ? 'El admin' : 'Sin responsable')}</b>{detail.account.assignedSince && <small>Desde el {formatDate(detail.account.assignedSince)}</small>}</div></div>
+      <div><b>{name ?? (detail.account.responsibleIsAdmin ? 'El admin' : detail.account.hasResponsible ? 'Otro vendedor' : 'Sin responsable')}</b>{detail.account.assignedSince && <small>Desde el {formatDate(detail.account.assignedSince)}</small>}</div></div>
   </section>;
 }

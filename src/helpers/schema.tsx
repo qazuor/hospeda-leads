@@ -218,6 +218,7 @@ export interface CrmAccounts {
   perfilAirbnb: string | null;
   perfilBooking: string | null;
   perfilTurismoEntreRios: string | null;
+  perfilMercadoLibre: string | null;
   assignedUserEmail: string | null;
   commercialStatus: Generated<"prospect" | "client">;
   clientSince: Timestamp | null;

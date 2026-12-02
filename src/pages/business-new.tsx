@@ -14,7 +14,7 @@ import { saveCommercial, type DuplicateBlockedError } from '../endpoints/commerc
 import { saveBusinessRequest } from '../endpoints/business_requests.schema';
 import { getSettings } from '../endpoints/settings_GET.schema';
 import { CrmApiError } from '../helpers/apiClient';
-import { candidateAction, canSearch, createLabel, isStrongMatch, matchLabel, prefillFromSearch, relationLabel } from '../helpers/addBusiness';
+import { candidateAction, canSearch, createLabel, isStrongMatch, matchLabel, prefillFromSearch, relationLabel, REQUEST_STATE_CODES, showRequestHint } from '../helpers/addBusiness';
 import { isDncPhoneMatch } from '../helpers/businessDuplicateMatch';
 import { cityToSave } from '../helpers/catalogCity';
 import { crmSuccess } from '../helpers/crmFeedback';
@@ -33,15 +33,18 @@ function CandidateRow({ candidate, admin }: { candidate: SimilarCandidate; admin
   const action = candidateAction({ candidate, admin });
   const request = useGuardedMutation({ mutationFn: (kind: 'transfer' | 'assign') => saveBusinessRequest({ action: 'create', accountId: candidate.id, kind, requestKey }), onSuccess: () => crmSuccess('Pedido enviado', undefined, 'Un admin decide. Te avisamos en Inicio cuando responda.') });
   const strong = isStrongMatch({ candidate });
+  const code = request.error instanceof CrmApiError ? request.error.code : undefined;
+  const stateCode = code && REQUEST_STATE_CODES.includes(code) ? code : null;
   return <li className={`${styles.candidate} ${strong ? styles.candidateStrong : ''}`}>
     <div className={styles.candidateMain}><span><b>{candidate.name}</b> <span className={styles.code}>{candidate.code}</span></span>
       <small>{[candidate.city, relationLabel({ candidate, admin })].filter(Boolean).join(' · ')}{candidate.doNotContact ? ' · No contactar' : ''}</small></div>
     <span className={`${styles.match} ${strong ? styles.matchStrong : ''}`}>{matchLabel({ candidate })}</span>
     {action.kind === 'open' && <Button asChild size="sm" variant="outline"><Link to={`/accounts/${candidate.id}`}>Abrir</Link></Button>}
-    {action.kind === 'request' && (request.isSuccess
-      ? <span className={styles.sent}>Pedido enviado</span>
+    {action.kind === 'request' && (request.isSuccess || stateCode === 'REQUEST_PENDING'
+      ? <span className={styles.sent}>{request.isSuccess ? 'Pedido enviado' : 'Ya lo pediste: un admin lo está revisando'}</span>
+      : stateCode === 'ALREADY_OWNED' ? <Button asChild size="sm" variant="outline"><Link to={`/accounts/${candidate.id}`}>Abrir</Link></Button>
       : <Button size="sm" variant={strong ? 'primary' : 'outline'} disabled={request.isPending} disabledReason="Estamos enviando el pedido." onClick={() => request.mutate(action.request)}>{request.isPending ? 'Enviando…' : request.error ? 'Reintentar' : action.label}</Button>)}
-    {request.error && <p role="alert" className={styles.rowError}>{request.error.message}</p>}
+    {request.error && !stateCode && <p role="alert" className={styles.rowError}>{request.error.message}</p>}
   </li>;
 }
 
@@ -128,7 +131,7 @@ export default function BusinessNewPage() {
       </>}
       {current && data && !candidates.length && <p className={styles.muted}>No encontramos negocios parecidos. Podés crearlo.</p>}
       {blockMessage && <p className={`${styles.banner} ${styles.bannerDnc}`} role="alert"><Info size={18} aria-hidden="true"/><span>{admin ? `Aviso para el admin: ${blockMessage}` : blockMessage}</span></p>}
-      {blockMessage && !admin && !dncBlock && <p className={`${styles.banner} ${styles.bannerInfo}`}><Info size={18} aria-hidden="true"/><span>Al pedirlo, un admin decide. Te avisamos en Inicio cuando responda.</span></p>}
+      {blockMessage && showRequestHint({ candidates, admin }) && <p className={`${styles.banner} ${styles.bannerInfo}`}><Info size={18} aria-hidden="true"/><span>Al pedirlo, un admin decide. Te avisamos en Inicio cuando responda.</span></p>}
       {canAskAdmin && (askAdminRequest.isSuccess
         ? <p className={styles.sent} role="status">Pedido enviado al admin. Te avisamos en Inicio cuando responda.</p>
         : <div className={styles.askAdmin}>
@@ -152,7 +155,7 @@ export default function BusinessNewPage() {
         <label className={styles.field}>Instagram<Input value={draft.instagram} maxLength={120} placeholder="@…" onChange={event => set('instagram')(event.target.value)} disabled={create.isPending}/></label>
         <div className={styles.grid2}>
           <label className={styles.field}>Nombre de la persona (opcional)<Input value={draft.personName} maxLength={300} placeholder="Carlos" onChange={event => set('personName')(event.target.value)} disabled={create.isPending}/></label>
-          <label className={styles.field}>Rol (opcional)<Input value={draft.personRole} maxLength={200} placeholder="Dueño, encargado…" onChange={event => set('personRole')(event.target.value)} disabled={create.isPending}/></label>
+          <label className={styles.field}>Cargo (opcional)<NativeSelect value={draft.personRole} onChange={event => set('personRole')(event.target.value)} disabled={create.isPending}><option value="">Sin cargo</option>{(settings.data?.contactPositions ?? []).map(p => <option key={p} value={p}>{p}</option>)}</NativeSelect></label>
         </div>
         <p className={styles.muted}>El resto (email, dirección, web) lo podés completar después en la ficha.</p>
         {blockedOnCreate && admin && <p className={`${styles.banner} ${styles.bannerDnc}`} role="alert"><Info size={18} aria-hidden="true"/><span>{blockedOnCreate.message} Como admin podés crearlo igual.</span></p>}

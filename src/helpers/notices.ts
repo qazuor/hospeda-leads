@@ -70,6 +70,18 @@ export async function ensureDailyNotices(executor:Executor,{userEmail,today}:{us
  if(overdue>0)await createNotice(executor,{userEmail,kind:'task_overdue',...dailyNoticeText.task_overdue(overdue),link:'/tasks',day:today});
 }
 
+/**
+ * Today's daily notices only while they still hold (spec 111 smoke N5): a `task_overdue` / `tasks_today` notice disappears once the user
+ * postponed or finished those tasks, and its title shows the current count. Other notices pass through.
+ */
+export function currentDailyNotices({notices,dueToday,overdue}:{notices:readonly Notice[];dueToday:number;overdue:number}):Notice[]{
+ return notices.flatMap(notice=>{
+  if(notice.kind==='task_overdue')return overdue>0?[{...notice,...dailyNoticeText.task_overdue(overdue)}]:[];
+  if(notice.kind==='tasks_today')return dueToday>0?[{...notice,...dailyNoticeText.tasks_today(dueToday)}]:[];
+  return [notice];
+ });
+}
+
 /** Unread notices of the user, newest first (at most `limit`). */
 export async function listUnreadNotices(executor:Executor,{userEmail,limit=50}:{userEmail:string;limit?:number}):Promise<Notice[]> {
  const rows=await executor.selectFrom('crmNotices').select(['id','kind','accountId','title','body','link','createdAt','readAt']).where('userEmail','=',userEmail).where('readAt','is',null).orderBy('createdAt','desc').orderBy('id','desc').limit(limit).execute();
