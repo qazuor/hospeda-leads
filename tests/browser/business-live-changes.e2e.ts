@@ -1,10 +1,12 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
-test('business list with several loaded pages offers a manual refresh on live changes',async({page})=>{
+import {shellStub} from './support/shell';
+import {useAdvancedList} from './support/businessList';
+test('business list with several loaded pages offers a manual refresh on live changes',async({page})=>{await useAdvancedList({page});
  await page.setViewportSize({width:1280,height:844});await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','on'));
  let business=Date.now()/1000,leadRequests=0,liveRequests=0;
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:new URL(route.request().url()).pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'viewer@example.com',displayName:'Viewer',role:'user'}};
   else if(url.pathname.endsWith('/live_version')){liveRequests++;data={version:String(business),domains:{business:String(business),work:'1',communication:'1',catalog:'1',journal:'1'},now:String(Date.now()/1000)};}
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};

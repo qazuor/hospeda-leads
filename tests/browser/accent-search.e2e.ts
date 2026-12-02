@@ -1,38 +1,30 @@
-import { test, expect } from '@playwright/test';
-import superjson from 'superjson';
+import {test,expect} from '@playwright/test';
+import {createBusiness,login,post} from './support/spec111';
 
-test('free business search matches accents and preserves the original label', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('hospeda-live-mode', 'off'));
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('admin@example.com');
-  await page.getByLabel('Contraseña', { exact: true }).fill('test-password-123');
-  await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-  const marker = `Búsqueda E2E ${Date.now()}`;
-  const name = `${marker} Colón`;
-  const created = await page.evaluate(async body => {
-    const response = await fetch('/_api/commercial', { method: 'POST', body });
-    return { status: response.status, text: await response.text() };
-  }, superjson.stringify({ action: 'account_save', nombre: name }));
-  expect(created.status).toBe(200);
-  const { id } = superjson.parse<{ id: string }>(created.text);
-  try {
-    await page.goto('/accounts');
-    await page.getByRole('button', { name: 'Grilla', exact: true }).click();
-    const search = page.getByRole('textbox',{name:'Buscar negocios',exact:true});
-    for (const query of [`${marker} Colon`, `${marker} COLÓN`, `${marker} Colo\u0301n`]) {
-      const response = page.waitForResponse(r => r.url().includes('/_api/leads?') && new URL(r.url()).searchParams.get('q') === query);
-      await search.fill(query);
-      expect((await response).status()).toBe(200);
-      await expect(page.locator(`[data-business-id="${id}"]`)).toBeVisible();
-      await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
-      await expect(search).toHaveValue(query);
-    }
-    await search.fill(`${marker} inexistente`);
-    await expect(page.locator(`[data-business-id="${id}"]`)).toHaveCount(0);
-  } finally {
-    const status = await page.evaluate(async body => (await fetch('/_api/commercial', { method: 'POST', body })).status,
-      superjson.stringify({ action: 'account_archive', accountId: id, archived: true, reason: 'Fin de prueba de búsqueda' }));
-    expect(status).toBe(200);
+// Spec 111 «Mis negocios» (basic mode, the default): the search ignores accents and case, keeps ñ ≠ n and shows the original name.
+for(const width of [1280,390])test(`free business search matches accents and preserves the original label at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:844});
+ await login({page});
+ const marker=`Búsqueda E2E ${Date.now()}`,name=`${marker} Colón Ñandú`;
+ const id=await createBusiness({page,nombre:name});
+ try{
+  await page.goto('/accounts');
+  const search=page.getByRole('textbox',{name:width<768?'Buscar negocio':'Buscar por nombre, código, teléfono o calle',exact:true});
+  for(const query of [`${marker} Colon`,`${marker} COLÓN ñandu`,`${marker} Colón`]){
+   const response=page.waitForResponse(r=>r.url().includes('/_api/my_businesses?')&&new URL(r.url()).searchParams.get('q')===query);
+   await search.fill(query);
+   expect((await response).status()).toBe(200);
+   await expect(page.locator(`[data-business-id="${id}"]`)).toBeVisible();
+   await expect(page.locator(`[data-business-id="${id}"]`).getByText(name,{exact:true})).toBeVisible();
+   await expect(search).toHaveValue(query);
   }
+  // ñ and n are different letters.
+  const nandu=page.waitForResponse(r=>r.url().includes('/_api/my_businesses?')&&new URL(r.url()).searchParams.get('q')===`${marker} Nandu`);
+  await search.fill(`${marker} Nandu`);await nandu;
+  await expect(page.locator(`[data-business-id="${id}"]`)).toHaveCount(0);
+  await search.fill(`${marker} inexistente`);
+  await expect(page.locator(`[data-business-id="${id}"]`)).toHaveCount(0);
+ }finally{
+  await post({page,path:'commercial',body:{action:'account_archive',accountId:id,archived:true,reason:'Fin de prueba de búsqueda'}});
+ }
 });

@@ -6,9 +6,10 @@ test('seller registers a communication from the business record and the status f
  await login({page});
  const nombre='Recorrido 111 '+Date.now();
  await createBusiness({page,nombre});
- await expect(page.getByRole('heading',{name:'Inicio'})).toBeVisible();
+ await page.goto('/');
+ await expect(page.getByRole('heading',{level:1,name:/^Hola,/})).toBeVisible();
  await page.getByRole('link',{name:'Mis negocios',exact:true}).first().click();
- await page.getByRole('searchbox').first().fill(nombre);
+ await page.getByRole('textbox',{name:'Buscar por nombre, código, teléfono o calle'}).fill(nombre);
  await page.getByText(nombre,{exact:true}).first().click();
  await expect(page.getByRole('heading',{name:nombre})).toBeVisible();
  await page.getByRole('button',{name:'Registrar comunicación',exact:true}).first().click();

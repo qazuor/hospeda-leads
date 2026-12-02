@@ -38,7 +38,7 @@ test.beforeAll(async()=>{
  });
  await new Promise<void>(resolve=>r2.listen(R2_PORT,'127.0.0.1',resolve));
  sql=postgres(process.env.DATABASE_URL!,{max:1,...(process.env.CRM_TEST_DATABASE==='1'&&process.env.CRM_TEST_DATABASE_SOCKET?{path:process.env.CRM_TEST_DATABASE_SOCKET}:{})});
- const [account]=await sql<{id:string}[]>`INSERT INTO crm_accounts(nombre,status,assigned_user_email) VALUES(${'Material e2e '+randomUUID().slice(0,8)},'reviewed','admin@example.com') RETURNING id`;
+ const [account]=await sql<{id:string}[]>`INSERT INTO crm_accounts(nombre,status,assigned_user_email) VALUES(${'Material e2e '+randomUUID().slice(0,8)},'new','admin@example.com') RETURNING id`;
  const photo=await material('Foto de la cabaña «Río» & más',{name:'cabana.png',mime:'image/png',body:PNG});
  const brochure=await material('Folleto de tarifas 2027',{name:'folleto.pdf',mime:'application/pdf',body:Buffer.from('%PDF-1.4\n%%EOF')});
  const img=await share(photo,account.id);tokens.image=img.token;tokens.imageShareId=img.id;

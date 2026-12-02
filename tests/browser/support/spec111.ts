@@ -3,13 +3,15 @@ import superjson from 'superjson';
 
 /** Synthetic admin of `db:seed:test`. */
 export const ADMIN={email:'admin@example.com',password:'test-password-123'} as const;
+/** Synthetic seller of `db:seed:test`. */
+export const SELLER={email:'seller@example.com',password:'test-password-123'} as const;
 
-/** Logs in through the form and waits for «Inicio». */
-export async function login({page}:{page:Page}):Promise<void> {
+/** Logs in through the form (admin by default) and waits to leave the login page. */
+export async function login({page,user=ADMIN}:{page:Page;user?:{email:string;password:string}}):Promise<void> {
  await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
  await page.goto('/login');
- await page.getByLabel('Email',{exact:true}).fill(ADMIN.email);
- await page.getByLabel('Contraseña',{exact:true}).fill(ADMIN.password);
+ await page.getByLabel('Email',{exact:true}).fill(user.email);
+ await page.getByLabel('Contraseña',{exact:true}).fill(user.password);
  await page.getByRole('button',{name:'Ingresar',exact:true}).click();
  await expect(page).not.toHaveURL(/\/login/);
 }
@@ -21,8 +23,8 @@ export async function post<T=unknown>({page,path,body}:{page:Page;path:string;bo
  return superjson.parse<T>(result.text);
 }
 
-/** Creates a business assigned to the admin and returns its id. */
-export async function createBusiness({page,nombre,telefono}:{page:Page;nombre:string;telefono?:string}):Promise<string> {
- const out=await post<string|{id:string}>({page,path:'commercial',body:{action:'account_save',nombre,assignedUserEmail:ADMIN.email,...(telefono?{telefono}:{})}});
+/** Creates a business assigned to the admin with a rubro (required since spec 111) and returns its id. */
+export async function createBusiness({page,nombre,telefono,ciudad,tipo='Alojamiento'}:{page:Page;nombre:string;telefono?:string;ciudad?:string;tipo?:string}):Promise<string> {
+ const out=await post<string|{id:string}>({page,path:'commercial',body:{action:'account_save',nombre,assignedUserEmail:ADMIN.email,classifications:[{tipo,subtipo:null}],...(telefono?{telefono}:{}),...(ciudad?{ciudad}:{})}});
  return typeof out==='string'?out:String(out.id);
 }

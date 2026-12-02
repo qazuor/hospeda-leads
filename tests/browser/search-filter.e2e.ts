@@ -1,5 +1,6 @@
 import {test,expect} from "@playwright/test";
-test("free search is an AND filter shared by toolbar, dialog and legend",async({page})=>{
+import {useAdvancedList} from './support/businessList';
+test("free search is an AND filter shared by toolbar, dialog and legend",async({page})=>{await useAdvancedList({page});
  await page.addInitScript(()=>localStorage.setItem("hospeda-live-mode","off"));
  await page.goto("/login");await page.getByLabel("Email",{exact:true}).fill("admin@example.com");await page.getByLabel("Contraseña",{exact:true}).fill("test-password-123");await page.getByRole("button",{name:"Ingresar",exact:true}).click();await expect(page).toHaveURL(/\/$/);await page.goto("/accounts");
  const search=page.getByRole('textbox',{name:'Buscar negocios',exact:true});await search.fill("CRM test");await page.getByRole("button",{name:"Editar filtros",exact:true}).click();

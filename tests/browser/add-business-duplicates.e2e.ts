@@ -1,14 +1,19 @@
 import {test,expect} from '@playwright/test';
-import {createBusiness,login} from './support/spec111';
+import {SELLER,createBusiness,login} from './support/spec111';
 
-// Spec 111 «Agregar negocio»: the search runs first and an exact duplicate blocks the creation.
-test('adding a business that already exists is blocked',async({page})=>{
+// Spec 111 «Agregar negocio»: the search runs first and a business with the same phone owned by someone else blocks the seller.
+test('adding a business that already exists is blocked',async({page,browser})=>{
  await login({page});
- const nombre='Duplicado 111 '+Date.now();
- await createBusiness({page,nombre,telefono:'3447421180'});
- await page.goto('/accounts/new');
- await expect(page.getByText('Primero buscamos si ya está cargado')).toBeVisible();
- await page.getByPlaceholder('Ej.: Hostería del Río, 3447 421180 o @hosteriadelrio').fill(nombre);
- await expect(page.getByText('Ya existe un negocio parecido.')).toBeVisible();
- await expect(page.getByText(nombre,{exact:true}).first()).toBeVisible();
+ const stamp=Date.now(),nombre='Duplicado 111 '+stamp,telefono='3447'+String(stamp).slice(-6);
+ await createBusiness({page,nombre,telefono});
+ const seller=await browser.newPage();
+ try{
+  await login({page:seller,user:SELLER});
+  await seller.goto('/accounts/new');
+  await expect(seller.getByText('Primero buscamos si ya está cargado')).toBeVisible();
+  await seller.getByPlaceholder('Ej.: Hostería del Río, 3447 421180 o @hosteriadelrio').fill(telefono);
+  await expect(seller.getByRole('alert').filter({hasText:'No podés crearlo'})).toContainText('mismo teléfono');
+  await expect(seller.getByRole('listitem').filter({hasText:nombre})).toBeVisible();
+  await expect(seller.getByRole('button',{name:/^Crear /})).toBeDisabled();
+ }finally{await seller.close();}
 });

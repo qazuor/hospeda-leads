@@ -1,59 +1,59 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 import superjson from 'superjson';
+import {SELLER,createBusiness,login,post} from './support/spec111';
 
-test('Nuevo negocio warns about similar businesses, blocks No contactar duplicates and saves the person as Principal without a management',async({page})=>{
- await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
- async function api(endpoint:string,body?:unknown){const r=await page.evaluate(async({endpoint,body})=>{const response=await fetch('/_api/'+endpoint,body?{method:'POST',body,headers:{'Content-Type':'application/json'}}:{});return {status:response.status,text:await response.text()};},{endpoint,body:body===undefined?undefined:superjson.stringify(body)});expect(r.status,r.text).toBe(200);return superjson.parse<any>(r.text);}
- const name='Cabañas Alta Rápida '+Date.now();
- const existing=(await api('commercial',{action:'account_save',nombre:name,ciudad:'Colón',assignedUserEmail:'admin@example.com'})).id as string;
- await page.goto('/accounts');await page.getByRole('button',{name:'Nuevo negocio',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Nuevo negocio'});const create=dialog.getByRole('button',{name:'Crear negocio',exact:true});
- await expect(dialog.getByText('No crea una gestión',{exact:false})).toBeVisible();
- // Live warning: same name and city as an existing business.
- await dialog.getByLabel('Nombre',{exact:true}).fill(name);await dialog.getByLabel('Ciudad',{exact:true}).fill('Colón');
- await expect(dialog.getByText('Puede que ya exista:',{exact:true})).toBeVisible();
- await expect(dialog.getByRole('link',{name:'Abrir '+name+' (en otra pestaña)',exact:true})).toHaveAttribute('href','/accounts/'+existing);
- await expect(dialog.getByText('Mismo nombre y ciudad · Responsable del negocio:',{exact:false})).toBeVisible();
- await expect(create).toBeDisabled();
- await dialog.getByLabel('Ninguno de estos es mi negocio, crear igual',{exact:true}).check();await expect(create).toBeEnabled();
- await page.screenshot({path:'test-results/business-quick-create-warning.png',fullPage:true});
- // A No contactar match is a hard block (the server enforces it too; here the check response is simulated).
- await page.route('**/_api/business/duplicate-check?**',route=>route.fulfill({status:200,contentType:'application/json',body:superjson.stringify({candidates:[{id:'999999',nombre:'Hostería que pidió no ser contactada',ciudad:'Colón',doNotContact:true,archived:true,deleted:false,reasons:['Teléfono compartido'],canOpen:false,blocking:true}]})}));
- await dialog.getByLabel('Teléfono / WhatsApp',{exact:true}).fill('3447 401234');
- await expect(dialog.getByRole('alert')).toHaveText('Ese negocio pidió no ser contactado. Consultá con un administrador.');
- await expect(dialog.getByText('No contactar',{exact:true})).toBeVisible();await expect(dialog.getByText('Archivado',{exact:true})).toBeVisible();
- await expect(dialog.getByRole('link',{name:/Abrir Hostería que pidió no ser contactada/})).toHaveCount(0);
- await expect(dialog.getByLabel('Ninguno de estos es mi negocio, crear igual')).toHaveCount(0);await expect(create).toBeDisabled();
- await page.screenshot({path:'test-results/business-quick-create-dnc.png',fullPage:true});
- await page.unroute('**/_api/business/duplicate-check?**');
- // A different name clears the warning; the person is saved as Principal.
- await dialog.getByLabel('Teléfono / WhatsApp',{exact:true}).fill('');await dialog.getByLabel('Nombre',{exact:true}).fill(name+' Norte');
- await expect(dialog.getByText('Puede que ya exista:',{exact:true})).toHaveCount(0);
- await dialog.getByLabel('Nombre de la persona',{exact:true}).fill('Ana del alta');await dialog.getByLabel('Teléfono de la persona',{exact:true}).fill('3447 400222');
- await create.click();
- await expect(page.locator('[data-sonner-toast]').getByText('Negocio creado',{exact:true})).toBeVisible();await expect(page.getByText('Negocio guardado',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Abrir negocio',exact:true})).toHaveCount(0);
- await expect(page).toHaveURL(/\/accounts\/\d+/);await expect(page.getByRole('heading',{name:name+' Norte',exact:true})).toBeVisible();
- const id=page.url().match(/\/accounts\/(\d+)/)![1];
- const detail=await api('commercial?accountId='+id);
- expect(detail.contacts.map((c:any)=>[c.name,c.phone,c.isPrimary])).toEqual([['Ana del alta','3447 400222',true]]);
- expect(detail.opportunities).toHaveLength(0);
+/** GET from the logged-in page (the session cookie is Secure, so Playwright's API client would drop it over http). */
+async function get<T>({page,path}:{page:Page;path:string}):Promise<T>{const r=await page.evaluate(async path=>{const response=await fetch('/_api/'+path);return {status:response.status,text:await response.text()};},path);expect(r.status,r.text).toBe(200);return superjson.parse<T>(r.text);}
+const DNC_MESSAGE='Ese negocio pidió no ser contactado. Consultá con un administrador.';
+
+// Spec 111 «Agregar negocio» (/accounts/new): search first; a near-identical name of someone else blocks the seller with a request,
+// a No contactar business with the same phone blocks without one, and a new business is created with its person as Principal.
+test('a seller is blocked by similar and No contactar businesses and creates a new one with its primary person',async({page,browser})=>{
+ await login({page});
+ const stamp=Date.now(),taken='Cabañas Alta Rápida '+stamp,dncPhone='3448'+String(stamp).slice(-6),fresh='Posada Nueva '+stamp,freshPhone='3445'+String(stamp).slice(-6);
+ await createBusiness({page,nombre:taken,ciudad:'Colón'});
+ const dncId=await createBusiness({page,nombre:'Hostería Silenciosa '+stamp,ciudad:'Colón',telefono:dncPhone});
+ await post({page,path:'commercial',body:{action:'dnc_record',accountId:dncId,reason:'Pidió que no lo contactemos'}});
+ const seller=await browser.newPage();
+ try{
+  await login({page:seller,user:SELLER});await seller.goto('/accounts/new');
+  const search=seller.getByRole('textbox',{name:'Nombre, teléfono o Instagram',exact:true}),createNew=seller.getByRole('button',{name:/^Crear /});
+  // Same name as a business of another seller: listed with «Pedir que me lo pasen». The name block also needs the same city (provisional
+  // rule, spec 111 open question 2), so the server blocks it when the form names Colón and the seller is sent back to the search.
+  await search.fill(taken);
+  const candidate=seller.getByRole('listitem').filter({hasText:taken});await expect(candidate).toContainText('a cargo de otro vendedor');await expect(candidate).toContainText('100% parecido');await expect(candidate.getByRole('button',{name:'Pedir que me lo pasen',exact:true})).toBeVisible();
+  await createNew.click();await seller.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await seller.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Alojamiento');await seller.getByRole('button',{name:'Crear negocio',exact:true}).click();
+  await expect(seller.getByRole('alert').filter({hasText:'No podés crearlo'})).toContainText(`“${taken}” es casi igual (100%). Pedí que te lo pasen.`);
+  await expect(seller.getByText('Al pedirlo, un admin decide. Te avisamos en Inicio cuando responda.',{exact:true})).toBeVisible();await expect(createNew).toBeDisabled();
+  // Same phone as a No contactar business: blocked with the existing message and nothing to request.
+  await search.fill(dncPhone);
+  await expect(seller.getByRole('alert').filter({hasText:DNC_MESSAGE})).toBeVisible();await expect(seller.getByText('Al pedirlo, un admin decide.',{exact:false})).toHaveCount(0);await expect(createNew).toBeDisabled();
+  await seller.screenshot({path:'test-results/business-quick-create-dnc.png',fullPage:true});
+  // Nothing similar: step 2 keeps the name and creates the business with its person as Principal.
+  await search.fill(fresh);await expect(seller.getByRole('alert')).toHaveCount(0);await expect(createNew).toBeEnabled();await createNew.click();
+  await expect(seller.getByRole('heading',{name:'Nuevo negocio',exact:true})).toBeVisible();await expect(seller.getByRole('textbox',{name:'Nombre *',exact:true})).toHaveValue(fresh);
+  await seller.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await seller.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Gastronomía');
+  await seller.getByRole('textbox',{name:'Teléfono / WhatsApp',exact:true}).fill(freshPhone);
+  await seller.getByRole('textbox',{name:'Nombre de la persona (opcional)',exact:true}).fill('Carlos');await seller.getByRole('textbox',{name:'Rol (opcional)',exact:true}).fill('Dueño');
+  await seller.getByRole('button',{name:'Crear negocio',exact:true}).click();
+  await expect(seller).toHaveURL(/\/accounts\/\d+$/);await expect(seller.getByRole('heading',{level:1,name:new RegExp(fresh)})).toBeVisible();
+  const id=new URL(seller.url()).pathname.split('/').pop()!;
+  const detail=await get<{account:{status:string;verified:boolean;assignedUserEmail:string|null;ciudad:string|null;classifications:{tipo:string}[]};contacts:{name:string;position:string|null;isPrimary:boolean}[]}>({page:seller,path:'commercial?accountId='+id});
+  expect(detail.account).toMatchObject({status:'new',verified:true,assignedUserEmail:SELLER.email,ciudad:'Colón'});expect(detail.account.classifications.map(c=>c.tipo)).toEqual(['Gastronomía']);
+  expect(detail.contacts).toEqual([expect.objectContaining({name:'Carlos',position:'Dueño',isPrimary:true})]);
+ }finally{await seller.close();}
 });
 
-test('A person phone shared with a No contactar business only warns: the seller acknowledges it and the business is created',async({page})=>{
- await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
- await page.route('**/_api/business/duplicate-check?**',route=>route.fulfill({status:200,contentType:'application/json',body:superjson.stringify({candidates:[{id:'999998',nombre:'Hostería Silenciosa',ciudad:'Colón',doNotContact:true,archived:false,deleted:false,reasons:['Teléfono de la persona compartido'],canOpen:false,blocking:false}]})}));
- const name='Alta con aviso '+Date.now();
- await page.goto('/accounts');await page.getByRole('button',{name:'Nuevo negocio',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Nuevo negocio'});const create=dialog.getByRole('button',{name:'Crear negocio',exact:true});
- await dialog.getByLabel('Nombre',{exact:true}).fill(name);
- await dialog.getByLabel('Nombre de la persona',{exact:true}).fill('Ana con aviso');await dialog.getByLabel('Teléfono de la persona',{exact:true}).fill('3447 411999');
- const note=dialog.getByRole('note',{name:'Teléfono de un negocio No contactar'});
- await expect(note).toContainText('Este teléfono es de un negocio que pidió no ser contactado: Hostería Silenciosa (Colón)');
- await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(create).toBeDisabled();
- await page.screenshot({path:'test-results/business-quick-create-person-phone-dnc.png',fullPage:true});
- await dialog.getByLabel('Entendido, no voy a contactar a ese negocio',{exact:true}).check();await expect(create).toBeEnabled();
- await create.click();
- await expect(page).toHaveURL(/\/accounts\/\d+/);await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+test('an admin sees the duplicate warning and can still create the business',async({page})=>{
+ await login({page});
+ const nombre='Duplicado admin '+Date.now();
+ await post({page,path:'commercial',body:{action:'account_save',nombre,ciudad:'Colón',assignedUserEmail:SELLER.email,classifications:[{tipo:'Alojamiento',subtipo:null}]}});
+ await page.goto('/accounts/new');await page.getByRole('textbox',{name:'Nombre, teléfono o Instagram',exact:true}).fill(nombre);
+ await expect(page.getByRole('listitem').filter({hasText:nombre})).toContainText('a cargo de Vendedora Test');
+ await page.getByRole('button',{name:/^Crear /}).click();
+ await page.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await page.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Alojamiento');
+ await page.getByRole('button',{name:'Crear negocio',exact:true}).click();
+ await expect(page.getByRole('alert').filter({hasText:'Como admin podés crearlo igual.'})).toBeVisible();
+ await page.getByRole('button',{name:'Crear igual',exact:true}).click();
+ await expect(page).toHaveURL(/\/accounts\/\d+$/);await expect(page.getByRole('heading',{level:1,name:new RegExp(nombre)})).toBeVisible();
 });

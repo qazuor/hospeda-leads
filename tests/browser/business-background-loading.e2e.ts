@@ -1,10 +1,13 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
-for(const width of [1280,390])test(`business background refresh preserves populated and empty results at ${width}px`,async({page})=>{
- await page.setViewportSize({width,height:844});
+import {useAdvancedList} from './support/businessList';
+import {shellStub} from './support/shell';
+// Spec 111: the advanced list is desktop-only (phones always get the basic list).
+for(const width of [1280])test(`business background refresh preserves populated and empty results at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:844});await useAdvancedList({page});
  let version=1,gate:Promise<void>|null=null,started:(()=>void)|null=null;
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:url.pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'viewer@example.com',displayName:'Viewer',role:'user'}};
   else if(url.pathname.endsWith('/live_version'))data={version:String(version)};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};

@@ -1,4 +1,5 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
+import {useAdvancedList} from './support/businessList';
 
 async function login(page:Page){await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);}
 /** Each test starts from the team bar: a failed run must not leak pins into later specs. Runs in the page because the session cookie is Secure and Playwright's API client drops it over http. */
@@ -9,7 +10,7 @@ async function settledBox(target:Locator){let last='',same=0,box=await target.bo
 const row=(panel:Locator,name:string)=>panel.getByRole('button',{name:`Reordenar ${name}`}).locator('..');
 async function barNames(page:Page){return page.getByRole('region',{name:'Vistas guardadas'}).getByRole('button').allTextContents();}
 
-test.beforeEach(async({page})=>{await login(page);await resetPins(page);});
+test.beforeEach(async({page})=>{await useAdvancedList({page});await login(page);await resetPins(page);});
 test.afterEach(async({page})=>{await resetPins(page);});
 
 test('business pins, keyboard order and reset persist per user',async({page})=>{
@@ -20,12 +21,6 @@ test('business pins, keyboard order and reset persist per user',async({page})=>{
  await page.reload();await expect(page.getByRole('button',{name:'Aplicar vista del sistema Vencidos'})).toBeVisible();let names=await barNames(page);expect(names.findIndex(name=>name.includes('Vencidos'))).toBeLessThan(names.findIndex(name=>name.includes('Para hoy')));
  panel=await openPanel(page);await panel.getByRole('button',{name:'Volver a la barra del equipo'}).click();await expect(panel).toBeHidden();await page.reload();
  await expect(today).toBeVisible();names=await barNames(page);expect(names.findIndex(name=>name.includes('Para hoy'))).toBeLessThan(names.findIndex(name=>name.includes('Vencidos')));
-});
-
-test('management unpinned view stays in «Más vistas» after reload',async({page})=>{
- await page.goto('/opportunities');const tabs=page.getByRole('group',{name:'Vistas de gestiones'});await expect(tabs.getByRole('button',{name:'Para hoy',exact:true})).toBeVisible();
- const panel=await openPanel(page);await row(panel,'Para hoy').getByRole('button',{name:'Desfijar'}).click();await panel.getByRole('button',{name:'Guardar',exact:true}).click();await expect(panel).toBeHidden();await page.reload();
- await expect(tabs.getByRole('button',{name:'Todos',exact:true})).toBeVisible();await expect(tabs.getByRole('button',{name:'Para hoy',exact:true})).toHaveCount(0);await page.getByRole('button',{name:/^Abrir más vistas/}).click();await expect(page.getByRole('menuitem',{name:'Para hoy',exact:true})).toBeVisible();
 });
 
 test('business views reorder with a mouse drag from the handle and show the drop line',async({page})=>{

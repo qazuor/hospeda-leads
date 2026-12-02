@@ -33,7 +33,7 @@ test('an admin associates a conversation with one click, stores the Instagram us
  await expect(ig.getByText('H990001 · Cabañas E2E · Colón')).toBeVisible();
  await expect(ig.getByLabel('Guardar @huesped.e2e en el negocio')).toBeChecked();
  await ig.getByRole('button',{name:'Asociar a H990001'}).click();
- await expect.poll(()=>posted.find(p=>p.path==='/_api/inbound/assign')?.body).toEqual({ids:igCard.messages.map(m=>m.id),accountId:'990001',leadId:null,contactId:null,saveAddress:true});
+ await expect.poll(()=>posted.find(p=>p.path==='/_api/inbound/assign')?.body).toEqual({ids:igCard.messages.map(m=>m.id),accountId:'990001',contactId:null,saveAddress:true});
  await expect(ig.getByRole('button',{name:'Asociar a H990001'})).toBeDisabled();
  // D2 + D3: untick one email, then dismiss only the ticked one with «Otro» and a text.
  await mail.getByRole('checkbox').first().uncheck();

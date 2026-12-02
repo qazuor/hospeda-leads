@@ -1,13 +1,15 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
 import {basePreferences} from '../../src/helpers/businessListPreferences';
-for(const width of [1280,390])test(`manage personal views without changing the current list at ${width}px`,async({page})=>{
+import {shellStub} from './support/shell';
+import {useAdvancedList} from './support/businessList';
+for(const width of [1280])test(`manage personal views without changing the current list at ${width}px`,async({page})=>{await useAdvancedList({page});
  await page.setViewportSize({width,height:844});
  const original={entity:'business',preferences:{...basePreferences(),query:'Guardada'}};
  let views=[{id:'personal-original',name:'Mi vista',config:original}],failUpdate=true;const mutations:any[]=[];let releaseUpdate!:()=>void;const slowUpdate=new Promise<void>(resolve=>{releaseUpdate=resolve;});
  await page.addInitScript(preferences=>{localStorage.setItem('hospeda-live-mode','off');localStorage.setItem('hospeda-business-seller-default-v1-user-3','1');localStorage.setItem('hospeda-business-list-v1-user-3',JSON.stringify({preferences,context:{page:1,scrollY:0,scrollX:0}}));},{...basePreferences(),query:'Actual'});
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={},status=200;
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:new URL(route.request().url()).pathname})??{},status=200;
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'owner@example.com',role:'user',displayName:'Owner'}};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};
   else if(url.pathname.endsWith('/settings'))data={users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[],opportunityStages:[]};

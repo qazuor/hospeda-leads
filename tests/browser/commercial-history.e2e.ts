@@ -1,49 +1,29 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
-for(const width of [1280,390])test(`commercial history separates conversations from data edits at ${width}px`,async({page})=>{
- await page.setViewportSize({width,height:844});await page.route('https://fonts.googleapis.com/**',route=>route.abort());
- const account={id:'1',nombre:'Negocio de prueba',commercialStatus:'prospect',assignedUserEmail:'admin@example.com',doNotContact:false};
- const event={id:'activity:1',occurredAt:new Date('2026-10-08T15:00:00Z'),kind:'activity',title:'Conversación con Ana',result:'Pidió una propuesta',notes:null,channel:'whatsapp',outcome:'interested',continuation:'task',actorEmail:'admin@example.com',leadId:null,opportunityName:null,recipientName:'Ana',messageStatus:'whatsapp_opened',messageSubject:null,messageText:'Hola Ana'};
- const stageEvent={...event,id:'stage:1',kind:'stage',title:'Por contactar → Contactado',result:null,outcome:null,continuation:null,channel:null,recipientName:null,messageStatus:null,messageText:null};
- const historyKinds:(string|null)[]=[];
+import {WORK_EMPTY,recordStub,shellStub} from './support/shell';
+
+// Spec 111 §Ficha: «Historia» is one timeline (newest first) with Todo / Mensajes / Contactos / Notas and «Ver más» by cursor.
+for(const width of [1280,390])test(`business history pages and filters the timeline at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:844});await page.route('https://fonts.googleapis.com/**',route=>route.abort());await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
+ const user={id:1,email:'admin@example.com',displayName:'Admin',role:'admin'} as const,at=new Date('2026-10-08T15:00:00Z');
+ const first=[{id:'c1',at,kind:'communication',how:'whatsapp',outcome:'interested',note:'Pidió una propuesta',actorName:'Admin',byAdmin:false},{id:'n1',at,kind:'note',noteId:'1',body:'Atiende a la tarde',authorName:'Admin',byAdmin:false,canDelete:true}];
+ const timeline:{filter:string|null;cursor:string|null}[]=[];
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url()),path=url.pathname;
-  const data=path.endsWith('/auth/session')?{user:{id:1,email:'admin@example.com',displayName:'Admin',role:'admin'}}:
-   path.endsWith('/commercial')?(url.searchParams.has('historyPage')?(historyKinds.push(url.searchParams.get('historyKind')),{events:[event,stageEvent,...Array.from({length:5},(_,index)=>({...stageEvent,id:'extra:'+index,title:'Evento adicional '+index}))],total:7,page:1,pending:[{id:'1',title:'Revisar propuesta',dueDate:'2026-10-12',dueAt:null,assignedUserEmail:'admin@example.com',leadId:null,opportunityName:null,continuation:'wait'}],totalPending:1}):{account,contacts:[],opportunities:[],journal:[{id:'1',action:'account_updated',actorName:'Admin',createdAt:new Date(),metadata:{before:{nombre:'Anterior'},after:{nombre:account.nombre}}}],leadJournal:[],stages:[],users:[{email:'admin@example.com',displayName:'Admin'}]}):
-   path.endsWith('/work')?{tasks:[{id:'1',accountId:'1',leadId:null,title:'Revisar propuesta',description:null,typeId:'followup',assignedUserEmail:'admin@example.com',dueDate:'2026-10-12',dueAt:null,priority:'media',status:'pending',result:null,completedAt:null,legacy:false,participants:'',contactIds:[],accountName:'Negocio de prueba',city:null,opportunityName:null,deletedAt:null,continuation:'wait'}],activities:[],types:[{id:'followup',name:'Seguimiento',agenda:true,active:true}],accounts:[],opportunities:[],contacts:[],users:[],attention:[],journal:[],followupStages:[],newAssignmentDays:7,totalTasks:1,totalActivities:0,page:1}:
-   path.endsWith('/communication')?{recentMessages:[],messages:[],resources:[],restrictions:[],responses:[],openManagements:[],recentContactHours:72}:
-   path.endsWith('/resources')?{documents:[],categories:[],maxDocumentBytes:2097152}:
-   path.endsWith('/settings')?{users:[],cities:[],types:[],subtypes:[],templates:[],authorizedEmails:[],opportunityStages:[]}:{};
+  const url=new URL(route.request().url()),path=url.pathname;let data:unknown;
+  if(path.endsWith('/business/timeline')){const filter=url.searchParams.get('filter'),cursor=url.searchParams.get('cursor');timeline.push({filter,cursor});
+   data=filter==='notes'?{items:[first[1]],nextCursor:null}:cursor?{items:[{id:'n2',at:new Date('2026-09-01T12:00:00Z'),kind:'note',noteId:'2',body:'Nota más vieja',authorName:'Admin',byAdmin:false,canDelete:true}],nextCursor:null}:{items:first,nextCursor:'page-2'};}
+  else data=path.endsWith('/auth/session')?{user}:path.endsWith('/commercial')?recordStub({accountId:'1',nombre:'Negocio de prueba',assignedUserEmail:user.email}):path.endsWith('/work')?WORK_EMPTY:shellStub({pathname:path,user})??{};
   await route.fulfill({contentType:'application/json',body:superjson.stringify(data)});
  });
- await page.goto('/accounts/1?section=history');
- await expect(page.getByRole('heading',{name:'Historial del negocio'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Ver 2 más',exact:true})).toBeVisible();
- await expect(page.getByText('Evento adicional 4',{exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Ver 2 más',exact:true}).click();
- await expect(page.getByText('Evento adicional 4',{exact:true})).toBeVisible();
- await expect(page.getByRole('tab',{name:'Historial',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(page.getByText('Por contactar → Contactado',{exact:true})).toBeVisible();
- await expect(page.getByText('Resultado: Respondió, le interesa')).toBeVisible();
- await page.getByRole('button',{name:'Cambios de datos',exact:true}).click();
- await expect.poll(()=>historyKinds.at(-1)).toBe('change');
- await expect(page.getByText('Evento adicional 4',{exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Todo',exact:true}).click();
- await expect(page.getByText('Pidió una propuesta',{exact:true})).toBeVisible();
- await expect(page.getByText('WhatsApp abierto · envío no confirmado',{exact:true})).toBeVisible();
- await page.getByRole('tab',{name:'Tareas',exact:true}).click();
- await expect(page.getByText('Revisar propuesta',{exact:true})).toHaveCount(1);
- await page.getByRole('tab',{name:'Historial',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Cambios registrados',exact:true})).not.toBeVisible();
- await page.getByRole('button',{name:'Cambios registrados en los datos',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Cambios registrados',exact:true})).toBeVisible();
+ await page.goto('/accounts/1');const history=page.getByRole('region',{name:'Historia',exact:true});
+ if(!await history.isVisible()&&await page.getByRole('tab',{name:'Historia'}).count())await page.getByRole('tab',{name:'Historia'}).click();
+ await expect(history.getByText('Pidió una propuesta')).toBeVisible();await expect(history.getByText('Atiende a la tarde',{exact:true})).toBeVisible();
+ await expect(history.getByText('Nota más vieja',{exact:true})).toHaveCount(0);
+ await history.getByRole('button',{name:'Ver más',exact:true}).click();await expect(history.getByText('Nota más vieja',{exact:true})).toBeVisible();
+ expect(timeline.some(call=>call.cursor==='page-2')).toBe(true);await expect(history.getByRole('button',{name:'Ver más',exact:true})).toHaveCount(0);
+ const filters=history.getByRole('group',{name:'Filtrar la historia',exact:true});await expect(filters.getByRole('button',{name:'Todo',exact:true})).toHaveAttribute('aria-pressed','true');
+ await filters.getByRole('button',{name:'Notas',exact:true}).click();await expect(filters.getByRole('button',{name:'Notas',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect.poll(()=>timeline.at(-1)?.filter).toBe('notes');await expect(history.getByText('Pidió una propuesta')).toHaveCount(0);await expect(history.getByText('Atiende a la tarde',{exact:true})).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  await page.screenshot({path:`test-results/commercial-history-${width}.png`,fullPage:true});
- await page.goto('/accounts/1');await expect(page.getByRole('heading',{name:'Negocio de prueba',exact:true})).toBeVisible();
- await expect(page.getByRole('tab',{name:'Resumen',exact:true})).toHaveAttribute('aria-selected','true');
- await page.screenshot({path:`test-results/business-detail-hierarchy-${width}.png`,fullPage:true});
- await page.getByRole('tab',{name:'Gestiones',exact:true}).click();await page.getByRole('button',{name:'Iniciar gestión',exact:true}).click();
- const editor=page.getByRole('dialog');await expect(editor.getByText('Negocio:')).toBeVisible();
- await page.screenshot({path:`test-results/opportunity-editor-hierarchy-${width}.png`,fullPage:true});
- await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+ await page.screenshot({path:`test-results/commercial-history-${width}.png`,fullPage:true,animations:'disabled'});
 });
