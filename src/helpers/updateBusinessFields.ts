@@ -1,6 +1,7 @@
 import {setAccountClassifications,type AccountClassification} from './accountClassification';
 import {assertAccountWritable} from './crmPermissions';
-import {reassignRecontactTask} from './recontactTask';
+import {reassignAutomaticTasks,businessCode,effectiveOwnerEmail} from './businessWorkflow';
+import {createNotice} from './notices';
 import {assertActiveAssignee} from './activeAssignee';
 import { sql, type Selectable, type Transaction } from "kysely";
 import type { CrmAccounts, DB } from "./schema";
@@ -8,17 +9,30 @@ import {expandToSellerGroups} from './accountSellerGroups';
 
 export class BusinessFieldsConflict extends Error {}
 
-export async function updateBusinessResponsibleForLockedAccounts(trx:Transaction<DB>,accounts:readonly Selectable<CrmAccounts>[],assignedUserEmail:string|null,actor:{email:string;displayName:string;role:"admin"|"user"}):Promise<void>{
+/** Options of a responsible change. `notifyAssignee=false` skips `business_assigned` when the caller sends its own notice (approved request). */
+export type ResponsibleChangeOptions={notifyAssignee?:boolean};
+
+/**
+ * Spec 111 (§Casos borde, Reasignación; §Avisos): after a responsible change the pending automatic tasks follow the new responsible and,
+ * when someone else made the change, the new responsible gets `business_assigned`.
+ */
+async function afterResponsibleChange(trx:Transaction<DB>,{account,actorEmail,notify}:{account:Selectable<CrmAccounts>;actorEmail:string;notify:boolean}):Promise<void>{
+  await reassignAutomaticTasks(trx,{accountId:String(account.id),toEmail:account.assignedUserEmail});
+  const toEmail=effectiveOwnerEmail(account);
+  if(notify&&toEmail&&toEmail!==actorEmail)await createNotice(trx,{userEmail:toEmail,kind:'business_assigned',accountId:String(account.id),title:`Te asignaron ${account.nombre}`,body:`${businessCode(account.id)}${account.ciudad?` · ${account.ciudad}`:''}`,link:`/accounts/${account.id}`});
+}
+
+export async function updateBusinessResponsibleForLockedAccounts(trx:Transaction<DB>,accounts:readonly Selectable<CrmAccounts>[],assignedUserEmail:string|null,actor:{email:string;displayName:string;role:"admin"|"user"},options:ResponsibleChangeOptions={}):Promise<void>{
   for(const before of accounts){const effective=before.referredToLeandro?before.referredOriginalOwnerEmail:before.assignedUserEmail;if(effective===assignedUserEmail)continue;
     assertAccountWritable(actor,before);
     const fields=before.referredToLeandro?{referredOriginalOwnerEmail:assignedUserEmail,assignedUserEmail:before.assignedUserEmail,updatedAt:new Date()}:{assignedUserEmail,updatedAt:new Date()};
     const after=await trx.updateTable("crmAccounts").set(fields).where("id","=",String(before.id)).returningAll().executeTakeFirstOrThrow();
     await trx.insertInto("crmCommercialJournal").values({accountId:before.id,contactId:null,action:"account_updated",actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before,after})}::text::jsonb`}).execute();
-    await reassignRecontactTask(trx,{accountId:before.id,fromEmail:effective,toEmail:after.assignedUserEmail});
+    await afterResponsibleChange(trx,{account:after,actorEmail:actor.email,notify:options.notifyAssignee!==false});
   }
 }
 
-export async function updateBusinessFields(trx:Transaction<DB>,ids:string[],changes:{ciudad?:string|null;assignedUserEmail?:string|null;tipo?:string|null;subtipo?:string|null},actor:{email:string;displayName:string;role:"admin"|"user"},expectedAssignedUserEmail?:string|null){
+export async function updateBusinessFields(trx:Transaction<DB>,ids:string[],changes:{ciudad?:string|null;assignedUserEmail?:string|null;tipo?:string|null;subtipo?:string|null},actor:{email:string;displayName:string;role:"admin"|"user"},expectedAssignedUserEmail?:string|null,options:ResponsibleChangeOptions={}){
   const seeds=changes.assignedUserEmail!==undefined?await trx.selectFrom("crmAccounts").selectAll().where("id","in",ids).execute():[];
   const activeSeeds=seeds.filter(a=>!a.deletedAt&&!a.archivedAt&&!a.mergedIntoId).map(a=>String(a.id));
   const expand=changes.assignedUserEmail!==undefined&&activeSeeds.length>0;
@@ -44,7 +58,7 @@ export async function updateBusinessFields(trx:Transaction<DB>,ids:string[],chan
     const fields={...nonClassificationChanges,...(before.referredToLeandro&&changes.assignedUserEmail!==undefined?{referredOriginalOwnerEmail:changes.assignedUserEmail,assignedUserEmail:before.assignedUserEmail}:{}),updatedAt:new Date()};
     const after=await trx.updateTable("crmAccounts").set(fields).where("id","=",String(before.id)).returningAll().executeTakeFirstOrThrow();
     await trx.insertInto("crmCommercialJournal").values({accountId:before.id,contactId:null,action:"account_updated",actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before,after})}::text::jsonb`}).execute();
-    if(changes.assignedUserEmail!==undefined)await reassignRecontactTask(trx,{accountId:before.id,fromEmail:effective,toEmail:changes.assignedUserEmail});// Decision 7A: the untouched "Volver a contactar" task follows the new responsible.
+    if(changes.assignedUserEmail!==undefined)await afterResponsibleChange(trx,{account:after,actorEmail:actor.email,notify:options.notifyAssignee!==false});
   }
   return accounts;
 }

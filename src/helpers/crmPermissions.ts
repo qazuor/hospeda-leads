@@ -85,3 +85,9 @@ export async function assertBusinessAccess(executor:Executor, accountId:string, 
 export function assertCanRecordDoNotContact(user:Actor, account:AccountAccess, denied:string=DO_NOT_CONTACT_RECORD_DENIED):void {
   if(!canRecordDoNotContact({admin:user.role==='admin',userEmail:user.email,businessOwnerEmail:account.assignedUserEmail,referredOriginalOwnerEmail:account.referredToLeandro?account.referredOriginalOwnerEmail:null}))throw new CrmForbidden(denied);
 }
+
+/** Spec 111 matrix («Ver ficha»): a seller opens only her own businesses (also archived / No contactar, read-only); admins open every live one. */
+export function assertBusinessVisible(user:Actor, account:AccountAccess):void {
+  assertAccountViewable(user,account);
+  if(user.role!=='admin'&&!isOwnBusiness(user,account))throw new CrmForbidden('Este negocio está a cargo de otro vendedor.');
+}

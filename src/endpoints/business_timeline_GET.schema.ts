@@ -1,0 +1,43 @@
+import {z} from 'zod';
+import {apiJson} from '../helpers/apiClient';
+import type {BusinessStatus,CommunicationHow,CommunicationOutcome} from '../helpers/businessStatus';
+
+/** Filters of the «Historia» tab: Todo / Mensajes / Contactos / Notas. */
+export const timelineFilters=['all','messages','contacts','notes'] as const;
+/** A «Historia» filter. */
+export type TimelineFilter=(typeof timelineFilters)[number];
+
+/** GET /_api/business/timeline (spec 111 §API). */
+export const schema=z.object({
+ accountId:z.string().regex(/^[1-9]\d*$/),filter:z.enum(timelineFilters).default('all'),
+ cursor:z.string().max(500).optional(),limit:z.coerce.number().int().min(1).max(100).default(40),
+}).strict();
+/** Query as the screen sends it. */
+export type InputType=z.input<typeof schema>;
+
+/** Origin of a status change: «Automático, al registrar la comunicación», «Cambiado a mano por {vendedor}», «Cambiado por el admin», «Confirmado / Rechazado por el admin». */
+export type TimelineStatusOrigin='automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected';
+type Base={id:string;at:Date};
+/** One entry of the timeline, discriminated by `kind`. Names of admins are never sent to sellers (`actorName` null, `byAdmin` true). */
+export type TimelineItem=Base&(
+ |{kind:'inbound';channel:string;text:string;subject:string|null;fromName:string|null}
+ |{kind:'outbound';channel:string;text:string;subject:string|null;actorName:string|null}
+ |{kind:'communication';how:CommunicationHow;outcome:CommunicationOutcome;note:string|null;actorName:string|null;byAdmin:boolean}
+ |{kind:'note';noteId:string;body:string;authorName:string|null;byAdmin:boolean;canDelete:boolean}
+ |{kind:'status_change';from:BusinessStatus|null;to:BusinessStatus;origin:TimelineStatusOrigin;/** Only when `origin='seller'`. */actorName?:string|null;/** Rejection reason or the reason of a manual change. */reason:string|null}
+ |{kind:'verified';verified:boolean;actorName:string|null}
+ |{kind:'assignment';fromName:string|null;toName:string|null}
+ |{kind:'dnc';doNotContact:boolean;reason:string|null}
+ |{kind:'referral';referred:boolean}
+ |{kind:'task_created';taskId:string;title:string;dueDate:string;taskKind:string}
+ |{kind:'task_postponed';taskId:string;title:string;fromDate:string;toDate:string;reasonCode:string;reasonText:string|null}
+);
+/** Response: newest first; `nextCursor` loads the next page. */
+export type OutputType={items:TimelineItem[];nextCursor:string|null};
+
+/** Loads one page of a business timeline. */
+export const getBusinessTimeline=(input:InputType,init:RequestInit={}):Promise<OutputType>=>{
+ const p=schema.parse(input);
+ const qs=new URLSearchParams({accountId:p.accountId,filter:p.filter,limit:String(p.limit),...(p.cursor?{cursor:p.cursor}:{})});
+ return apiJson<OutputType>('/_api/business/timeline?'+qs,init,{fallback:'No se pudo cargar la historia del negocio.'});
+};
