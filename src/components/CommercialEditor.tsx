@@ -19,7 +19,7 @@ import {crmSuccess} from '../helpers/crmFeedback';
 import styles from "./Commercial.module.css";
 import {CityInput} from './CityInput';
 import {catalogCityNotice,cityToSave} from '../helpers/catalogCity';
-import {canModifyBusiness} from '../helpers/crmPermissions';
+import {canModifyBusiness} from '../helpers/businessPermissions';
 import {sellerGroupNotice} from '../helpers/sellerGroupNotice';
 import {BusinessClassificationsField,type BusinessClassification} from './BusinessClassificationsField';
 

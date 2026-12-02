@@ -4,7 +4,7 @@ import {searchCrm} from '../endpoints/search.schema';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Spotlight, useSpotlight } from '@mantine/spotlight';
-import { Building2, BookOpen, CalendarPlus, Copy, MessageCircle, Moon, Plus, Search, Sun, SunMoon, Upload, X, type LucideIcon } from 'lucide-react';
+import { Building2, BookOpen, CalendarPlus, MessageCircle, Moon, Plus, Search, Sun, SunMoon, X, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../helpers/useAuth';
 import { useThemeMode } from '../helpers/themeMode';
 import { fuzzySearchScore, normalizeSearchText } from '../helpers/searchText';
@@ -93,10 +93,7 @@ export function AppCommandPalette() {
       { id: 'dark', label: 'Tema oscuro', description: 'Usar colores oscuros', icon: Moon, run: switchToDarkMode },
       { id: 'auto', label: 'Usar tema del sistema', description: 'Seguir la preferencia del dispositivo', icon: SunMoon, run: switchToAutoMode },
       { id: 'userscript', label: 'User script de WhatsApp', description: 'Instalar el script y crear tu token', icon: MessageCircle, run: () => go('/userscript') },
-      ...(isAdmin ? [
-        { id: 'import', label: 'Importar CSV', description: 'Abrir revisión de importación de negocios', icon: Upload, run: () => go('/accounts?adminTool=import') },
-        { id: 'duplicates', label: 'Buscar duplicados', description: 'Abrir revisión de coincidencias', icon: Copy, run: () => go('/accounts?adminTool=duplicates') },
-      ] : []),
+      // Admin tools (Importar negocios, Duplicados, …) come from `adminNavigation` in `destinations`, the same routes as Administración.
     ] },
   ].map(group => ({ ...group, actions: group.actions.filter(matches) }));
   // Hidden keywords never suppress guide results: only a visible label/description match counts.

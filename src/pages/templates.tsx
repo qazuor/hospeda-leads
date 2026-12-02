@@ -22,7 +22,6 @@ import { buildHospedaEmailHtml } from "../helpers/hospedaEmailLayout";
 import { renderMessageTemplate, renderMessageTemplateHtml, normalizeTemplateHtml,htmlToPlainText } from "../helpers/renderMessageTemplate";
 import { htmlToWhatsApp, whatsappTextToReadOnlyHtml } from "../helpers/templateChannelFormatting";
 import { useAuth } from "../helpers/useAuth";
-import {managementTypes,managementTypeLabels,type ManagementType} from '../helpers/businessManagement';
 import { defaultMessageVariableSettings } from "../helpers/messageVariables";
 import styles from "./templates.module.css";
 import {DisabledTooltip} from '../components/Tooltip';
@@ -49,7 +48,6 @@ export function TemplatesContent(){
   const [templateId,setTemplateId]=useState<string|undefined>();
   const [channel,setChannel]=useState<Channel>("whatsapp");
   const [vertical,setVertical]=useState("");
-  const [managementType,setManagementType]=useState<ManagementType|"">("");
   const [profile,setProfile]=useState<Profile>("");
   const [purpose,setPurpose]=useState<TemplatePurpose|"">("");
   const [variation,setVariation]=useState(0);
@@ -110,11 +108,11 @@ export function TemplatesContent(){
   };
 
   const reset=()=>{
-    setTemplateId(undefined);setChannel("whatsapp");setVertical("");setManagementType("");setProfile("");setPurpose("");
+    setTemplateId(undefined);setChannel("whatsapp");setVertical("");setProfile("");setPurpose("");
     setName("");setSubject("");setBody("<p></p>");
   };
   const selectTemplate=(template:(typeof filtered)[number])=>{
-    setTemplateId(template.id);setChannel(template.channel as Channel);setVertical(template.vertical??"");setManagementType(template.managementType as ManagementType||"");
+    setTemplateId(template.id);setChannel(template.channel as Channel);setVertical(template.vertical??"");
     setProfile((template.commercialProfile as Profile)??"");setPurpose((template.purpose as TemplatePurpose)??"");setName(template.name);
     setSubject(template.subject??"");setBody(normalizeTemplateHtml(template.body));
     setSelectedVersion('');
@@ -133,7 +131,7 @@ export function TemplatesContent(){
     writeLock.current=true;
     try{await save.mutateAsync({
       action:"saveTemplate",id:templateId,channel,name,
-      subject:channel==="email"?subject:null,body,vertical:vertical||null,managementType:managementType||null,
+      subject:channel==="email"?subject:null,body,vertical:vertical||null,
       commercialProfile:profile||null,purpose:purpose||null
     });
     if(!templateId)reset();
@@ -156,7 +154,7 @@ export function TemplatesContent(){
   const sender=previewOwner?.fullName?.trim()||previewOwner?.displayName||(authState.type==="authenticated"?(authState.user.fullName?.trim()||authState.user.displayName):"Responsable asignado");
   const senderEmail=previewOwner?.email??(authState.type==="authenticated"?authState.user.email:null);
   const example=!previewLeadId;
-  const context=buildMessageTemplateContext({accountId:example?'template-preview':previewLead?.accountId??previewLead?.id??'template-preview',contactId:example?'sample':previewLead?.primaryContactId??null,name:example?'Ruca Lihuén':previewLead?.nombre,contact:example?'María':previewLead?.contactName,city:example?'Colón':previewLead?.ciudad,type:example?vertical||'Alojamiento':previewLead?.tipo,subtype:example?'Hotel':previewLead?.subtipo,phone:example?'3447 000000':previewLead?.telefono,email:example?'contacto@ejemplo.com':previewLead?.email,website:example?'https://ejemplo.com':previewLead?.sitioWeb,sender,senderShort:previewOwner?.displayName??sender,senderEmail:previewOwner?.email??(example&&authState.type==='authenticated'?authState.user.email:''),hospedaUrl:'',managementType:example?managementType:previewLead?.managementType,commercialProfile:previewLead?.commercialProfile,isClient:!!previewLead?.isClient,channel,purpose:purpose||null,variation});
+  const context=buildMessageTemplateContext({accountId:example?'template-preview':previewLead?.accountId??previewLead?.id??'template-preview',contactId:example?'sample':null,name:example?'Ruca Lihuén':previewLead?.nombre,contact:example?'María':previewLead?.contactName,city:example?'Colón':previewLead?.ciudad,type:example?vertical||'Alojamiento':previewLead?.tipo,subtype:example?'Hotel':previewLead?.subtipo,phone:example?'3447 000000':previewLead?.telefono,email:example?'contacto@ejemplo.com':previewLead?.email,website:example?'https://ejemplo.com':previewLead?.sitioWeb,sender,senderShort:previewOwner?.displayName??sender,senderEmail:previewOwner?.email??(example&&authState.type==='authenticated'?authState.user.email:''),hospedaUrl:'',isClient:previewLead?.businessStatus==='client',channel,purpose:purpose||null,variation});
   const messageVariables=data?.messageVariables??defaultMessageVariableSettings();
   // Sales material references (spec 89 §9): titles from settings for the chips, plus the ones picked in this session for the preview.
   const materialRefs=selectedTemplate?.materialRefs??[];
@@ -199,7 +197,7 @@ export function TemplatesContent(){
                   const active=template.id===templateId;
                   return <DisabledTooltip key={template.id} disabled={save.isPending} reason="Se está guardando el modelo. Esperá a que termine para seleccionar otro."><UnstyledButton disabled={save.isPending} type="button" onClick={()=>selectTemplate(template)} className={active?styles.activeTemplate:""}>
                     <div className={styles.templateIcon}>{template.channel==="email"?<Mail size={15}/>:<MessageCircle size={15}/>}</div>
-                    <div><strong>{template.name}{template.active===false?' · Desactivado':''}</strong>{template.materialRefs?.some(r=>r.problem)&&<Badge variant="warning">Material no disponible</Badge>}<span>{[template.vertical||"Todas las verticales",template.managementType?managementTypeLabels[template.managementType as ManagementType]:"Todos los tipos",template.commercialProfile||"Todos los perfiles",template.channel].filter(Boolean).join(" · ")}</span></div>
+                    <div><strong>{template.name}{template.active===false?' · Desactivado':''}</strong>{template.materialRefs?.some(r=>r.problem)&&<Badge variant="warning">Material no disponible</Badge>}<span>{[template.vertical||"Todas las verticales",template.commercialProfile||"Todos los perfiles",template.channel].filter(Boolean).join(" · ")}</span></div>
                   </UnstyledButton></DisabledTooltip>;
                 })}
               </div>}
@@ -223,7 +221,6 @@ export function TemplatesContent(){
           <div className={styles.metaGrid}>
             <label>Canal<NativeSelect disabled={save.isPending} value={channel} onChange={e=>setChannel(e.target.value as Channel)}><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="social">Red social</option><option value="other">Otro</option></NativeSelect></label>
             <label>Vertical<NativeSelect disabled={save.isPending} value={vertical} onChange={e=>setVertical(e.target.value)}><option value="">Todas las verticales</option>{historicalVertical&&<option value={vertical}>{vertical} · Valor histórico</option>}{data?.types.map(type=><option key={type}>{type}</option>)}</NativeSelect></label>
-            <label>Tipo de gestión<NativeSelect disabled={save.isPending} value={managementType} onChange={e=>setManagementType(e.target.value as ManagementType|"")}><option value="">Todos los tipos</option>{managementTypes.map(type=><option key={type} value={type}>{managementTypeLabels[type]}</option>)}</NativeSelect></label>
             <label>Perfil comercial<NativeSelect disabled={save.isPending} value={profile} onChange={e=>setProfile(e.target.value as Profile)}><option value="">Todos los perfiles</option><option>Independiente</option><option>Consolidado</option><option>Referente</option></NativeSelect></label>
             <label>Propósito<NativeSelect disabled={save.isPending} value={purpose} onChange={e=>setPurpose(e.target.value as TemplatePurpose|"")}>{purposeOptions.map(([value,label])=><option key={value} value={value}>{value?'Propósito: '+label:'Propósito: cualquiera'}</option>)}</NativeSelect></label>
           </div>

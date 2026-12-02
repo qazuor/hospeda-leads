@@ -1,0 +1,70 @@
+import {afterEach,beforeAll,beforeEach,describe,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {MantineProvider} from '@mantine/core';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter} from 'react-router-dom';
+import type {ReviewItem} from '../../endpoints/admin_review.schema';
+
+const mocks=vi.hoisted(()=>({get:vi.fn(),save:vi.fn()}));
+vi.mock('../../endpoints/admin_review.schema',async original=>({...await original<typeof import('../../endpoints/admin_review.schema')>(),getAdminReview:mocks.get,saveAdminReview:mocks.save}));
+vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}));
+import {AdminReviewQueue,reasonBlocked,reviewCardText} from './AdminReviewQueue';
+
+const account={id:'12',code:'H12',name:'Café de la Plaza',city:'Concepción del Uruguay'};
+const sale:ReviewItem={kind:'sale',saleId:'3',account,sellerName:'Morena',soldAt:new Date('2026-11-27T15:00:00Z'),rubro:'Comer y salir'};
+const request:ReviewItem={kind:'request',requestId:'4',account:{...account,id:'13',code:'H13',name:'Hostería del Río',city:'Colón'},requesterName:'Morena',ownerName:'Lucía',lastContactDays:40,groupCodes:[],createdAt:new Date()};
+const report:ReviewItem={kind:'not_exists',reportId:'5',account:{...account,id:'14',code:'H14',name:'Bar Viejo',city:null},reporterName:'Lucía',note:'Cerró en 2025',createdAt:new Date()};
+beforeAll(()=>{window.matchMedia=window.matchMedia||((query:string)=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent:()=>false,onchange:null}) as MediaQueryList);globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};});
+beforeEach(()=>{mocks.get.mockReset();mocks.save.mockReset();mocks.get.mockResolvedValue({items:[sale,request,report],count:3});});
+afterEach(cleanup);
+const mount=()=>render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><AdminReviewQueue/></MemoryRouter></QueryClientProvider></MantineProvider>);
+
+describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
+ it('writes each card as the mockup does',()=>{
+  expect(reviewCardText({item:sale})).toEqual({title:'Venta por confirmar',detail:'Morena la marcó como vendida el vie 27/11 · Comer y salir'});
+  expect(reviewCardText({item:request}).detail).toBe('Morena lo pide · hoy lo tiene Lucía (último contacto hace 40 días)');
+  expect(reviewCardText({item:{...request,ownerName:null} as ReviewItem}).detail).toBe('Morena lo pide · hoy no tiene responsable');
+  expect(reviewCardText({item:report}).detail).toBe('Lucía avisa que el negocio no existe: «Cerró en 2025»');
+  expect(reasonBlocked({text:'no',min:3})).toBe('Escribí el motivo (al menos 3 letras).');expect(reasonBlocked({text:'',min:0})).toBe('');
+ });
+ it('confirms a sale with one click and blocks the other actions while it saves',async()=>{
+  // Arrange
+  let resolve:(value:unknown)=>void=()=>{};mocks.save.mockReturnValue(new Promise(r=>{resolve=r;}));
+  mount();
+  // Act
+  fireEvent.click(await screen.findByRole('button',{name:'Confirmar venta'}));
+  // Assert
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());expect(mocks.save.mock.calls[0][0]).toEqual({action:'confirm_sale',saleId:'3'});
+  expect((screen.getByRole('button',{name:'Pasárselo a Morena'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button',{name:'Confirmando…'})).toBeTruthy();
+  resolve({ok:true,message:null});
+  await waitFor(()=>expect(mocks.get).toHaveBeenCalledTimes(2));
+ });
+ it('rejects a sale with a reason, keeps it on error and retries',async()=>{
+  mocks.save.mockRejectedValueOnce(new Error('La venta ya fue revisada')).mockResolvedValueOnce({ok:true,message:null});
+  mount();
+  fireEvent.click((await screen.findAllByRole('button',{name:'Rechazar'}))[0]!);
+  const dialog=await screen.findByRole('dialog');
+  const submit=within(dialog).getByRole('button',{name:'Rechazar venta'}) as HTMLButtonElement;expect(submit.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'  No pagó todavía '}});
+  fireEvent.click(submit);
+  expect((await within(dialog).findByRole('alert')).textContent).toBe('La venta ya fue revisada');
+  expect((within(dialog).getByRole('textbox') as HTMLTextAreaElement).value).toBe('  No pagó todavía ');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Reintentar'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));
+  expect(mocks.save.mock.calls[1][0]).toEqual({action:'reject_sale',saleId:'3',reason:'No pagó todavía'});
+ });
+ it('handles requests and «no existe» reports',async()=>{
+  mocks.save.mockResolvedValue({ok:true,message:null});
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:'Pasárselo a Morena'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(1));expect(mocks.save.mock.calls[0][0]).toEqual({action:'approve_request',requestId:'4'});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Sí existe'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'Sí existe'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));expect(mocks.save.mock.calls[1][0]).toEqual({action:'report_dismiss',reportId:'5'});
+ });
+ it('says when there is nothing to review',async()=>{
+  mocks.get.mockResolvedValue({items:[],count:0});mount();
+  expect(await screen.findByText(/No hay nada para revisar/)).toBeTruthy();
+ });
+});

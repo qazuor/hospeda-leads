@@ -11,11 +11,9 @@ vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated'
 const catalog={types:['Alojamiento','Gastronomía'],subtypes:[{id:'1',typeName:'Alojamiento',name:'Hotel',active:true},{id:'2',typeName:'Gastronomía',name:'Restaurante',active:true}],users:[],contactPositions:['Propietario/a','Encargado/a'],contactChannels:['WhatsApp','Email'],cities:[{id:'1',name:'San José'},{id:'2',name:'Peña'}]};
 const settings=vi.hoisted(()=>({load:vi.fn()}));
 vi.mock('../endpoints/settings_GET.schema',()=>({getSettings:()=>settings.load()}));
-vi.mock('../endpoints/business_duplicate_check.schema',()=>({checkBusinessDuplicates:mocks.check,DNC_DUPLICATE_MESSAGE:'No contactar'}));
 vi.mock('../endpoints/commercial.schema',()=>({saveCommercial:mocks.save}));
 vi.mock('../helpers/crmFeedback',()=>({crmSuccess:mocks.success}));
 import {CommercialEditor} from './CommercialEditor';
-import {BusinessQuickCreate} from './BusinessQuickCreate';
 
 beforeAll(()=>{
  window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}));
@@ -91,26 +89,5 @@ describe('city from the catalog (spec 104, 37)',()=>{
   await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
   expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'account_save',ciudad:'San José',classifications:[]});
   await waitFor(()=>expect(mocks.success).toHaveBeenCalledWith('Negocio guardado',expect.anything(),'Se guardó como «San José», la ciudad de la lista.'));
- });
- it('a new business typed «san jose» is created as «San José»; «Pena» stays as typed (ñ ≠ n)',async()=>{
-  wrap(<BusinessQuickCreate onClose={()=>{}}/>);
-  fireEvent.change(screen.getByLabelText('Nombre'),{target:{value:'Cabañas'}});
-  fireEvent.change(screen.getByLabelText('Ciudad'),{target:{value:'san jose'}});
-  await screen.findByRole('option',{name:'Alojamiento',hidden:true});
-  const create=screen.getByRole('button',{name:'Crear negocio'}) as HTMLButtonElement;
-  await waitFor(()=>expect(create.disabled).toBe(false));
-  fireEvent.click(create);
-  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
-  expect(mocks.save.mock.calls[0][0]).toMatchObject({ciudad:'San José'});
-  expect(mocks.success.mock.calls[0][2]).toBe('Se guardó como «San José», la ciudad de la lista.');
-  cleanup();mocks.save.mockClear();
-  wrap(<BusinessQuickCreate onClose={()=>{}}/>);
-  fireEvent.change(screen.getByLabelText('Nombre'),{target:{value:'Cabañas'}});
-  fireEvent.change(screen.getByLabelText('Ciudad'),{target:{value:'Pena'}});
-  const again=screen.getByRole('button',{name:'Crear negocio'}) as HTMLButtonElement;
-  await waitFor(()=>expect(again.disabled).toBe(false));
-  fireEvent.click(again);
-  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
-  expect(mocks.save.mock.calls[0][0]).toMatchObject({ciudad:'Pena'});
  });
 });

@@ -20,7 +20,7 @@ import {BusinessQuickFilters} from '../components/BusinessQuickFilters';
 import {BusinessLastContactCell} from '../components/BusinessLastContactCell';
 import {groupBusinessRows} from '../helpers/businessListQuickFilters';
 import {shouldPreviewFromTarget} from '../helpers/businessActionGates';
-import {canModifyBusiness} from '../helpers/crmPermissions';
+import {canModifyBusiness} from '../helpers/businessPermissions';
 import {BusinessColumnGroupCell} from '../components/BusinessColumnGroupCell';
 import {BusinessStickyHeader} from '../components/BusinessStickyHeader';
 import {Skeleton} from '../components/Skeleton';
@@ -32,7 +32,7 @@ import {BusinessClassificationBadges} from '../components/BusinessClassification
 import {ArrowUp,ArrowDown,ArrowUpDown,Search,SlidersHorizontal,Table2,LayoutGrid,Maximize2,Minimize2,Plus,RefreshCw,X} from 'lucide-react';
 import {BusinessChannel} from '../components/BusinessChannel';
 import {readSearchOrCreate,SEARCH_OR_CREATE_FILTERS_HINT,SEARCH_OR_CREATE_PARAMS,type SearchOrCreate} from '../helpers/businessSearchOrCreate';
-import type {BusinessPrefill} from '../components/BusinessQuickCreate';
+import type {BusinessPrefill} from '../helpers/businessSearchOrCreate';
 import {DataImportDialog} from '../components/DataImportDialog';
 import {FilterBuilderDialog,FilterLegend,type FilterFieldDefinition} from '../components/FilterBuilderDialog';
 import {manualViewFilterDelta} from '../helpers/businessViewSelection';

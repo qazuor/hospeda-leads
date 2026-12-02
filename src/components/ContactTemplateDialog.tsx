@@ -3,7 +3,7 @@ import {managementTypeLabels,type ManagementType} from '../helpers/businessManag
 import {normalizeSearchText} from '../helpers/searchText';
 import {channelRecipientChoice,confirmSendBlockReason} from '../helpers/communicationRecipient';
 import {canLogContactOutcome} from '../helpers/contactOutcome';
-import {canModifyBusiness} from '../helpers/crmPermissions';
+import {canModifyBusiness} from '../helpers/businessPermissions';
 import {contactPurposeOptions,type ContactPurpose} from '../helpers/contactPurpose';
 import {actorLabel,channelLabel} from '../helpers/crmLabels';
 import {canPrepareDelegatedMessage} from '../helpers/delegatedMessagePolicy';

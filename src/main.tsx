@@ -16,8 +16,8 @@ import { GlobalContextProviders } from "./components/_globalContextProviders";
 import { AdminRoute, UserRoute } from "./components/ProtectedRoute";
 const HomePage=React.lazy(()=>import("./pages/home"));
 const MorePage=React.lazy(()=>import("./pages/more"));
-const PendingScreen=React.lazy(()=>import("./pages/pending-screen"));
 const InboxPage=React.lazy(()=>import('./pages/inbox'));
+const TasksPage=React.lazy(()=>import('./pages/tasks'));
 const AccountsPage=React.lazy(()=>import("./pages/accounts"));
 const BusinessNewPage=React.lazy(()=>import("./pages/business-new"));
 const BusinessListPage=React.lazy(()=>import("./pages/business-list"));
@@ -29,6 +29,8 @@ const HistoryPage=React.lazy(()=>import("./pages/history"));
 const LoginPage=React.lazy(()=>import("./pages/login"));
 const RegisterPage=React.lazy(()=>import("./pages/register"));
 const SettingsPage=React.lazy(()=>import("./pages/settings"));
+const UserSettingsPage=React.lazy(()=>import("./pages/user-settings"));
+const AdminPage=React.lazy(()=>import("./pages/admin"));
 const TemplatesPage=React.lazy(()=>import("./pages/templates"));
 const TrashPage=React.lazy(()=>import("./pages/trash"));
 const InboundPage=React.lazy(()=>import("./pages/inbound"));
@@ -75,17 +77,17 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="/accounts" element={<UserRoute><BusinessListPage /></UserRoute>} />
             <Route path="/accounts/new" element={<UserRoute><BusinessNewPage /></UserRoute>} />
             <Route path="/accounts/:accountId" element={<UserRoute><AccountsPage /></UserRoute>} />
-            <Route path="/tasks" element={<UserRoute><PendingScreen title="Mis tareas" description="Vencidas, de hoy, de esta semana y más adelante." /></UserRoute>} />
+            <Route path="/tasks" element={<UserRoute><TasksPage/></UserRoute>} />
             <Route path="/inbox" element={<UserRoute><InboxPage/></UserRoute>} />
             <Route path="/sales-material" element={<UserRoute><SalesMaterialPage/></UserRoute>} />
             <Route path="/earnings/simulator" element={<UserRoute><EarningsSimulatorPage/></UserRoute>} />
             <Route path="/earnings/guide" element={<UserRoute><EarningsGuidePage/></UserRoute>} />
             <Route path="/my-stats" element={<UserRoute><MyStatsPage/></UserRoute>} />
             <Route path="/guide" element={<UserRoute><GuidePage/></UserRoute>} />
-            <Route path="/settings" element={<UserRoute><PendingScreen title="Configuración" description="Tus datos, WhatsApp, avisos y tema." /></UserRoute>} />
+            <Route path="/settings" element={<UserRoute><UserSettingsPage/></UserRoute>} />
             <Route path="/userscript" element={<UserRoute><UserscriptPage/></UserRoute>} />
             <Route path="/more" element={<UserRoute><MorePage/></UserRoute>} />
-            <Route path="/admin" element={<AdminRoute><PendingScreen title="Administración" description="Para revisar y herramientas del equipo." /></AdminRoute>} />
+            <Route path="/admin" element={<AdminRoute><AdminPage/></AdminRoute>} />
             <Route path="/admin/settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />
             <Route path="/analytics" element={<AdminRoute><AnalyticsPage /></AdminRoute>} />
             <Route path="/history" element={<AdminRoute><HistoryPage /></AdminRoute>} />
