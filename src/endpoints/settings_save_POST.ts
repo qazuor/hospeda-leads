@@ -193,25 +193,19 @@ export async function handle(request:Request){
       const nextName=input.name.trim();
       await db.transaction().execute(async trx=>{
         await setWorkActor(trx,user);
-        // Lock the affected businesses first (before any write, which would also hold the live-version row), in id order: the leads active-account guard takes FOR SHARE on each business while
-        // updating its leads, so locking leads first would invert the business-then-management order used by every other writer.
+        // Lock the affected businesses first (before any write, which would also hold the live-version row), in id order.
         // Merged businesses are immutable (active-account guard), so only active rows of crm_accounts are renamed; their classification rows still follow the catalog.
         const affected=async()=>{
-          let leadRows=trx.selectFrom("leads").select("accountId").distinct().where("subtipo","=",target.name);
-          if(target.typeName)leadRows=leadRows.where("tipo","=",target.typeName);
           let accountRows=trx.selectFrom("crmAccounts").select("id").where("subtipo","=",target.name).where("mergedIntoId","is",null);
           if(target.typeName)accountRows=accountRows.where("tipo","=",target.typeName);
           let classificationRows=trx.selectFrom("crmAccountClassifications").select("accountId").distinct().where("subtipo","=",target.name);
           if(target.typeName)classificationRows=classificationRows.where("tipo","=",target.typeName);
-          return new Set([...(await leadRows.execute()).map(r=>String(r.accountId)),...(await accountRows.execute()).map(r=>String(r.id)),...(await classificationRows.execute()).map(r=>String(r.accountId))]);
+          return new Set([...(await accountRows.execute()).map(r=>String(r.id)),...(await classificationRows.execute()).map(r=>String(r.accountId))]);
         };
         // Re-read after locking: a business that gained the subtype meanwhile is locked too before any write touches it.
         const locked=new Set<string>();
         for(let round=0;round<3;round++){const ids=[...await affected()].filter(id=>!locked.has(id));if(!ids.length)break;await lockAccounts(trx,ids);ids.forEach(id=>locked.add(id));}
         await trx.updateTable("crmSubtypes").set({name:nextName,active:true}).where("id","=",target.id).execute();
-        let leads=trx.updateTable("leads").set({subtipo:nextName,updatedAt:new Date()}).where("subtipo","=",target.name);
-        if(target.typeName)leads=leads.where("tipo","=",target.typeName);
-        await leads.execute();
         let accounts=trx.updateTable("crmAccounts").set({subtipo:nextName,updatedAt:new Date()}).where("subtipo","=",target.name).where("mergedIntoId","is",null);
         if(target.typeName)accounts=accounts.where("tipo","=",target.typeName);
         await accounts.execute();
@@ -333,11 +327,10 @@ export async function handle(request:Request){
         if(target.deactivatedAt)return null;
         const activeAdmins=Number((await sql<{n:string}>`SELECT count(*)::text n FROM users WHERE role='admin' AND deactivated_at IS NULL`.execute(trx)).rows[0]?.n??0);
         if(!canDeactivateUser({actorId:user.id,targetId:target.id,targetRole:target.role,activeAdmins}))return {error:user.id===target.id?'No podés desactivar tu propio usuario.':'No podés desactivar al último administrador activo.',status:409};
-        const counts=(await sql<{businesses:string;managements:string;tasks:string}>`SELECT
+        const counts=(await sql<{businesses:string;tasks:string}>`SELECT
          (SELECT count(*) FROM crm_accounts WHERE assigned_user_email=${target.email} AND deleted_at IS NULL AND archived_at IS NULL AND merged_into_id IS NULL)::text businesses,
-         (SELECT count(*) FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.assigned_user_email=${target.email} AND l.deleted_at IS NULL AND s.classification='open')::text managements,
          (SELECT count(*) FROM crm_tasks WHERE assigned_user_email=${target.email} AND deleted_at IS NULL AND status='pending')::text tasks`.execute(trx)).rows[0]!;
-        const total=Number(counts.businesses)+Number(counts.managements)+Number(counts.tasks);
+        const total=Number(counts.businesses)+Number(counts.tasks);
         if(total&&!input.reassignToUserId)return {error:'Elegí un usuario activo para reasignar el trabajo pendiente.',status:409};
         if(total){
           const recipient=await trx.selectFrom('users').select(['id','email','displayName']).where('id','=',input.reassignToUserId!).where('deactivatedAt','is',null).forUpdate().executeTakeFirst();
@@ -346,13 +339,6 @@ export async function handle(request:Request){
           const accounts=await trx.selectFrom('crmAccounts').select(['id','assignedUserEmail']).where('assignedUserEmail','=',target.email).where('deletedAt','is',null).where('archivedAt','is',null).where('mergedIntoId','is',null).forUpdate().execute();
           await trx.updateTable('crmAccounts').set({assignedUserEmail:recipient.email,updatedAt:new Date()}).where('assignedUserEmail','=',target.email).where('deletedAt','is',null).where('archivedAt','is',null).where('mergedIntoId','is',null).execute();
           if(accounts.length)await trx.insertInto('crmCommercialJournal').values(accounts.map(a=>({accountId:a.id,contactId:null,action:'business_assignment_rebalanced',actorEmail:user.email,actorName:actor?.displayName??user.displayName,metadata:sql`${JSON.stringify({before:{assignedUserEmail:target.email},after:{assignedUserEmail:recipient.email},reason:'user_deactivated'})}::text::jsonb`}))).execute();
-          await sql`INSERT INTO lead_journal(lead_id,account_id,lead_name,lead_city,lead_type,action,field_name,old_value,new_value,actor_email,actor_name,actor_user_id,metadata)
-            SELECT l.id,l.account_id,l.nombre,a.ciudad,l.tipo,'field_changed','assignedUserEmail',l.assigned_user_email,${recipient.email},${user.email},${actor?.displayName??user.displayName},${user.id},jsonb_build_object('reason','user_deactivated')
-            FROM leads l JOIN crm_accounts a ON a.id=l.account_id JOIN crm_stages s ON s.name=l.estado
-            WHERE l.assigned_user_email=${target.email} AND l.deleted_at IS NULL AND s.classification='open'`.execute(trx);
-          await sql`SELECT set_config('crm.projecting','1',true)`.execute(trx);
-          await sql`UPDATE leads SET assigned_user_email=${recipient.email},updated_at=now() WHERE assigned_user_email=${target.email} AND deleted_at IS NULL AND estado IN (SELECT name FROM crm_stages WHERE classification='open')`.execute(trx);
-          await sql`SELECT set_config('crm.projecting','',true)`.execute(trx);
           await sql`UPDATE crm_tasks SET assigned_user_email=${recipient.email},updated_at=now() WHERE assigned_user_email=${target.email} AND deleted_at IS NULL AND status='pending'`.execute(trx);
         }
         await trx.updateTable('users').set({deactivatedAt:new Date(),updatedAt:new Date()}).where('id','=',target.id).execute();
@@ -499,7 +485,7 @@ export async function handle(request:Request){
         if(!old)throw new Error('No existe esa versión del modelo.');
         const v=old.snapshot;
         await validateTemplateMaterials(trx,{channel:v.channel,subject:v.subject??null,body:String(v.body??'')});
-        await trx.updateTable('messageTemplates').set({channel:v.channel,name:v.name,subject:v.subject,body:v.body,vertical:v.vertical,managementType:v.management_type,commercialProfile:v.commercial_profile,purpose:v.purpose??null,updatedAt:new Date()}).where('id','=',String(input.id)).execute();
+        await trx.updateTable('messageTemplates').set({channel:v.channel,name:v.name,subject:v.subject,body:v.body,vertical:v.vertical,commercialProfile:v.commercial_profile,purpose:v.purpose??null,updatedAt:new Date()}).where('id','=',String(input.id)).execute();
         const current=await sql<any>`SELECT to_jsonb(t) AS value FROM message_templates t WHERE id=${String(input.id)}`.execute(trx);
         const next=await sql<{version:number}>`SELECT coalesce(max(version),0)+1 AS version FROM crm_message_template_versions WHERE template_id=${String(input.id)}`.execute(trx);
         await sql`INSERT INTO crm_message_template_versions(template_id,version,snapshot,actor_email) VALUES(${String(input.id)},${next.rows[0].version},${JSON.stringify(current.rows[0].value)}::text::jsonb,${user.email})`.execute(trx);
@@ -510,7 +496,7 @@ export async function handle(request:Request){
       await db.transaction().execute(async trx=>{
         await setWorkActor(trx,user);
         await validateTemplateMaterials(trx,{channel:input.channel,subject:input.channel==="email"?(input.subject??null):null,body:input.body});
-        const values={channel:input.channel,name:input.name.trim(),subject:input.channel==="email"?(input.subject?.trim()||null):null,body:input.body,vertical:input.vertical?.trim()||null,managementType:input.managementType??null,commercialProfile:input.commercialProfile??null,purpose:input.purpose??null,updatedAt:new Date()};
+        const values={channel:input.channel,name:input.name.trim(),subject:input.channel==="email"?(input.subject?.trim()||null):null,body:input.body,vertical:input.vertical?.trim()||null,commercialProfile:input.commercialProfile??null,purpose:input.purpose??null,updatedAt:new Date()};
         let templateId:string;
         if(input.id){const saved=await trx.updateTable('messageTemplates').set(values).where('id','=',String(input.id)).returning('id').executeTakeFirstOrThrow();templateId=String(saved.id);}
         else{const saved=await trx.insertInto('messageTemplates').values(values).returning('id').executeTakeFirstOrThrow();templateId=String(saved.id);}

@@ -49,7 +49,6 @@ export const schema=z.discriminatedUnion("action",[
     subject:z.string().nullable().optional(),
     body:z.string().min(1),
     vertical:z.string().nullable().optional(),
-    managementType:z.enum(['main','partner','provider','editor','accompaniment']).nullable().optional(),
     commercialProfile:z.enum(["Independiente","Consolidado","Referente"]).nullable().optional()
     ,purpose:z.enum(["verification","first_contact","resume","relationship","care","operations","other"]).nullable().optional()
   })

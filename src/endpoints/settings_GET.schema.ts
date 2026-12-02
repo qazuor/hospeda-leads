@@ -16,19 +16,24 @@ export type SettingsUser={
   role:"admin"|"user";
   hasPassword:boolean;
   invitationPending:boolean;
-  businessCount?:number; managementCount?:number; taskCount?:number; sellerGroupWarnings?:string[];
+  businessCount?:number; taskCount?:number; sellerGroupWarnings?:string[];
   /** Only for deactivated users (admin view): references that block a permanent delete. */
   deleteBlockers?:UserDeleteBlockers;
 };
 
 export type OperationalUser=Pick<SettingsUser,"id"|"email"|"displayName"|"role"> & Partial<Omit<SettingsUser,"id"|"email"|"displayName"|"role">>;
 
+/**
+ * GET /_api/settings: operational catalogs for every user (cities, subtypes, verticals, users, active templates, contact positions and
+ * channels) plus the admin settings («Ajustes del CRM», `/admin/settings`). Spec 111 removed the management catalogs (stages, results)
+ * and the template management type. The user «Configuración» reads `/_api/profile`, `/_api/notices` and `/_api/userscript/status`.
+ */
 export type SettingsOutput = {
   cities: {id:string; name:string}[];
   subtypes: {id:string; typeName:string|null; name:string}[];
   authorizedEmails: {id:string; email:string; displayName:string|null}[];
   users: OperationalUser[];
-  templates: {id:string; channel:string; name:string; subject:string|null; body:string; vertical:string|null; managementType:string|null;commercialProfile:string|null;purpose:string|null;active?:boolean;/** Sales material references with title and availability (spec 89 §9). */materialRefs?:TemplateMaterialRef[]}[];
+  templates: {id:string; channel:string; name:string; subject:string|null; body:string; vertical:string|null;commercialProfile:string|null;purpose:string|null;active?:boolean;/** Sales material references with title and availability (spec 89 §9). */materialRefs?:TemplateMaterialRef[]}[];
   messageVariables?: MessageVariableDefinition[];
   templateVersions?: {templateId:string;version:number;snapshot:Record<string,unknown>;actorEmail:string|null;createdAt:Date}[];
   emailDelivery?: {
@@ -41,7 +46,6 @@ export type SettingsOutput = {
   userscriptAttachFiles?:{enabled:boolean};
   contactPositions:string[];
   contactChannels:string[];
-  opportunityStages:string[];
   types:string[];
 };
 
