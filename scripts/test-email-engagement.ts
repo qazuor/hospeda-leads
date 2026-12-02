@@ -16,15 +16,14 @@ try{
  process.env.BREVO_WEBHOOK_TOKEN=TOKEN;delete process.env.BREVO_API_KEY;
  const owner=await identity('user');
  const a=await db.insertInto('crmAccounts').values({nombre:'Zz Email engagement '+stamp,assignedUserEmail:owner.user.email,email:'zz-hotel@example.test'}).returningAll().executeTakeFirstOrThrow();const accountId=String(a.id);accounts.push(accountId);
- const lead=await db.insertInto('leads').values({accountId:a.id,nombre:a.nombre,estado:'Cargado',assignedUserEmail:owner.user.email}).returningAll().executeTakeFirstOrThrow();
  const sentAt=new Date(Date.now()-3600000);
- /** A sent email as `dispatch` leaves it: accepted by Brevo, with its activity and a pending task of the management. */
+ /** A sent email as `dispatch` leaves it: accepted by Brevo, with its activity and a pending task of the business (spec 111: no managements). */
  async function sentEmail(tag:string,recipient=`zz-${tag}-${stamp}@example.test`){
   const id=randomUUID(),messageId=`<zz-${tag}-${stamp}@brevo.test>`;
-  const out=await db.insertInto('emailOutbox').values({leadId:lead.id,recipientEmail:recipient,senderEmail:'sender@example.test',senderName:'Hospeda',subject:'Zz '+tag,htmlBody:'<p>Hola</p>',textBody:'Hola',status:'accepted',messageId}).returning('id').executeTakeFirstOrThrow();outboxes.push(String(out.id));
-  const activity=await db.insertInto('crmActivities').values({accountId:a.id,leadId:lead.id,typeId:'message',title:'Email enviado',channel:'email',result:'Email aceptado por proveedor · entrega no confirmada',occurredAt:sentAt,actorEmail:owner.user.email}).returning('id').executeTakeFirstOrThrow();
-  const task=await db.insertInto('crmTasks').values({accountId:a.id,leadId:lead.id,title:'Zz seguimiento '+tag,typeId:'call',dueDate:'2027-01-15',assignedUserEmail:owner.user.email}).returningAll().executeTakeFirstOrThrow();
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,channel,recipient,recipient_name,subject,body,html_body,text_body,owner_email,status,outbox_id,activity_id,last_interaction_at,last_actor_email) VALUES(${id}::uuid,${a.id},${a.id},${lead.id},'email',${recipient},'Zz Hotel',${'Zz '+tag},'Hola','<p>Hola</p>','Hola',${owner.user.email},'accepted',${out.id},${activity.id},${sentAt},${owner.user.email})`.execute(db);
+  const out=await db.insertInto('emailOutbox').values({recipientEmail:recipient,senderEmail:'sender@example.test',senderName:'Hospeda',subject:'Zz '+tag,htmlBody:'<p>Hola</p>',textBody:'Hola',status:'accepted',messageId}).returning('id').executeTakeFirstOrThrow();outboxes.push(String(out.id));
+  const activity=await db.insertInto('crmActivities').values({accountId:a.id,typeId:'message',title:'Email enviado',channel:'email',result:'Email aceptado por proveedor · entrega no confirmada',occurredAt:sentAt,actorEmail:owner.user.email}).returning('id').executeTakeFirstOrThrow();
+  const task=await db.insertInto('crmTasks').values({accountId:a.id,title:'Zz seguimiento '+tag,typeId:'call',dueDate:'2027-01-15',assignedUserEmail:owner.user.email}).returningAll().executeTakeFirstOrThrow();
+  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,subject,body,html_body,text_body,owner_email,status,outbox_id,activity_id,last_interaction_at,last_actor_email) VALUES(${id}::uuid,${a.id},${a.id},'email',${recipient},'Zz Hotel',${'Zz '+tag},'Hola','<p>Hola</p>','Hola',${owner.user.email},'accepted',${out.id},${activity.id},${sentAt},${owner.user.email})`.execute(db);
   const ts=Math.floor(sentAt.getTime()/1000);
   const event=(event:string,offset:number,extra:Record<string,unknown>={})=>({event,email:recipient,'message-id':messageId.slice(1,-1),ts_event:ts+offset,ts_epoch:sentAt.getTime(),id:1,...extra});
   return {id,outboxId:String(out.id),activityId:String(activity.id),taskId:String(task.id),recipient,event,at:(offset:number)=>new Date((ts+offset)*1000)};
@@ -34,7 +33,7 @@ try{
   message:(await sql`SELECT status,last_interaction_at,last_actor_email,updated_at FROM crm_messages WHERE id=${m.id}::uuid`.execute(db)).rows[0],
   activity:(await sql`SELECT result,outcome,occurred_at,updated_at FROM crm_activities WHERE id=${m.activityId}`.execute(db)).rows[0],
   task:(await sql`SELECT status,completed_at,result FROM crm_tasks WHERE id=${m.taskId}`.execute(db)).rows[0],
-  lead:(await sql`SELECT fecha_ultimo_contacto,resultado_ultimo_contacto,estado FROM leads WHERE id=${lead.id}`.execute(db)).rows[0],
+  account:(await sql`SELECT status,commercial_status,updated_at FROM crm_accounts WHERE id=${accountId}`.execute(db)).rows[0],
   journal:await count(sql<{n:string}>`SELECT count(*) n FROM crm_communication_journal WHERE account_id=${accountId}`),
   history:await count(sql<{n:string}>`SELECT count(*) n FROM crm_commercial_journal WHERE account_id=${accountId}`),
   work:await count(sql<{n:string}>`SELECT count(*) n FROM crm_work_journal WHERE entity='crm_activities' AND entity_id=${m.activityId}`),
@@ -148,7 +147,7 @@ try{
 }finally{
  for(const id of outboxes)await sql`DELETE FROM crm_email_events WHERE outbox_id=${id}`.execute(db).catch(()=>{});
  for(const id of accounts){
-  for(const q of [sql`DELETE FROM crm_communication_journal WHERE account_id=${id}`,sql`DELETE FROM crm_contact_restrictions WHERE account_id=${id}`,sql`DELETE FROM crm_messages WHERE account_id=${id}`,sql`DELETE FROM email_outbox WHERE id=ANY(${outboxes}::bigint[])`,sql`DELETE FROM crm_tasks WHERE account_id=${id}`,sql`DELETE FROM crm_activities WHERE account_id=${id}`,sql`DELETE FROM leads WHERE account_id=${id}`,sql`DELETE FROM crm_pipeline_events WHERE account_id=${id}`,sql`DELETE FROM crm_work_journal WHERE account_id=${id}`,sql`DELETE FROM lead_journal WHERE account_id=${id}`,sql`DELETE FROM crm_commercial_journal WHERE account_id=${id}`,sql`DELETE FROM crm_communication_journal WHERE account_id=${id}`,sql`DELETE FROM crm_accounts WHERE id=${id}`])await q.execute(db).catch(e=>console.warn('cleanup:',String(e).slice(0,200)));
+  for(const q of [sql`DELETE FROM crm_communication_journal WHERE account_id=${id}`,sql`DELETE FROM crm_contact_restrictions WHERE account_id=${id}`,sql`DELETE FROM crm_messages WHERE account_id=${id}`,sql`DELETE FROM email_outbox WHERE id=ANY(${outboxes}::bigint[])`,sql`DELETE FROM crm_tasks WHERE account_id=${id}`,sql`DELETE FROM crm_activities WHERE account_id=${id}`,sql`DELETE FROM crm_work_journal WHERE account_id=${id}`,sql`DELETE FROM crm_commercial_journal WHERE account_id=${id}`,sql`DELETE FROM crm_communication_journal WHERE account_id=${id}`,sql`DELETE FROM crm_accounts WHERE id=${id}`])await q.execute(db).catch(e=>console.warn('cleanup:',String(e).slice(0,200)));
  }
  for(const id of users){await sql`DELETE FROM sessions WHERE user_id=${id}`.execute(db).catch(()=>{});await sql`DELETE FROM users WHERE id=${id}`.execute(db).catch(()=>{});}
  await db.destroy();
