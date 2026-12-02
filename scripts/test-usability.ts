@@ -1,47 +1,64 @@
-import {handle as statsGet} from '../src/endpoints/leads_stats_GET';
-import {localDay} from '../src/helpers/workDates';
-import assert from 'node:assert/strict';import superjson from 'superjson';import {db} from '../src/helpers/db';import {setServerSession} from '../src/helpers/getSetServerSession';import {post as commercial,get as commercialGet} from '../src/endpoints/commercial';import {get as workGet,post as work} from '../src/endpoints/work';import {handle as leadsGet} from '../src/endpoints/leads_GET';import {post as pipeline} from '../src/endpoints/pipeline';
+import assert from 'node:assert/strict';
+import {post as commercial,get as commercialGet} from '../src/endpoints/commercial';
+import {get as workGet,post as work} from '../src/endpoints/work';
+import {handle as leadsGet} from '../src/endpoints/leads_GET';
 import {handle as bulk} from '../src/endpoints/leads_bulk_POST';
-assert.equal(process.env.CRM_TEST_DATABASE,'1','Use a disposable database');
-const u=await db.insertInto('users').values({email:'usability-'+Date.now()+'@example.com',displayName:'Prueba de uso',role:'user'}).returningAll().executeTakeFirstOrThrow();const sid='usability-'+u.id;await db.insertInto('sessions').values({id:sid,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();const response=new Response();await setServerSession(response,{id:sid,createdAt:Date.now(),lastAccessed:Date.now()});const cookie=response.headers.get('set-cookie')!.split(';')[0];
-const admin=await db.insertInto('users').values({email:'usability-admin-'+Date.now()+'@example.com',displayName:'Admin test',role:'admin'}).returningAll().executeTakeFirstOrThrow();const adminSid='usability-admin-'+admin.id;await db.insertInto('sessions').values({id:adminSid,userId:admin.id,expiresAt:new Date(Date.now()+3600000)}).execute();const adminResponse=new Response();await setServerSession(adminResponse,{id:adminSid,createdAt:Date.now(),lastAccessed:Date.now()});const adminCookie=adminResponse.headers.get('set-cookie')!.split(';')[0];
-const request=(endpoint:string,body?:unknown)=>new Request('http://localhost/_api/'+endpoint,{headers:{cookie},...(body?{method:'POST',body:superjson.stringify(body)}:{})});
-async function call(handler:(r:Request)=>Promise<Response>,endpoint:string,body?:unknown,status=200){const r=await handler(request(endpoint,body));const data=superjson.parse<any>(await r.text());assert.equal(r.status,status,data.error);return data}
+import {handle as communicate} from '../src/endpoints/business_communication_POST';
+import {call,db,expectStatus,finish,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
+
+/**
+ * Guided usability over the spec 111 model (no managements, pipeline, stages or care purposes; those sections of the old
+ * suite were removed with the capability): a business created by a seller is hers and visible at once, the month calendar
+ * is not truncated to a list page, the bulk review never writes and a stale review rolls back, a registered communication
+ * moves the contact filters, and archiving is reversible by an admin.
+ */
+type Data=Record<string,unknown>&ApiError;
+type Handler=(r:Request)=>Promise<Response>;
+const get=(handler:Handler,user:TestUser,path:string,query:Record<string,string>={})=>call<Data>(handler,{user,path,query});
+const post=(handler:Handler,user:TestUser,path:string,body:unknown)=>call<Data>(handler,{user,path,body});
+const total=async(user:TestUser,query:Record<string,string>)=>Number(expectStatus(await get(leadsGet,user,'/_api/leads',{entity:'business',...query}),200,'list '+JSON.stringify(query)).total);
 try{
- const accountId=(await call(commercial,'commercial',{action:'account_save',nombre:'Recorrido simple'})).id;let d=await call(commercialGet,'commercial?accountId='+accountId);assert.equal(d.account.assignedUserEmail,u.email);assert.equal((await call(leadsGet,'leads?entity=business&q=Recorrido%20simple')).total,1,'A new business is visible before its first sale');
- const beforeEmpty=await call(statsGet,'leads_stats?entity=business');
- const emptyId=(await call(commercial,'commercial',{action:'account_save',nombre:'Sin propuesta '+Date.now()})).id;
- const afterEmpty=await call(statsGet,'leads_stats?entity=business');assert.equal(afterEmpty.total,beforeEmpty.total+1);assert.equal(afterEmpty.pendientes,beforeEmpty.pendientes,'A business without proposals is not an open sale');
- const contactId=(await call(commercial,'commercial',{action:'contact_save',accountId,name:'Ana',email:'ana@example.com',isPrimary:true})).id;
- const leadId=(await call(commercial,'commercial',{action:'opportunity_save',accountId,confirmReviewed:true,opportunityName:'Publicación',estado:'Cargado',primaryContactId:contactId})).id;d=await call(commercialGet,'commercial?accountId='+accountId);assert.equal(d.opportunities[0].assignedUserEmail,u.email);
- const taskId=(await call(work,'work',{action:'task_save',accountId,leadId,title:'Primera conversación',typeId:'call',dueDate:'2027-01-15'})).id;
- await call(work,'work',{action:'task_status',id:taskId,status:'completed',outcome:'interested',result:'Pidió revisar la propuesta',contactIds:[contactId],channel:'email',continuation:'task',nextTask:{title:'Revisar propuesta',typeId:'does-not-exist',dueDate:'2027-01-16'}},400);assert.equal((await db.selectFrom('crmTasks').select('status').where('id','=',taskId).executeTakeFirstOrThrow()).status,'pending','Invalid next step rolls back the completion');
- await call(work,'work',{action:'task_status',id:taskId,status:'completed',outcome:'interested',result:'Pidió revisar la propuesta',contactIds:[contactId],channel:'email',continuation:'task',nextTask:{title:'Revisar propuesta',typeId:'followup',dueDate:'2027-01-16'}});let w=await call(workGet,'work?accountId='+accountId+'&mode=detail');assert(w.activities.some((a:any)=>a.outcome==='interested'&&a.channel==='email'&&a.contactIds.includes(contactId)));assert(w.tasks.some((t:any)=>t.title==='Revisar propuesta'&&t.status==='pending'));
- const records=await db.insertInto('leads').values(Array.from({length:120},(_,i)=>({accountId,nombre:'Recorrido simple',opportunityName:'Venta '+i,estado:'Cargado',assignedUserEmail:u.email}))).returning('id').execute();await db.insertInto('crmTasks').values(records.map((l,i)=>({accountId,leadId:l.id,title:'Encuentro '+i,typeId:'meeting',dueDate:'2027-01-15',assignedUserEmail:u.email}))).execute();
- w=await call(workGet,'work?mode=agenda&calendar=true&from=2027-01-01&to=2027-01-31');assert(w.tasks.filter((t:any)=>t.accountId===accountId).length>=120,'Calendar covers the complete month');const list=await call(leadsGet,'leads?entity=opportunity&view=board&q='+encodeURIComponent('Recorrido simple'));assert(list.rows.length>=121,'Board is not truncated to a table page');
- const preview=(await call(bulk,'leads_bulk',{entity:'business',ids:[accountId],changes:{prioridad:'alta'},preview:true})).preview;assert.equal(preview.rows.length,121,'Preview includes every opportunity, beyond the table page');assert.equal((await db.selectFrom('leads').select('prioridad').where('id','=',leadId).executeTakeFirstOrThrow()).prioridad,null,'Preview never changes data');await db.updateTable('leads').set({opportunityName:'Propuesta revisada'}).where('id','=',leadId).execute();await call(bulk,'leads_bulk',{entity:'business',ids:[accountId],changes:{prioridad:'alta'},expectedFingerprint:preview.fingerprint},400);assert.equal((await db.selectFrom('leads').select('prioridad').where('id','=',leadId).executeTakeFirstOrThrow()).prioridad,null,'Stale preview rolls back all changes');const fresh=(await call(bulk,'leads_bulk',{entity:'business',ids:[accountId],changes:{prioridad:'alta'},preview:true})).preview;await call(bulk,'leads_bulk',{entity:'business',ids:[accountId],changes:{prioridad:'alta'},expectedFingerprint:fresh.fingerprint});
- const absent=await call(leadsGet,'leads?entity=opportunity&q=Recorrido%20simple&contactPresence=noContact');assert.equal(absent.total,120);await call(work,'work',{action:'activity_save',accountId,title:'Conversación general',typeId:'call',occurredAt:new Date().toISOString(),outcome:'interested',result:'Acordamos continuar',continuation:'done',continuationReason:'Seguimos por la gestión'});assert.equal((await call(leadsGet,'leads?entity=opportunity&q=Recorrido%20simple&contactPresence=noContact')).total,0,'General business activity counts in contact filters');assert.equal((await call(leadsGet,'leads?entity=opportunity&q=Recorrido%20simple&contactPresence=contacted')).total,121);
- const won=await db.selectFrom('crmStages').select('name').where('classification','=','won').where('active','=',true).executeTakeFirstOrThrow();await call(pipeline,'pipeline',{action:'transition',leadId,revision:(await db.selectFrom('leads').select('pipelineRevision').where('id','=',leadId).executeTakeFirstOrThrow()).pipelineRevision,stage:won.name,convertClient:true,closing:{agreement:'Publicación acordada',person:'Ana',material:'Propuesta enero',responsible:u.email,deliveryDate:'2027-01-18',reviewed:true},onboarding:{title:'Acompañar al cliente',dueDate:'2027-01-17'}});const evidence=await db.selectFrom('crmPipelineEvents').select('metadata').where('leadId','=',leadId).where('action','=','closing_checklist').executeTakeFirstOrThrow();assert.equal((evidence.metadata as any).agreement,'Publicación acordada');assert.equal((evidence.metadata as any).paymentVerified,false);d=await call(commercialGet,'commercial?accountId='+accountId);assert.equal(d.account.commercialStatus,'client');assert.equal(d.opportunities.find((o:any)=>o.id===leadId).estado,won.name);const careManagement=await db.selectFrom('leads').select('id').where('accountId','=',accountId).where('managementType','=','accompaniment').executeTakeFirstOrThrow();assert((await db.selectFrom('crmTasks').selectAll().where('accountId','=',accountId).where('leadId','=',careManagement.id).execute()).some(t=>t.title==='Acompañar al cliente'));
- const originalRevision=(await db.selectFrom('leads').select('pipelineRevision').where('id','=',leadId).executeTakeFirstOrThrow()).pipelineRevision;
- const savedEvent=await db.selectFrom('crmPipelineEvents').select(['id','metadata']).where('leadId','=',leadId).where('action','=','closing_checklist').orderBy('id','desc').executeTakeFirstOrThrow();
- const closing={agreement:'Entrega corregida',person:'Ana',material:'Propuesta enero',responsible:u.email,deliveryDate:localDay(),reviewed:true};
- await call(pipeline,'pipeline',{action:'closing_save',leadId,revision:originalRevision,expectedEventId:savedEvent.id,closing});
- await call(pipeline,'pipeline',{action:'closing_save',leadId,revision:originalRevision,expectedEventId:savedEvent.id,closing:{...closing,agreement:'Sobrescribir sin revisar'}},409);
- const afterClosing=await db.selectFrom('leads').select(['estado','pipelineRevision']).where('id','=',leadId).executeTakeFirstOrThrow();assert.equal(afterClosing.estado,won.name);assert.equal(afterClosing.pipelineRevision,originalRevision);
- const currentClosing=await db.selectFrom('crmPipelineEvents').select('metadata').where('leadId','=',leadId).where('action','=','closing_checklist').orderBy('id','desc').executeTakeFirstOrThrow();assert.equal((currentClosing.metadata as any).agreement,closing.agreement);assert.equal((currentClosing.metadata as any).paymentVerified,false);
- const beforeCare=await call(statsGet,'leads_stats?entity=business');
- const careId=(await call(commercial,'commercial',{action:'account_save',nombre:'Solo acompañamiento '+Date.now()})).id;
- const careLead=(await call(commercial,'commercial',{action:'opportunity_save',accountId:careId,confirmReviewed:true,opportunityName:'Venta concretada',estado:'Cargado'})).id;
- await call(pipeline,'pipeline',{action:'transition',leadId:careLead,revision:0,stage:won.name});
- const careTask=(await call(work,'work',{action:'task_save',accountId:careId,title:'Revisar entrega',purpose:'care',typeId:'followup',dueDate:localDay()})).id;
- const withCare=await call(statsGet,'leads_stats?entity=business');assert.equal(withCare.paraHoy,beforeCare.paraHoy+1,'Won business care counts as work today');
- await call(work,'work',{action:'task_status',id:careTask,status:'completed',purpose:'care',outcome:'delivered',result:'Incorrecto',continuation:'done',continuationReason:'Ya quedó todo resuelto'},400);
- await call(work,'work',{action:'task_status',id:careTask,status:'completed',purpose:'care',outcome:'needs_help',result:'Necesita ayuda con la ficha',continuation:'task'},400);
- assert.equal((await db.selectFrom('crmTasks').select('status').where('id','=',careTask).executeTakeFirstOrThrow()).status,'pending');
- await call(work,'work',{action:'task_status',id:careTask,status:'completed',purpose:'care',outcome:'needs_help',result:'Necesita ayuda con la ficha',continuation:'wait',nextTask:{title:'Revisar respuesta',typeId:'followup',purpose:'care',dueDate:localDay()}});
- const careData=await call(workGet,'work?accountId='+careId+'&mode=detail');assert(careData.activities.some((a:any)=>a.purpose==='care'&&a.outcome==='needs_help'&&a.continuation==='wait'));assert(careData.tasks.some((t:any)=>t.status==='pending'&&t.purpose==='care'&&t.continuation==='wait'));
- assert.equal((await db.selectFrom('leads').select('estado').where('id','=',careLead).executeTakeFirstOrThrow()).estado,won.name);
- const second=(await call(commercial,'commercial',{action:'opportunity_save',accountId:careId,confirmReviewed:true,opportunityName:'Segunda venta',estado:'Cargado'})).id;assert(second!==careLead);assert.equal((await call(commercialGet,'commercial?accountId='+careId)).opportunities.length,2);
- await call(commercial,'commercial',{action:'account_archive',accountId,archived:true,reason:'Pausar relación de prueba'});await call(commercialGet,'commercial?accountId='+accountId);assert((await db.selectFrom('crmAccounts').select('archivedAt').where('id','=',accountId).executeTakeFirstOrThrow()).archivedAt);assert.equal((await call(leadsGet,'leads?entity=business&q=Recorrido%20simple')).total,0);await call(commercialGet,'commercial?archived=true&q=Recorrido%20simple',undefined,403);const restored=await commercial(new Request('http://localhost/_api/commercial',{method:'POST',headers:{cookie:adminCookie},body:superjson.stringify({action:'account_archive',accountId,archived:false,reason:'Retomar relación de prueba'})}));assert.equal(restored.status,200);assert.equal((await call(leadsGet,'leads?entity=business&q=Recorrido%20simple')).total,1);
- console.log('Usability API: inherited owner, selected participant/channel, atomic result + next step rollback, 120 monthly events, complete board, won + client + care, reversible archive passed');
-}finally{await db.destroy()}
+ const seller=await makeUser({role:'user',tag:'usability-seller'}),admin=await makeUser({role:'admin',tag:'usability-admin'});
+ const name=`Recorrido simple ${stamp}`;
+
+ // «Agregar negocio»: the creator is the responsible and the business is listed before any communication or sale.
+ const accountId=String(expectStatus(await post(commercial,seller,'/_api/commercial',{action:'account_save',nombre:name,rubro:'Alojamiento',ciudad:'Colón'}),200,'create').id);
+ const detail=expectStatus(await get(commercialGet,seller,'/_api/commercial',{accountId}),200,'detail') as unknown as {account:{assignedUserEmail:string|null}};
+ assert.equal(detail.account.assignedUserEmail,seller.email,'A new business is assigned to its creator');
+ assert.equal(await total(seller,{q:name}),1,'A new business is visible before its first sale');
+
+ // The month calendar covers every task of the month, beyond a list page (100).
+ await db.insertInto('crmTasks').values(Array.from({length:120},(_,i)=>({accountId,title:`Encuentro ${i}`,typeId:'meeting',dueDate:'2027-01-15',assignedUserEmail:seller.email}))).execute();
+ const calendar=expectStatus(await get(workGet,seller,'/_api/work',{view:'calendar',month:'2027-01'}),200,'calendar') as unknown as {tasks:{accountId:string|null}[];truncated?:boolean};
+ assert.equal(calendar.tasks.filter(task=>task.accountId===accountId).length,120,'Calendar covers the complete month');assert.equal(calendar.truncated,false);
+ const list=expectStatus(await get(workGet,seller,'/_api/work',{filter:'pending'}),200,'list') as unknown as {tasks:unknown[];total:number};
+ assert(list.tasks.length<=100&&list.total>=120,'The list pages while the calendar does not');
+ assert.equal(expectStatus(await post(work,seller,'/_api/work',{action:'task_save',accountId,title:'Sin clave',dueDate:'2027-01-16'}),400,'missing requestKey').error,'Falta la clave del intento.','A new task without its retry key is refused');
+
+ // Bulk change review: the preview never writes, a stale review changes nothing, a fresh one applies.
+ const city=async()=>(await db.selectFrom('crmAccounts').select('ciudad').where('id','=',accountId).executeTakeFirstOrThrow()).ciudad;
+ type Preview={preview:{fingerprint:string;businesses:{id:string}[]}};
+ const preview=(expectStatus(await post(bulk,seller,'/_api/leads_bulk',{ids:[accountId],changes:{ciudad:'Paraná'},preview:true}),200,'preview') as unknown as Preview).preview;
+ assert.deepEqual(preview.businesses.map(b=>b.id),[accountId]);assert.equal(await city(),'Colón','Preview never changes data');
+ await db.updateTable('crmAccounts').set({telefono:'+5493440000000'}).where('id','=',accountId).execute();
+ expectStatus(await post(bulk,seller,'/_api/leads_bulk',{ids:[accountId],changes:{ciudad:'Paraná'},expectedFingerprint:preview.fingerprint}),409,'stale review');
+ assert.equal(await city(),'Colón','A stale review rolls back every change');
+ const fresh=(expectStatus(await post(bulk,seller,'/_api/leads_bulk',{ids:[accountId],changes:{ciudad:'Paraná'},preview:true}),200,'fresh preview') as unknown as Preview).preview;
+ expectStatus(await post(bulk,seller,'/_api/leads_bulk',{ids:[accountId],changes:{ciudad:'Paraná'},expectedFingerprint:fresh.fingerprint}),200,'apply');
+ assert.equal(await city(),'Paraná');
+ expectStatus(await post(bulk,seller,'/_api/leads_bulk',{ids:[accountId],changes:{assignedUserEmail:admin.email}}),403,'seller responsible change');
+
+ // A registered communication moves the business from «never contacted» to «contacted».
+ assert.equal(await total(seller,{q:name,contactPresence:'noContact'}),1);assert.equal(await total(seller,{q:name,contactPresence:'contacted'}),0);
+ expectStatus(await post(communicate,seller,'/_api/business/communication',{requestKey:randomUUID(),accountId,how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}),200,'register');
+ assert.equal(await total(seller,{q:name,contactPresence:'noContact'}),0,'A registered communication counts in contact filters');assert.equal(await total(seller,{q:name,contactPresence:'contacted'}),1);
+
+ // Archiving is admin-only and reversible: the business leaves the seller list and comes back when restored.
+ expectStatus(await post(commercial,seller,'/_api/commercial',{action:'account_archive',accountId,archived:true,reason:'Pausar relación de prueba'}),403,'seller archive');
+ expectStatus(await post(commercial,admin,'/_api/commercial',{action:'account_archive',accountId,archived:true,reason:'Pausar relación de prueba'}),200,'archive');
+ assert((await db.selectFrom('crmAccounts').select('archivedAt').where('id','=',accountId).executeTakeFirstOrThrow()).archivedAt);
+ assert.equal(await total(seller,{q:name}),0,'An archived business leaves the seller list');
+ expectStatus(await post(commercial,admin,'/_api/commercial',{action:'account_archive',accountId,archived:false,reason:'Retomar relación de prueba'}),200,'restore');
+ assert.equal(await total(seller,{q:name}),1,'A restored business is listed again');
+ console.log('Usability API (spec 111): inherited owner, complete month calendar, bulk review without writes and stale rollback, contact filters after a communication, reversible archive passed');
+}finally{await finish();}

@@ -5,7 +5,6 @@ import { MESSAGE_CATALOG_VARIABLES } from "../content/messageCatalogVariables";
 export type MessageVariableCondition = {
   verticals?: string[];
   businessType?: string | null;
-  managementType?: string | null;
   dayPeriod?: "morning" | "afternoon" | "evening" | null;
   channel?: "email" | "whatsapp" | "social" | "other" | null;
   contactName?: "present" | "missing" | null;
@@ -78,7 +77,8 @@ export function validateMessageVariables(value: unknown): MessageVariableDefinit
     if (sourceKind === "variable" && (!/^[a-z][a-z0-9_]{1,39}$/.test(sourceKey) || sourceKey === key)) throw new Error(`La referencia anidada de {{${key}}} no es válida.`);
     if (sourceKind === "text" && sourceKey !== "") throw new Error(`La fuente de texto de {{${key}}} debe quedar vacía.`);
     if (!Array.isArray(raw?.alternatives) || raw.alternatives.length > 100) throw new Error(`Las alternativas de {{${key}}} no son válidas.`);
-    const alternatives = raw.alternatives.map((item: any, index: number) => {
+    // Spec 111: managements are gone, so an alternative conditioned on a management type could never match; it is dropped, not widened.
+    const alternatives = raw.alternatives.filter((item: any) => !item?.conditions?.managementType).map((item: any, index: number) => {
       const text = String(item?.text ?? "");
       if (!text.trim() || text.length > 4000) throw new Error(`La alternativa ${index + 1} de {{${key}}} necesita texto (máximo 4000 caracteres).`);
       totalCharacters += text.length;
@@ -105,7 +105,6 @@ export function validateMessageVariables(value: unknown): MessageVariableDefinit
       const conditions = {
         verticals,
         businessType: c.businessType ? String(c.businessType).slice(0, 100) : null,
-        managementType: c.managementType ? String(c.managementType).slice(0, 40) : null,
         dayPeriod,
         channel,
         contactName,
@@ -155,7 +154,6 @@ export function resolveMessageVariables(context: Record<string, unknown>, defini
       const contextSubtypes=Array.isArray(fullContext.subtypes)?fullContext.subtypes.map(String):fullContext.subtype?[String(fullContext.subtype)]:[];
       if (c.verticals?.length && !c.verticals.some(vertical=>contextVerticals.some((item:string)=>canonicalVertical(vertical)===canonicalVertical(item)))) return [];
       if (c.businessType && !contextSubtypes.includes(c.businessType)) return [];
-      if (c.managementType && c.managementType !== String(fullContext.managementType ?? "")) return [];
       if (c.dayPeriod && c.dayPeriod !== system.__dayPeriod) return [];
       if (c.channel && c.channel !== String(fullContext.channel ?? "")) return [];
       if (c.contactName === "present" && !String(fullContext.contact ?? "").trim()) return [];
@@ -166,7 +164,7 @@ export function resolveMessageVariables(context: Record<string, unknown>, defini
       if(c.weekdays?.length&&!c.weekdays.includes(Number(system.__system.weekdayIndex)))return [];
       if(c.months?.length&&!c.months.includes(Number(system.__system.monthIndex)))return [];
       if(typeof c.isClient==='boolean'&&c.isClient!==Boolean(fullContext.isClient))return [];
-      const specificity = Number(!!c.verticals?.length) + Number(!!c.businessType) + Number(!!c.managementType) + Number(!!c.dayPeriod) + Number(!!c.channel) + Number(!!c.contactName)+Number(!!c.cities?.length)+Number(!!c.commercialProfiles?.length)+Number(!!c.purpose)+Number(!!c.weekdays?.length)+Number(!!c.months?.length)+Number(typeof c.isClient==='boolean');
+      const specificity = Number(!!c.verticals?.length) + Number(!!c.businessType) + Number(!!c.dayPeriod) + Number(!!c.channel) + Number(!!c.contactName)+Number(!!c.cities?.length)+Number(!!c.commercialProfiles?.length)+Number(!!c.purpose)+Number(!!c.weekdays?.length)+Number(!!c.months?.length)+Number(typeof c.isClient==='boolean');
       return [{ alternative, specificity, index }];
     });
     const max=matches.length?Math.max(...matches.map(item=>item.specificity)):-1;

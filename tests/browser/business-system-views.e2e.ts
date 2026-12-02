@@ -1,14 +1,16 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
 import {basePreferences} from '../../src/helpers/businessListPreferences';
-for(const width of [1280,390])test(`system views coexist with personal views at ${width}px`,async({page})=>{
+import {shellStub} from './support/shell';
+import {useAdvancedList} from './support/businessList';
+for(const width of [1280])test(`system views coexist with personal views at ${width}px`,async({page})=>{await useAdvancedList({page});
  await page.setViewportSize({width,height:844});
  await page.addInitScript(preferences=>{
   localStorage.setItem('hospeda-live-mode','off');localStorage.setItem('hospeda-business-seller-default-v1-user-3','1');
   localStorage.setItem('hospeda-business-list-v1-user-3',JSON.stringify({preferences,context:{page:1,scrollY:0,scrollX:0}}));
  },{...basePreferences(),columns:['nombre','ciudad','telefono','actions'],pins:{nombre:'left',ciudad:'right',actions:'right'}});
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:new URL(route.request().url()).pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'viewer@example.com',displayName:'Viewer',role:'user'}};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};
   else if(url.pathname.endsWith('/settings'))data={users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[],opportunityStages:[]};
@@ -34,11 +36,11 @@ for(const width of [1280,390])test(`system views coexist with personal views at 
  await reset.click();await expect(selector.locator('[aria-pressed="true"]')).toHaveCount(0);await expect(page.getByRole('status').filter({hasText:'Vista:'})).toHaveCount(0);
  await page.screenshot({path:`test-results/business-system-views-${width}.png`,animations:'disabled'});
 });
-for(const role of ['user','admin'])test(`empty state starts ${role==='user'?'on Mis negocios':'on Todos'} for a ${role}`,async({page})=>{
+for(const role of ['user','admin'])test(`empty state starts ${role==='user'?'on Mis negocios':'on Todos'} for a ${role}`,async({page})=>{await useAdvancedList({page});
  await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
  const requests:string[]=[];
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:new URL(route.request().url()).pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'viewer@example.com',displayName:'Viewer',role}};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};
   else if(url.pathname.endsWith('/settings'))data={users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[],opportunityStages:[]};
@@ -51,11 +53,11 @@ for(const role of ['user','admin'])test(`empty state starts ${role==='user'?'on 
  if(role==='user'){await expect(status).toContainText('Mis negocios');expect(requests.every(r=>r.includes('viewer@example.com'))).toBe(true);await expect(page.getByRole('columnheader',{name:'Último contacto'})).toBeVisible();await expect(page.getByRole('columnheader',{name:'Revisados'})).toHaveCount(0);}
  else{await expect(status).toHaveCount(0);expect(requests.some(r=>r.includes('viewer@example.com'))).toBe(false);}
 });
-test('an existing seller gets Mis negocios once, keeping their columns, and can leave it',async({page})=>{
+test('an existing seller gets Mis negocios once, keeping their columns, and can leave it',async({page})=>{await useAdvancedList({page});
  await page.addInitScript(preferences=>{localStorage.setItem('hospeda-live-mode','off');if(!localStorage.getItem('hospeda-business-list-v1-user-3'))localStorage.setItem('hospeda-business-list-v1-user-3',JSON.stringify({preferences,context:{page:1,scrollY:0,scrollX:0}}));},{...basePreferences(),columns:['nombre','ciudad','actions']});
  const requests:string[]=[];
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:new URL(route.request().url()).pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'viewer@example.com',displayName:'Viewer',role:'user'}};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};
   else if(url.pathname.endsWith('/settings'))data={users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[],opportunityStages:[]};

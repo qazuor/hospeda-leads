@@ -8,7 +8,7 @@ import {basePreferences,preferenceKey,restoredListContext} from '../helpers/busi
 import {businessViewSelectionKey} from '../helpers/businessViewSelection';
 import {DEFAULT_BUSINESS_COLUMN_GROUPS} from '../helpers/businessColumnGroups';
 
-const api=vi.hoisted(()=>({getDefaults:vi.fn(),getGroups:vi.fn(),getLeads:vi.fn(),getSettings:vi.fn(),getSavedViews:vi.fn(),editor:vi.fn()}));
+const api=vi.hoisted(()=>({getDefaults:vi.fn(),getGroups:vi.fn(),getLeads:vi.fn(),getSettings:vi.fn(),getSavedViews:vi.fn()}));
 vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated',user:{id:8,email:'seller@example.test',role:'user'}}})}));
 vi.mock('../endpoints/business_list_defaults.schema',()=>({getBusinessListDefaults:api.getDefaults}));
 vi.mock('../endpoints/business_column_groups.schema',()=>({getBusinessColumnGroups:api.getGroups}));
@@ -21,14 +21,10 @@ vi.mock('../components/Input',()=>({Input:(props:React.InputHTMLAttributes<HTMLI
 vi.mock('../components/NativeSelect',()=>({NativeSelect:({children,...props}:React.SelectHTMLAttributes<HTMLSelectElement>)=><select {...props}>{children}</select>}));
 vi.mock('../components/Tooltip',()=>({Tooltip:({children}:{children:React.ReactNode})=><>{children}</>,TooltipTrigger:({children}:{children:React.ReactNode})=><>{children}</>,TooltipContent:()=>null,DisabledTooltip:({children}:{children:React.ReactNode})=><>{children}</>}));
 vi.mock('../components/Skeleton',()=>({Skeleton:()=> <span/>}));
-vi.mock('../components/BusinessCard',()=>({BusinessCard:({row}:{row:{nombre:string}})=><article>{row.nombre}</article>,BusinessCardSkeleton:()=>null,businessCountsSummary:()=>''}));
-vi.mock('../components/BusinessRowActions',()=>({BusinessRowActions:()=>null}));
+vi.mock('../components/BusinessCard',()=>({BusinessCard:({row}:{row:{nombre:string}})=><article>{row.nombre}</article>,BusinessCardSkeleton:()=>null}));
+vi.mock('../components/myBusinesses/MyBusinessesBasic',()=>({MyBusinessesBasic:({modeSwitch}:{modeSwitch:React.ReactNode})=><main aria-label="Modo básico">{modeSwitch}</main>}));
 vi.mock('../components/BusinessStickyHeader',()=>({BusinessStickyHeader:({children}:{children:React.ReactNode})=><>{children}</>}));
-vi.mock('../components/InlineBusinessBadge',()=>({InlineBusinessBadge:()=>null}));
-vi.mock('../components/InlineBusinessStatus',async()=>{const {createPortal}=await import('react-dom');return {InlineBusinessStatus:()=>createPortal(<span>Contenido del editor de estado</span>,document.body)};});
 vi.mock('../components/ValueBadge',()=>({ValueBadge:({value}:{value:string})=><span>{value}</span>}));
-vi.mock('../components/BusinessPreviewDrawer',()=>({BusinessPreviewDrawer:({row,opened}:{row:{nombre:string}|null;opened:boolean})=>opened&&row?<div role="dialog" aria-label={'Vista previa de '+row.nombre}/>:null}));
-vi.mock('../components/CommercialEditor',()=>({CommercialEditor:(props:unknown)=>{api.editor(props);return null;}}));
 vi.mock('../components/DataImportDialog',()=>({DataImportDialog:()=>null}));
 vi.mock('../components/FilterBuilderDialog',()=>({FilterBuilderDialog:()=>null,FilterLegend:()=>null}));
 vi.mock('../components/BusinessListTools',()=>({BusinessListTools:()=>null}));
@@ -41,7 +37,7 @@ function defer<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(do
 function setup(){currentQueryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});return render(<MantineProvider><QueryClientProvider client={currentQueryClient}><MemoryRouter><BusinessListPage/></MemoryRouter></QueryClientProvider></MantineProvider>);}
 function storedPrefs(){const prefs={...basePreferences(),columns:[...basePreferences().columns,'group:contact','group:missing'],widths:{...basePreferences().widths,'group:contact':240,'group:missing':260},pins:{...basePreferences().pins,'group:contact':'left' as const,'group:missing':'right' as const},sortBy:'group:contact',sortDir:'desc'};localStorage.setItem(preferenceKey(8),JSON.stringify({preferences:prefs,context:{page:1,scrollY:0,scrollX:0}}));localStorage.setItem(businessViewSelectionKey(8),JSON.stringify({kind:'system',id:'mine',name:'Mis negocios',baseline:prefs}));localStorage.setItem('hospeda-business-seller-default-v1-user-8','1');return prefs;}
 
-beforeEach(()=>{window.scrollTo=vi.fn();window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}));globalThis.ResizeObserver=class{observe(){}disconnect(){}unobserve(){}};localStorage.clear();api.getDefaults.mockResolvedValue({defaults:null});api.getSettings.mockResolvedValue({users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[],opportunityStages:[]});api.getSavedViews.mockResolvedValue({views:[]});api.getLeads.mockResolvedValue({rows:[{id:'-1',accountId:'1',nombre:'Negocio visible',ciudad:'Colón',canModify:false,opportunityCount:0,contactCount:0}],total:1,page:1,pageSize:50,filters:{ciudades:[],estados:[],tipos:[],asignados:[],suscripciones:[],origenes:[],quienesCargaron:[],mediosContacto:[],creadosPor:[]}});});
+beforeEach(()=>{window.scrollTo=vi.fn();window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}));globalThis.ResizeObserver=class{observe(){}disconnect(){}unobserve(){}};localStorage.clear();localStorage.setItem('hospeda-business-list-mode:8','advanced');api.getDefaults.mockResolvedValue({defaults:null});api.getSettings.mockResolvedValue({users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[]});api.getSavedViews.mockResolvedValue({views:[]});api.getLeads.mockResolvedValue({rows:[{id:'-1',accountId:'1',nombre:'Negocio visible',ciudad:'Colón',canModify:false,code:'H1',doNotContact:false}],total:1,page:1,pageSize:50,filters:{ciudades:[],estados:[],tipos:[],asignados:[],suscripciones:[],origenes:[],quienesCargaron:[],mediosContacto:[],creadosPor:[]}});});
 afterEach(()=>{cleanup();currentQueryClient?.clear();vi.clearAllMocks();});
 
 describe('BusinessListPage group definition availability',()=>{
@@ -84,7 +80,7 @@ describe('BusinessListPage group definition availability',()=>{
   const setItem=vi.spyOn(Storage.prototype,'setItem');setItem.mockClear();
   await act(async()=>groups.resolve({groups:DEFAULT_BUSINESS_COLUMN_GROUPS}));await waitFor(()=>expect(Array.from(document.querySelectorAll('th')).some(header=>header.textContent?.trim()==='Contacto')).toBe(true));
   expect(setItem.mock.calls.filter(([key])=>key===preferenceKey(8))).toHaveLength(0);
-  Object.defineProperty(window,'scrollY',{configurable:true,value:180});await act(async()=>leads.resolve({rows:[{id:'-1',accountId:'1',nombre:'Negocio visible',ciudad:'Colón',canModify:false,opportunityCount:0,contactCount:0}],total:1,page:1,pageSize:50,anchorPage:1,filters:{ciudades:[],estados:[],tipos:[],asignados:[],suscripciones:[],origenes:[],quienesCargaron:[],mediosContacto:[],creadosPor:[]}}));
+  Object.defineProperty(window,'scrollY',{configurable:true,value:180});await act(async()=>leads.resolve({rows:[{id:'-1',accountId:'1',nombre:'Negocio visible',ciudad:'Colón',canModify:false,code:'H1',doNotContact:false}],total:1,page:1,pageSize:50,anchorPage:1,filters:{ciudades:[],estados:[],tipos:[],asignados:[],suscripciones:[],origenes:[],quienesCargaron:[],mediosContacto:[],creadosPor:[]}}));
   await waitFor(()=>expect(JSON.parse(localStorage.getItem(preferenceKey(8))!).preferences.columns).not.toContain('group:missing'));
   const preferenceWrites=()=>setItem.mock.calls.filter(([key])=>key===preferenceKey(8)).map(([,value])=>JSON.parse(String(value)) as {preferences:typeof prefs;context:{page:number;scrollY:number;scrollX:number}});
   const prunedWrite=(write:{preferences:typeof prefs;context:{page:number;scrollY:number;scrollX:number}})=>!write.preferences.columns.includes('group:missing')&&write.context.page===1&&write.context.scrollY===180&&write.context.scrollX===24;
@@ -109,19 +105,30 @@ describe('BusinessListPage restoration after a suspended navigation',()=>{
  });
 });
 
-describe('BusinessListPage row preview',()=>{
- it('opens the preview from the row body but not from the name link or the selection checkbox',async()=>{
+describe('BusinessListPage row click',()=>{
+ it('opens the business record from the row body but not from the selection checkbox (spec 111: no preview drawer)',async()=>{
   // Arrange
-  localStorage.setItem('hospeda-business-seller-default-v1-user-8','1');api.getGroups.mockResolvedValue({groups:[]});setup();
+  localStorage.setItem('hospeda-business-seller-default-v1-user-8','1');api.getGroups.mockResolvedValue({groups:[]});currentQueryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  const Path=()=><output aria-label="ruta">{useLocation().pathname}</output>;
+  render(<MantineProvider><QueryClientProvider client={currentQueryClient}><MemoryRouter initialEntries={['/accounts']}><Routes><Route path="/accounts" element={<BusinessListPage/>}/><Route path="/accounts/:accountId" element={<p>Ficha</p>}/></Routes><Path/></MemoryRouter></QueryClientProvider></MantineProvider>);
   const name=await screen.findByRole('link',{name:'Negocio visible'});
   const row=name.closest('tr')!;const checkbox=row.querySelector('input[type="checkbox"]')!;const city=Array.from(row.querySelectorAll('td')).find(cell=>cell.textContent?.includes('Colón'))!;
-  // Act + Assert: interactive targets keep their own behaviour
-  fireEvent.click(checkbox);expect(screen.queryByRole('dialog',{name:'Vista previa de Negocio visible'})).toBeNull();
-  name.addEventListener('click',event=>event.preventDefault(),{once:true});fireEvent.click(name);expect(screen.queryByRole('dialog',{name:'Vista previa de Negocio visible'})).toBeNull();
-  // Act + Assert: a plain cell opens the preview
-  // Act + Assert: a click inside a portal rendered by a cell (inline editor popover) stays out of the row
-  fireEvent.click(screen.getByText('Contenido del editor de estado'));expect(screen.queryByRole('dialog',{name:'Vista previa de Negocio visible'})).toBeNull();
-  fireEvent.click(city);expect(await screen.findByRole('dialog',{name:'Vista previa de Negocio visible'})).toBeTruthy();
+  // Act + Assert
+  fireEvent.click(checkbox);expect(screen.getByLabelText('ruta').textContent).toBe('/accounts');
+  fireEvent.click(city);await waitFor(()=>expect(screen.getByLabelText('ruta').textContent).toBe('/accounts/1'));
+ });
+});
+
+describe('Mis negocios modes (spec 111 D10)',()=>{
+ it('starts in the basic mode and remembers «Avanzado» per user',async()=>{
+  localStorage.removeItem('hospeda-business-list-mode:8');api.getGroups.mockResolvedValue({groups:[]});setup();
+  expect(screen.getByLabelText('Modo básico')).toBeTruthy();
+  fireEvent.click(screen.getByText('Avanzado'));
+  expect(await screen.findByText('Negocio visible')).toBeTruthy();expect(localStorage.getItem('hospeda-business-list-mode:8')).toBe('advanced');
+ });
+ it('tells a seller in the advanced mode that the responsible is fixed to her',async()=>{
+  api.getGroups.mockResolvedValue({groups:[]});setup();
+  expect(await screen.findByText('Responsable: vos (fijo)')).toBeTruthy();expect(screen.getByRole('heading',{name:'Mis negocios'})).toBeTruthy();
  });
 });
 
@@ -131,10 +138,10 @@ describe('«Buscar o crear en el CRM» (spec 98 §17)',{timeout:15000},()=>{
  const slow={timeout:5000};
  // Deterministic start: the search from the link reached getLeads and the panel params left the URL.
  const applied=async(q:string)=>{await waitFor(()=>expect(api.getLeads.mock.calls.at(-1)?.[0].q).toBe(q),slow);await waitFor(()=>expect(screen.getByLabelText('ubicación').textContent).toBe(''),slow);};
- const Where=()=>{const location=useLocation();return <output aria-label="ubicación">{location.search}</output>;};
+ const Where=()=>{const location=useLocation();return <><output aria-label="ubicación">{location.pathname==='/accounts'?location.search:''}</output><output aria-label="destino">{location.pathname+location.search}</output></>;};
  // A seller without the marker starts on the default «Mis negocios» view (a filter); these tests start without filters unless they say so.
  const open=(entry:string)=>{if(!localStorage.getItem(preferenceKey(8)))localStorage.setItem('hospeda-business-seller-default-v1-user-8','1');currentQueryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});return render(<MantineProvider><QueryClientProvider client={currentQueryClient}><MemoryRouter initialEntries={[entry]}><BusinessListPage/><Where/></MemoryRouter></QueryClientProvider></MantineProvider>);};
- it('applies the search, clears the params and offers creating with the phone only when nothing is found',async()=>{
+ it('applies the search, clears the params and offers creating with the phone only when nothing is found (opens «Agregar negocio» prefilled)',async()=>{
   // Arrange
   api.getLeads.mockResolvedValue(empty);
   // Act
@@ -143,26 +150,24 @@ describe('«Buscar o crear en el CRM» (spec 98 §17)',{timeout:15000},()=>{
   await applied('+5493442453797');
   const create=await screen.findByRole('button',{name:'Crear negocio con este teléfono'},slow);
   fireEvent.click(create);
-  await waitFor(()=>expect(api.editor).toHaveBeenLastCalledWith(expect.objectContaining({createPrefill:{telefono:'+5493442453797'}})),slow);
+  await waitFor(()=>expect(screen.getByLabelText('destino').textContent).toBe('/accounts/new?telefono=%2B5493442453797'),slow);
  });
- it('with an Instagram prefill offers «Crear negocio con este Instagram»; «Nuevo negocio» opens without prefill',async()=>{
+ it('with an Instagram prefill offers «Crear negocio con este Instagram» and carries it to «Agregar negocio»',async()=>{
   api.getLeads.mockResolvedValue(empty);
   open('/accounts?q=cabanas_del_rio&createInstagram=cabanas_del_rio');
   await applied('cabanas_del_rio');
   fireEvent.click(await screen.findByRole('button',{name:'Crear negocio con este Instagram'},slow));
-  await waitFor(()=>expect(api.editor).toHaveBeenLastCalledWith(expect.objectContaining({createPrefill:{instagram:'@cabanas_del_rio'}})),slow);
-  fireEvent.click(screen.getAllByRole('button',{name:/Nuevo negocio/})[0]!);
-  await waitFor(()=>expect(api.editor).toHaveBeenLastCalledWith(expect.objectContaining({createPrefill:undefined})),slow);
+  await waitFor(()=>expect(screen.getByLabelText('destino').textContent).toBe('/accounts/new?instagram=%40cabanas_del_rio'),slow);
  });
  it('never offers creating when the search finds businesses (the seller picks one), and never opens the dialog by itself',async()=>{
   open('/accounts?q=%2B5493442453797&createPhone=%2B5493442453797');
   expect(await screen.findByText('Negocio visible',undefined,slow)).toBeTruthy();
   await waitFor(()=>expect(screen.getByLabelText('ubicación').textContent).toBe(''),slow);
-  expect(screen.queryByRole('button',{name:'Crear negocio con este teléfono'})).toBeNull();expect(api.editor).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Crear negocio con este teléfono'})).toBeNull();expect(screen.getByLabelText('destino').textContent).toBe('/accounts');
  });
  it('with active filters shows the hint instead of creating (the business may be hidden by them)',async()=>{
   // Arrange
-  const prefs={...basePreferences(),filters:[{rules:[{field:'reviewStatus',operator:'is_true'}]}]};
+  const prefs={...basePreferences(),filters:[{rules:[{field:'verified',operator:'is_true'}]}]};
   localStorage.setItem(preferenceKey(8),JSON.stringify({preferences:prefs,context:{page:1,scrollY:0,scrollX:0}}));localStorage.setItem('hospeda-business-seller-default-v1-user-8','1');
   api.getLeads.mockResolvedValue(empty);
   // Act

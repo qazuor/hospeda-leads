@@ -26,13 +26,12 @@ export function invalidateInboundViews({queryClient}:{queryClient:QueryClient}):
 }
 
 /**
- * Client mirror of who may register or dismiss an inbound message (the server checks again): an admin, or the owner of the
- * management when the context is a management, otherwise the owner of the business.
+ * Client mirror of who may register or dismiss an inbound message (the server checks again): an admin or the owner of the business.
  */
-export function canWriteInbound({admin,userEmail,detail,leadId}:{admin:boolean;userEmail:string;detail:CommercialDetail|undefined;leadId?:string|null}):boolean{
+export function canWriteInbound({admin,userEmail,detail}:{admin:boolean;userEmail:string;detail:CommercialDetail|undefined}):boolean{
  if(admin)return true;
  if(!detail)return false;
- return leadId?detail.opportunities.find(o=>String(o.id)===leadId)?.assignedUserEmail===userEmail:detail.account.assignedUserEmail===userEmail;
+ return detail.account.assignedUserEmail===userEmail;
 }
 
 /**

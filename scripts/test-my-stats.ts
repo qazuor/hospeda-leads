@@ -1,95 +1,75 @@
 import assert from 'node:assert/strict';
-import superjson from 'superjson';
 import {sql} from 'kysely';
-import {db} from '../src/helpers/db';
-import {setServerSession} from '../src/helpers/getSetServerSession';
+import {call,db,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 import {handle} from '../src/endpoints/my_stats_GET';
-assert.equal(process.env.CRM_TEST_DATABASE,'1','Use disposable DB');
-const stamp=Date.now(),from='2026-01-01',to='2026-01-31';
-async function identity(role:'admin'|'user',name:string){const email=`my-stats-${stamp}-${name}@example.com`;const user=await db.insertInto('users').values({email,displayName:name,role}).returningAll().executeTakeFirstOrThrow();const session={id:email,createdAt:Date.now(),lastAccessed:Date.now()};await db.insertInto('sessions').values({id:email,userId:user.id,expiresAt:new Date(Date.now()+3600000)}).execute();const response=new Response();await setServerSession(response,session);return {email,id:user.id,cookie:response.headers.get('set-cookie')!.split(';')[0]};}
-const a=await identity('user','Seller A'),b=await identity('user','Seller B'),admin=await identity('admin','Stats Admin'),c=await identity('user','Seller C'),d=await identity('user','Seller D');
-async function read(cookie:string,query=`from=${from}&to=${to}`){const response=await handle(new Request(`http://localhost/_api/my_stats?${query}`,{headers:{cookie}}));const text=await response.text();return {status:response.status,body:superjson.parse<Record<string,unknown>>(text),text};}
-const accounts:number[]=[];
+import type {OutputType} from '../src/endpoints/my_stats_GET.schema';
+
+/**
+ * Spec 111 T-212: «Mis estadísticas» without managements. Sales by `sold_at` (pending, confirmed, rejected), «No le interesa» changes
+ * from the journal, confirmed sales in the series, contacts = registered communications + sent messages + captured incoming messages,
+ * first contact per business, Argentine period boundaries, snapshot rules (archived, merged, trashed) and the admin-only `user` view.
+ */
+
+const from='2026-01-01',to='2026-01-31',period={from,to};
+const read=async(user:TestUser,query:Record<string,string>=period)=>{const result=await call<OutputType&ApiError>(handle,{user,query});return {...result,text:JSON.stringify(result.data)};};
+const communication=(accountId:string,actor:string,at:string,outcome='talked')=>sql`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,actor_email,how,outcome) VALUES(${accountId},'call','Llamada',${at}::timestamptz,${actor},'call',${outcome})`.execute(db);
+const message=(accountId:string,owner:string,status:string,completed:string)=>sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,created_at,completed_at) VALUES(${randomUUID()},${accountId},${accountId},'whatsapp','fixture@example.com',${owner},${status},'2025-12-01T15:00:00Z',${completed}::timestamptz)`.execute(db);
+const inbound=(accountId:string,captured:string,at:string,automatic:boolean)=>sql`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,match_method,from_address,received_at,status,source,captured_by_email,is_automatic) VALUES(${randomUUID()},'whatsapp',${'stats-'+randomUUID()},${accountId},'manual','+5493440000000',${at}::timestamptz,'registered','userscript',${captured},${automatic})`.execute(db);
+const sale=(accountId:string,seller:string,status:'pending'|'confirmed'|'rejected',soldAt:string)=>sql`INSERT INTO crm_account_sales(account_id,seller_email,sold_at,previous_status,status,decided_at,reject_reason) VALUES(${accountId},${seller},${soldAt}::timestamptz,'interested',${status},${status==='pending'?null:soldAt}::timestamptz,${status==='rejected'?'No pagó':null})`.execute(db);
+const journal=(accountId:string,actor:string,status:string,at:string)=>sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${accountId},'business_status_changed',${actor},'x',${JSON.stringify({before:{status:'contacted'},after:{status},origin:'communication'})}::text::jsonb,${at}::timestamptz)`.execute(db);
+
 try{
- // Four businesses exercise active, archived, merged, trashed snapshot rules.
- const active=await db.insertInto('crmAccounts').values({nombre:`Stats A active ${stamp}`,assignedUserEmail:a.email,status:'reviewed',doNotContact:true}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(active.id));
- const archived=await db.insertInto('crmAccounts').values({nombre:`Stats A archived ${stamp}`,assignedUserEmail:a.email,status:'new'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(archived.id));
- const merged=await db.insertInto('crmAccounts').values({nombre:`Stats A merged ${stamp}`,assignedUserEmail:a.email,status:'recontact'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(merged.id));
- const trashed=await db.insertInto('crmAccounts').values({nombre:`Stats A trashed ${stamp}`,assignedUserEmail:a.email,status:'in_management'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(trashed.id));
- const other=await db.insertInto('crmAccounts').values({nombre:`Stats B ${stamp}`,assignedUserEmail:b.email,status:'reviewed'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(other.id));
- // Real contact outcomes, including the former result/outcome regression and records retained after archive.
- for(const [account,outcome,day] of [[active.id,'interested','2026-01-10T15:00:00Z'],[active.id,null,'2026-01-11T15:00:00Z'],[archived.id,'later','2026-01-12T15:00:00Z'],[merged.id,'replied','2026-01-13T15:00:00Z'],[trashed.id,'interested','2026-01-14T15:00:00Z'],[other.id,'interested','2026-01-15T15:00:00Z']] as const){await sql`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,actor_email,outcome,result) VALUES(${account},'call','Stats contact',${day},${account===other.id?b.email:a.email},${outcome},'no_answer')`.execute(db);}
- const noAnswer=await db.insertInto('crmAccounts').values({nombre:`Stats no answer ${stamp}`,assignedUserEmail:a.email,status:'new'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(noAnswer.id));await sql`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,actor_email,outcome) VALUES(${noAnswer.id},'call','No answer','2026-01-16T15:00:00Z',${a.email},'no_answer')`.execute(db);
- // Argentina period boundaries: 23:30 on Jan 31 is inside; 00:30 Feb 1 is outside.
- for(const account of [active.id,archived.id,trashed.id])await sql`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,status,completed_at) VALUES(${account},'Completed boundary','followup',${a.email},'2026-01-31','completed','2026-02-01T02:30:00Z')`.execute(db);
- await sql`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,status,completed_at) VALUES(${active.id},'Outside boundary','followup',${a.email},'2026-02-01','completed','2026-02-01T03:30:00Z')`.execute(db);
- const snapshot=await sql<{today:string;later:boolean;past:boolean}>`SELECT to_char(now() AT TIME ZONE 'America/Argentina/Buenos_Aires','YYYY-MM-DD') today,extract(hour FROM now() AT TIME ZONE 'America/Argentina/Buenos_Aires')<23 later,extract(hour FROM now() AT TIME ZONE 'America/Argentina/Buenos_Aires')*60+extract(minute FROM now() AT TIME ZONE 'America/Argentina/Buenos_Aires')>1 past`.execute(db),today=snapshot.rows[0]!.today;await sql`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,due_at) VALUES(${active.id},'No time today','followup',${a.email},${today},NULL)`.execute(db);const laterToday=snapshot.rows[0]!.later,pastToday=snapshot.rows[0]!.past;if(pastToday)await sql`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,due_at) VALUES(${active.id},'Past today','followup',${a.email},${today},(${today}::date+time '00:01') AT TIME ZONE 'America/Argentina/Buenos_Aires')`.execute(db);if(laterToday)await sql`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,due_at) VALUES(${active.id},'Later today','followup',${a.email},${today},(${today}::date+time '23:59') AT TIME ZONE 'America/Argentina/Buenos_Aires')`.execute(db);
- // Draft/open/failed messages and their linked activity are not evidence; confirmed send and reply are.
- for(const [status,day] of [['draft','2026-01-17T15:00:00Z'],['whatsapp_opened','2026-01-18T15:00:00Z'],['failed','2026-01-19T15:00:00Z'],['manual_sent','2026-01-20T15:00:00Z'],['replied','2026-01-21T15:00:00Z']] as const){const activity=await db.insertInto('crmActivities').values({accountId:active.id,typeId:'message',title:'Message evidence fixture',occurredAt:new Date(day),actorEmail:a.email}).returningAll().executeTakeFirstOrThrow();const id=crypto.randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,activity_id,status,created_at) VALUES(${id},${active.id},${active.id},'whatsapp','fixture@example.com',${a.email},${activity.id},${status},${day})`.execute(db);}
- // A registered, human inbound is evidence; the automatic equivalent is not.
- for(const [automatic,day] of [[false,'2026-01-22T15:00:00Z'],[true,'2026-01-23T15:00:00Z']] as const)await sql`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,match_method,from_address,received_at,status,source,captured_by_email,is_automatic) VALUES(${crypto.randomUUID()},'whatsapp',${`stats-${stamp}-${automatic}`},${active.id},'manual','fixture@example.com',${day},'registered','userscript',${a.email},${automatic})`.execute(db);
- await sql`UPDATE crm_accounts SET archived_at=now() WHERE id=${archived.id}`.execute(db);await sql`UPDATE crm_accounts SET merged_into_id=${active.id},merged_at=now() WHERE id=${merged.id}`.execute(db);await sql`UPDATE crm_accounts SET deleted_at=now() WHERE id=${trashed.id}`.execute(db);
- // Seller C/D: reassignment, responses, closes, first contact and a 23:30 ART message, isolated from A's expectations.
- const cBiz=await db.insertInto('crmAccounts').values({nombre:`Stats C ${stamp}`,assignedUserEmail:c.email,status:'reviewed'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(cBiz.id));
- const dBiz=await db.insertInto('crmAccounts').values({nombre:`Stats D ${stamp}`,assignedUserEmail:d.email,status:'new'}).returningAll().executeTakeFirstOrThrow();accounts.push(Number(dBiz.id));
- const lead=async(created:string)=>db.insertInto('leads').values({accountId:cBiz.id,nombre:cBiz.nombre,estado:'Cargado',assignedUserEmail:c.email,createdAt:new Date(created)} as never).returningAll().executeTakeFirstOrThrow();
- const l0=await lead('2026-01-05T15:00:00Z'),l2=await lead('2026-01-06T15:00:00Z'),l4=await lead('2026-01-07T15:00:00Z');
- // Backdate what the insert triggers stamped with now(), so these managements really have no movement in 30 days.
- await sql`UPDATE leads SET stage_since=created_at WHERE account_id=${cBiz.id}`.execute(db);await sql`UPDATE crm_pipeline_events e SET created_at=l.created_at FROM leads l WHERE l.id=e.lead_id AND e.account_id=${cBiz.id}`.execute(db);
- // First evidence after 0, 2 and 4 Argentina days → average 2 over 3 samples.
- for(const [l,at] of [[l0,'2026-01-05T16:00:00Z'],[l2,'2026-01-08T15:00:00Z'],[l4,'2026-01-11T15:00:00Z']] as const)await sql`INSERT INTO crm_activities(account_id,lead_id,type_id,title,occurred_at,actor_email,outcome) VALUES(${cBiz.id},${l.id},'call','First contact',${at},${c.email},'interested')`.execute(db);
- // C contacted the business that now belongs to D: the contact stays with C, the business shows for D.
- await sql`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,actor_email,outcome) VALUES(${dBiz.id},'call','Before reassignment','2026-01-20T15:00:00Z',${c.email},'interested')`.execute(db);
- await sql`INSERT INTO crm_communication_responses(id,account_id,original_account_id,channel,recipient,category,summary,actor_email,occurred_at) VALUES(${crypto.randomUUID()},${cBiz.id},${cBiz.id},'whatsapp','fixture@example.com','interested','Respondió',${c.email},'2026-01-22T15:00:00Z')`.execute(db);
- // 23:30 ART on Jan 30 is 02:30 UTC on Jan 31. The send is dated when it was completed: neither the draft's created_at nor a later interaction moves it.
- await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,created_at,completed_at,last_interaction_at) VALUES(${crypto.randomUUID()},${cBiz.id},${cBiz.id},'whatsapp','fixture@example.com',${c.email},'manual_sent','2025-12-20T15:00:00Z','2026-01-31T02:30:00Z','2026-02-15T15:00:00Z')`.execute(db);
- // An inbound registered as a response is one contact (the response), not two.
- const r2=crypto.randomUUID();await sql`INSERT INTO crm_communication_responses(id,account_id,original_account_id,channel,recipient,category,summary,actor_email,occurred_at) VALUES(${r2},${cBiz.id},${cBiz.id},'whatsapp','fixture@example.com','information','Preguntó precios',${c.email},'2026-01-24T15:00:00Z')`.execute(db);
- await sql`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,match_method,from_address,received_at,status,source,captured_by_email,is_automatic,response_id) VALUES(${crypto.randomUUID()},'whatsapp',${`stats-${stamp}-registered`},${cBiz.id},'manual','fixture@example.com','2026-01-24T15:00:00Z','registered','userscript',${c.email},false,${r2})`.execute(db);
- // The activity written when a response resolves a task is bookkeeping, not another contact.
- const resolved=await sql<{id:string}>`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,status,completed_at) VALUES(${cBiz.id},'Resolved by response','followup',${c.email},'2026-01-24','completed','2026-01-24T15:00:00Z') RETURNING id`.execute(db);
- const bookkeeping=await sql<{id:string}>`INSERT INTO crm_activities(account_id,task_id,type_id,title,occurred_at,actor_email,outcome,result) VALUES(${cBiz.id},${resolved.rows[0]!.id},'followup','Resolved by response','2026-01-25T15:00:00Z',${c.email},NULL,'Resuelta por la respuesta del cliente') RETURNING id`.execute(db);
- await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,after_value) VALUES(${cBiz.id},${cBiz.id},'response',${r2},'response_task_resolved',${c.email},${JSON.stringify({taskId:resolved.rows[0]!.id,activityId:bookkeeping.rows[0]!.id})}::text::jsonb)`.execute(db);
- // First contact counts anyone's evidence: D reached l4 one day after creation, before C. A user-entered date before creation counts as 0 days, never negative.
- await sql`INSERT INTO crm_activities(account_id,lead_id,type_id,title,occurred_at,actor_email,outcome) VALUES(${cBiz.id},${l4.id},'call','Colleague first','2026-01-08T15:00:00Z',${d.email},'interested')`.execute(db);
- await sql`INSERT INTO crm_activities(account_id,lead_id,type_id,title,occurred_at,actor_email,outcome) VALUES(${cBiz.id},${l0.id},'call','Backdated','2026-01-04T15:00:00Z',${c.email},'interested')`.execute(db);
- // l0: won → open → won counts once on its last won day; l2: won → lost with a reason.
- const precio=await sql<{id:string}>`SELECT id FROM crm_loss_reasons WHERE name='Precio'`.execute(db);
- for(const [l,cls,at,reason] of [[l0,'won','2026-01-10T15:00:00Z',null],[l0,'open','2026-01-12T15:00:00Z',null],[l0,'won','2026-01-15T15:00:00Z',null],[l2,'won','2026-01-16T15:00:00Z',null],[l2,'lost','2026-01-18T15:00:00Z',precio.rows[0]!.id]] as const)await sql`INSERT INTO crm_pipeline_events(account_id,lead_id,action,actor_email,classification,reason_id,created_at) VALUES(${cBiz.id},${l.id},'stage_changed',${c.email},${cls},${reason},${at})`.execute(db);
- // A pending task on a deleted management is not part of the snapshot.
- const gone=await lead('2026-01-08T15:00:00Z');await sql`INSERT INTO crm_tasks(account_id,lead_id,title,type_id,assigned_user_email,due_date) VALUES(${cBiz.id},${gone.id},'Deleted management task','followup',${c.email},'2020-01-01')`.execute(db);await sql`UPDATE leads SET deleted_at=now() WHERE id=${gone.id}`.execute(db);
- // Confirm strict request validation and authentication status codes.
+ const a=await makeUser({role:'user',tag:'stats-a',displayName:'Seller A'}),b=await makeUser({role:'user',tag:'stats-b',displayName:'Seller B'}),admin=await makeUser({role:'admin',tag:'stats-admin'});
  assert.equal((await handle(new Request(`http://localhost/_api/my_stats?from=${from}&to=${to}`))).status,401);
- for(const query of [`from=${from}&to=${to}&responsible=${encodeURIComponent(b.email)}`,`from=${from}&to=${to}&extra=x`,'from=2026-02-01&to=2026-01-01','from=2025-01-01&to=2026-01-02','from=2026-02-30&to=2026-03-01'])assert.equal((await read(a.cookie,query)).status,400);
- const ar=await read(a.cookie),br=await read(b.cookie),adminr=await read(admin.cookie);assert.equal(ar.status,200);assert.equal(br.status,200);assert.equal(adminr.status,200);
- const aJson=superjson.stringify(ar.body),bJson=superjson.stringify(br.body);assert(!aJson.includes(b.email));assert(!aJson.includes('Seller B'));assert(!bJson.includes(a.email));assert(!bJson.includes('Seller A'));
- const aBody=ar.body as {businesses:{total:number;doNotContact:number;byStatus:{status:string;count:number}[]};contacts:{events:number;businesses:number};work:{completed:number;overdue:number;today:number};managements:{open:number;won:number;lost:number;closeRate:number|null;lossReasons:unknown[];stale:number};series:{granularity:string;points:{period:string;contacts:number;won:number}[]}};
- assert.deepEqual(aBody.businesses,{total:2,doNotContact:1,byStatus:[{status:'new',count:1},{status:'reviewed',count:1}]});assert.deepEqual(aBody.contacts,{events:7,businesses:3,firstContactAverageDays:null,firstContactSamples:0});assert.deepEqual(aBody.work,{completed:2,overdue:pastToday?1:0,today:1+(laterToday?1:0)});assert.deepEqual(aBody.managements,{open:0,won:0,lost:0,closeRate:null,lossReasons:[],stale:0});
- const bBody=br.body as {businesses:{total:number};contacts:{events:number;businesses:number}};assert.equal(bBody.businesses.total,1);assert.deepEqual(bBody.contacts,{events:1,businesses:1,firstContactAverageDays:null,firstContactSamples:0});
- const adminBody=adminr.body as {businesses:{total:number};contacts:{events:number;businesses:number}};assert.equal(adminBody.businesses.total,0);assert.deepEqual(adminBody.contacts,{events:0,businesses:0,firstContactAverageDays:null,firstContactSamples:0});
- assert.equal(aBody.series.points.reduce((n,p)=>n+p.contacts,0),7);
- // Admin view of another user: exactly that user's own numbers; sellers cannot ask for someone else; unknown or inactive users are refused.
- for(const [seller,own] of [[a,ar],[b,br],[c,await read(c.cookie)]] as const){const viewed=await read(admin.cookie,`from=${from}&to=${to}&user=${seller.id}`);assert.equal(viewed.status,200);assert.equal(viewed.text,own.text);}
- assert.equal((await read(admin.cookie,`from=${from}&to=${to}&user=${admin.id}`)).text,adminr.text);
- const admin2=await identity('admin','Stats Admin Two');assert.equal((await read(admin.cookie,`from=${from}&to=${to}&user=${admin2.id}`)).text,(await read(admin2.cookie)).text);
- for(const user of [String(b.id),'abc','0','','2147483648'])assert.equal((await read(a.cookie,`from=${from}&to=${to}&user=${user}`)).status,403);assert.equal((await read(a.cookie,`from=${from}&to=${to}&user=${a.id}`)).status,403);
- const inactive=await identity('user','Seller Inactive');await sql`UPDATE users SET deactivated_at=now() WHERE id=${inactive.id}`.execute(db);
- for(const user of [String(inactive.id),'999999999','2147483648','9999999999','0','abc','1.5'])assert.equal((await read(admin.cookie,`from=${from}&to=${to}&user=${user}`)).status,400);
- const long=await read(a.cookie,'from=2026-01-01&to=2026-03-11'),longBody=long.body as {series:{granularity:string;points:{period:string;contacts:number;won:number}[]}};assert.equal(longBody.series.granularity,'week');assert(longBody.series.points.every(p=>/^2025-12-\d\d|2026-\d\d-\d\d$/.test(p.period)));assert.equal(longBody.series.points.reduce((n,p)=>n+p.contacts,0),7);assert.equal(longBody.series.points.reduce((n,p)=>n+p.won,0),0);
- type Body={businesses:{total:number};work:{completed:number;overdue:number;today:number};managements:{open:number;won:number;lost:number;closeRate:number|null;lossReasons:{reason:string;count:number}[];stale:number};contacts:{events:number;businesses:number;firstContactAverageDays:number|null;firstContactSamples:number};series:{points:{period:string;contacts:number;won:number}[]}};
- const cBody=(await read(c.cookie)).body as Body,dBody=(await read(d.cookie)).body as Body;
- // C: 3 first-contact calls + 1 backdated call + 1 call on D's business + 2 responses (one registered from an inbound) + 1 message = 8 events over 2 businesses.
- // First contact: l0 0 days (backdated clamps to 0), l2 2 days, l4 1 day (D's earlier call) → average 1 over 3 samples.
- assert.deepEqual(cBody.contacts,{events:8,businesses:2,firstContactAverageDays:1,firstContactSamples:3});
- assert.deepEqual(cBody.managements,{open:3,won:1,lost:1,closeRate:50,lossReasons:[{reason:'Precio',count:1}],stale:3});
- assert.equal(cBody.businesses.total,1);assert.deepEqual(cBody.work,{completed:1,overdue:0,today:0});
- const point=(day:string)=>cBody.series.points.find(p=>p.period===day)!;
- assert.equal(point('2026-01-30').contacts,1);assert.equal(point('2026-01-31').contacts,0);assert.equal(point('2026-01-15').won,1);assert.equal(point('2026-01-10').won,0);assert.equal(point('2026-01-16').won,0);
- assert.equal(cBody.series.points.reduce((n,p)=>n+p.won,0),cBody.managements.won);
- assert.equal(dBody.businesses.total,1);assert.deepEqual(dBody.contacts,{events:1,businesses:1,firstContactAverageDays:null,firstContactSamples:0});
- console.log('My statistics integration fixtures and exact assertions passed.');
-}finally{
- // Remove only rows owned by this run; dependent rows cascade with the fixture businesses/users.
- if(accounts.length){await sql`DELETE FROM crm_pipeline_events WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await sql`DELETE FROM crm_inbound_messages WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await sql`DELETE FROM crm_communication_journal WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await sql`DELETE FROM crm_communication_responses WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await sql`DELETE FROM crm_messages WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await db.deleteFrom('crmActivities').where('accountId','in',accounts.map(String)).execute();await db.deleteFrom('crmTasks').where('accountId','in',accounts.map(String)).execute();await sql`DELETE FROM leads WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await sql`DELETE FROM crm_work_journal WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await sql`DELETE FROM crm_commercial_journal WHERE account_id=ANY(${accounts}::bigint[])`.execute(db);await db.deleteFrom('crmAccounts').where('id','in',accounts.map(String)).execute();}
- await db.deleteFrom('sessions').where('userId','in',db.selectFrom('users').select('id').where('email','in',[a.email,b.email,admin.email,c.email,d.email])).execute();await db.deleteFrom('users').where('email','in',[a.email,b.email,admin.email,c.email,d.email]).execute();await db.destroy();
-}
+ // Snapshot: active (No contactar), archived, merged and trashed businesses of A; only live ones are counted.
+ const active=await makeAccount({assignedUserEmail:a.email,status:'interested',doNotContact:true});
+ const second=await makeAccount({assignedUserEmail:a.email,status:'new'});
+ const archived=await makeAccount({assignedUserEmail:a.email,archived:true});
+ const merged=await makeAccount({assignedUserEmail:a.email}),trashed=await makeAccount({assignedUserEmail:a.email});
+ const bBiz=await makeAccount({assignedUserEmail:b.email,status:'contacted'});
+ // Contacts of A in January: 2 communications (one «No atendió»), 1 sent message (a draft and an opened one are not evidence), 1 human inbound (automatic is not).
+ await communication(active,a.email,'2026-01-10T15:00:00Z');await communication(second,a.email,'2026-01-11T15:00:00Z','no_answer');
+ await communication(active,a.email,'2026-02-01T03:30:00Z');// 00:30 ART Feb 1: outside.
+ await communication(trashed,a.email,'2026-01-12T15:00:00Z');// Trashed business: dropped.
+ await message(active,a.email,'manual_sent','2026-01-20T15:00:00Z');await message(active,a.email,'draft','2026-01-21T15:00:00Z');await message(active,a.email,'whatsapp_opened','2026-01-22T15:00:00Z');
+ await message(second,a.email,'replied','2026-01-31T02:30:00Z');// 23:30 ART Jan 30: inside, on the 30th.
+ await inbound(second,a.email,'2026-01-23T15:00:00Z',false);await inbound(second,a.email,'2026-01-24T15:00:00Z',true);
+ await communication(bBiz,b.email,'2026-01-15T15:00:00Z');
+ // Sales by sold_at: A has one of each in January and a confirmed one in February.
+ const s1=await makeAccount({assignedUserEmail:a.email,status:'client'}),s2=await makeAccount({assignedUserEmail:a.email,status:'sold_pending'}),s3=await makeAccount({assignedUserEmail:a.email,status:'interested'}),s4=await makeAccount({assignedUserEmail:a.email,status:'client'});
+ await sale(s1,a.email,'confirmed','2026-01-15T15:00:00Z');await sale(s2,a.email,'pending','2026-01-16T15:00:00Z');await sale(s3,a.email,'rejected','2026-01-17T15:00:00Z');await sale(s4,a.email,'confirmed','2026-02-02T15:00:00Z');
+ await sale(bBiz,b.email,'confirmed','2026-01-18T15:00:00Z');
+ // «No le interesa» changes made by A in January (B's change and a change to another status do not count).
+ await journal(second,a.email,'not_interested','2026-01-19T15:00:00Z');await journal(second,a.email,'interested','2026-01-20T15:00:00Z');await journal(bBiz,b.email,'not_interested','2026-01-19T15:00:00Z');
+ // Tasks: one completed in the period, one overdue general task, one completed outside.
+ await sql`INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,status,completed_at) VALUES(${active},'Hecha','followup',${a.email},'2026-01-31','completed','2026-02-01T02:30:00Z'),(${active},'Fuera','followup',${a.email},'2026-02-01','completed','2026-02-01T03:30:00Z'),(NULL,'General vencida','followup',${a.email},'2020-01-01','pending',NULL)`.execute(db);
+ await sql`UPDATE crm_accounts SET archived_at=now() WHERE id=${archived}`.execute(db);await sql`UPDATE crm_accounts SET merged_into_id=${active},merged_at=now() WHERE id=${merged}`.execute(db);await sql`UPDATE crm_accounts SET deleted_at=now() WHERE id=${trashed}`.execute(db);
+ // First contact: a business of B created on Jan 5, first reached (by anyone) on Jan 7 → 2 days.
+ const fresh=await makeAccount({assignedUserEmail:b.email});await sql`UPDATE crm_accounts SET created_at='2026-01-05T15:00:00Z' WHERE id=${fresh}`.execute(db);
+ await communication(fresh,a.email,'2026-01-07T15:00:00Z');
+
+ // Validation.
+ for(const query of [{...period,responsible:b.email},{...period,extra:'x'},{from:'2026-02-01',to:'2026-01-01'},{from:'2025-01-01',to:'2026-01-02'},{from:'2026-02-30',to:'2026-03-01'}])assert.equal((await read(a,query)).status,400,JSON.stringify(query));
+ const ar=await read(a),br=await read(b);assert.equal(ar.status,200);assert.equal(br.status,200);
+ assert(!ar.text.includes(b.email)&&!br.text.includes(a.email),'Each seller sees only her numbers');
+ const aBody=ar.data,bBody=br.data;
+ assert(!('managements' in aBody),'No management metrics');
+ assert.deepEqual(aBody.sales,{pending:1,confirmed:1,rejected:1});
+ assert.equal(aBody.notInterested,1);
+ // A: 2 communications + 1 on B's fresh business + 2 sent messages + 1 inbound = 6 events over 3 businesses.
+ assert.deepEqual(aBody.contacts,{events:6,businesses:3,firstContactAverageDays:null,firstContactSamples:0});
+ assert.equal(aBody.series.points.reduce((n,p)=>n+p.contacts,0),6);
+ assert.equal(aBody.series.points.find(p=>p.period==='2026-01-30')?.contacts,1,'23:30 ART is the same Argentine day');
+ assert.equal(aBody.series.points.find(p=>p.period==='2026-01-15')?.won,1);assert.equal(aBody.series.points.reduce((n,p)=>n+p.won,0),1,'Only confirmed sales of the period');
+ assert.equal(aBody.businesses.total,6,'Live, non-archived businesses (2 + 4 with sales)');assert.equal(aBody.businesses.doNotContact,1);
+ assert.deepEqual(aBody.work.completed,1);assert(aBody.work.overdue>=1,'General tasks count');
+ assert.deepEqual(bBody.sales,{pending:0,confirmed:1,rejected:0});assert.equal(bBody.notInterested,1);
+ assert.deepEqual(bBody.contacts,{events:1,businesses:1,firstContactAverageDays:2,firstContactSamples:1});
+ // Admin view of another user equals that user's own view; sellers cannot ask for someone else; unknown or inactive users are refused.
+ for(const [seller,own] of [[a,ar],[b,br]] as const){const viewed=await read(admin,{...period,user:String(seller.id)});assert.equal(viewed.status,200);assert.equal(viewed.text,own.text);}
+ for(const user of [String(b.id),'abc','0','2147483648',String(a.id)])assert.equal((await read(a,{...period,user})).status,403);
+ const inactive=await makeUser({role:'user',tag:'stats-inactive'});await sql`UPDATE users SET deactivated_at=now() WHERE id=${inactive.id}`.execute(db);
+ for(const user of [String(inactive.id),'999999999','abc'])assert.equal((await read(admin,{...period,user})).status,400);
+ const long=await read(a,{from:'2026-01-01',to:'2026-03-11'});assert.equal(long.data.series.granularity,'week');
+ console.log('My statistics: sales by sold_at, No le interesa changes, contacts without managements, first contact, Argentine boundaries, snapshot rules and admin view passed');
+}finally{await finish();}

@@ -17,7 +17,7 @@ const FORMATS=Object.keys(SALES_MATERIAL_FORMAT_LABELS) as SalesMaterialFormat[]
  */
 export function SalesMaterialFiltersBar({admin,categories,verticals=[],value,onChange}:{admin:boolean;categories:readonly SalesMaterialCategory[];verticals?:readonly string[];value:SalesMaterialFilters;onChange:(next:SalesMaterialFilters)=>void}){
  const set=<K extends keyof SalesMaterialFilters>(key:K,next:SalesMaterialFilters[K])=>onChange({...value,[key]:next});
- const statuses=[{value:'',label:'Todos'},{value:'deliverable',label:'Entregables'},{value:'internal',label:'Internos'},...(admin?[{value:'archived',label:'Archivados'}]:[])];
+ const statuses=[{value:'',label:'Todos'},{value:'deliverable',label:'Entregables'},{value:'internal',label:'Internos'},{value:'social',label:'Para tus redes'},...(admin?[{value:'archived',label:'Ocultos'}]:[])];
  return <div className={styles.filters} role="search" aria-label="Filtros de material">
   <label className={styles.searchField}>Buscar material<Input type="search" value={value.search} onChange={e=>set('search',e.target.value)} placeholder="Título o comentario"/></label>
   <MultiSelect className={styles.filterField} label="Categorías" allLabel="Todas" data={categories.map(c=>({value:c.id,label:c.name+(c.active?'':' (desactivada)')}))} value={value.categoryIds} onChange={ids=>set('categoryIds',ids)} searchable clearable nothingFoundMessage="No hay categorías con ese nombre"/>

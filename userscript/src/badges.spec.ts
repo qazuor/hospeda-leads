@@ -37,10 +37,10 @@ describe('chat badges',()=>{
   const archived=document.createElement('div');archived.setAttribute('aria-label','Chats archivados');expect(isArchivedView(archived)).toBe(true);
  });
  it('renders each badge state and priority',()=>{
-  expect(badgeText({key:'k',kind:'single',code:'H12',openManagement:{stageLabel:'Primer contacto',typeLabel:'Partner'},assignedUserName:'Ana'})).toBe('H12 · Primer contacto · Ana');
-  expect(badgeText({key:'k',kind:'single',code:'H12',openManagement:{stageLabel:'Primer contacto',typeLabel:'Partner'},assignedUserName:'Ana'},'Empresa · H12')).toBe('Primer contacto · Ana');
-  expect(badgeText({key:'k',kind:'single',code:'H12',statusLabel:'Revisado'})).toBe('H12 · Revisado · sin gestión');
-  expect(badgeText({key:'k',kind:'single',code:'H12',doNotContact:true,openManagement:{stageLabel:'Etapa',typeLabel:null}})).toBe('H12 · No contactar');
+  expect(badgeText({key:'k',kind:'single',code:'H12',statusLabel:'Interesado',nextTask:{title:'Llamar',dueDate:'2026-12-03'},assignedUserName:'Ana'})).toBe('H12 · Interesado · Ana');
+  expect(badgeText({key:'k',kind:'single',code:'H12',statusLabel:'Interesado',assignedUserName:'Ana'},'Empresa · H12')).toBe('Interesado · Ana');
+  expect(badgeText({key:'k',kind:'single',code:'H12',statusLabel:'Nuevo'})).toBe('H12 · Nuevo · Sin responsable');
+  expect(badgeText({key:'k',kind:'single',code:'H12',doNotContact:true,statusLabel:'Contactado'})).toBe('H12 · No contactar');
   expect(badgeText({key:'k',kind:'single',code:'H12',restricted:true})).toBe('H12 · No contactar');
   expect(badgeText({key:'k',kind:'multiple',businesses:[{accountId:'1',code:'H1',name:'A',statusLabel:null},{accountId:'2',code:'H2',name:'B',statusLabel:null}]})).toBe('2 negocios posibles');
   expect(badgeText({key:'k',kind:'none'})).toBe('Sin asociar al CRM');

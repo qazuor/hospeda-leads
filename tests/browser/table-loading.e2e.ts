@@ -1,13 +1,24 @@
 import {test,expect} from "@playwright/test";
-for(const path of ["/accounts","/opportunities"]){
- test(`loading feedback preserves rows while filtering ${path}`,async({page})=>{
-  await page.addInitScript(()=>localStorage.setItem("hospeda-live-mode","off"));
-  await page.goto("/login");await page.getByLabel("Email",{exact:true}).fill("admin@example.com");await page.getByLabel("Contraseña",{exact:true}).fill("test-password-123");await page.getByRole("button",{name:"Ingresar",exact:true}).click();await expect(page).toHaveURL(/my-day$/);await page.goto("/accounts");
-  await page.goto(path);if(path==="/opportunities")await page.getByRole("button",{name:"Tabla",exact:true}).click();const busy=page.locator('[aria-busy]');await expect(busy).toHaveAttribute("aria-busy","false");const rows=await page.getByRole("row").count();expect(rows).toBeGreaterThan(1);
-  let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);let started!:()=>void;const requested=new Promise<void>(resolve=>started=resolve);
-  await page.route("**/_api/leads?**",async route=>{started();await gate;await route.continue();});
-  try{await (path==="/accounts"?page.getByRole("textbox",{name:"Buscar negocios",exact:true}):page.getByPlaceholder("Buscar en gestiones y notas…")).fill("no-matching-record-for-loading-test");await requested;await expect(page.getByRole("status").filter({hasText:path==="/accounts"?"Cargando negocios…":"Actualizando resultados…"})).toBeVisible();await expect(busy).toHaveAttribute("aria-busy","true");if(path==="/accounts")await expect(page.locator("tbody [data-business-id]")).toHaveCount(0);else expect(await page.getByRole("row").count()).toBe(rows);}
-  finally{release();}
-  await expect(busy).toHaveAttribute("aria-busy","false");await expect(page.getByText("Actualizando resultados…",{exact:true})).toHaveCount(0);await expect(page.getByRole("row")).toHaveCount(1);
- });
-}
+import {login} from "./support/spec111";
+import {useAdvancedList} from "./support/businessList";
+
+// Spec 111: «Mis negocios» basic mode keeps the current rows (busy) while a new search loads; the advanced list shows its loading state.
+test("basic list keeps its rows while a search loads",async({page})=>{
+ await login({page});await page.goto("/accounts");
+ const section=page.getByRole("region",{name:"Negocios",exact:true});await expect(section).toHaveAttribute("aria-busy","false");
+ const rows=await section.locator("tbody tr[data-business-id]").count();expect(rows).toBeGreaterThan(1);
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);let started!:()=>void;const requested=new Promise<void>(resolve=>started=resolve);
+ await page.route("**/_api/my_businesses?**",async route=>{if(new URL(route.request().url()).searchParams.get("q")){started();await gate;}await route.continue();});
+ try{await page.getByRole("textbox",{name:"Buscar por nombre, código, teléfono o calle",exact:true}).fill("no-matching-record-for-loading-test");await requested;await expect(section).toHaveAttribute("aria-busy","true");await expect(section.locator("tbody tr[data-business-id]")).toHaveCount(rows);}
+ finally{release();}
+ await expect(page.getByRole("heading",{name:"Sin resultados con estos filtros",exact:true})).toBeVisible();await expect(page.locator("tbody tr[data-business-id]")).toHaveCount(0);
+});
+test("advanced list shows loading feedback while filtering",async({page})=>{
+ await useAdvancedList({page});await login({page});await page.goto("/accounts");
+ const busy=page.getByRole("region",{name:"Resultados de negocios",exact:true});await expect(busy).toHaveAttribute("aria-busy","false");expect(await page.getByRole("row").count()).toBeGreaterThan(1);
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);let started!:()=>void;const requested=new Promise<void>(resolve=>started=resolve);
+ await page.route("**/_api/leads?**",async route=>{started();await gate;await route.continue();});
+ try{await page.getByRole("textbox",{name:"Buscar negocios",exact:true}).fill("no-matching-record-for-loading-test");await requested;await expect(page.getByRole("status").filter({hasText:"Cargando negocios…"})).toBeVisible();await expect(busy).toHaveAttribute("aria-busy","true");await expect(page.locator("tbody [data-business-id]")).toHaveCount(0);}
+ finally{release();}
+ await expect(busy).toHaveAttribute("aria-busy","false");await expect(page.getByText("Actualizando resultados…",{exact:true})).toHaveCount(0);await expect(page.getByRole("row")).toHaveCount(1);
+});

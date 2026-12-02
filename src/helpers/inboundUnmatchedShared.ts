@@ -6,9 +6,9 @@ export type UnmatchedMessage={id:string;isOutgoing:boolean;subject:string;excerp
 export type SuggestionReason='instagram'|'email_account'|'email_contact'|'domain';
 /**
  * A suggested business for a card. `exact` is false for the weak domain rule and when the same exact data points at several businesses.
- * `instagramEmpty`/`emailEmpty` say whether D4 may offer to store the address; `openLeadId` is the business's only open management, if any.
+ * `instagramEmpty`/`emailEmpty` say whether D4 may offer to store the address.
  */
-export type UnmatchedSuggestion={accountId:string;nombre:string;ciudad:string|null;archived:boolean;reason:SuggestionReason;contactId:string|null;contactName:string|null;exact:boolean;instagramEmpty:boolean;emailEmpty:boolean;openLeadId:string|null};
+export type UnmatchedSuggestion={accountId:string;nombre:string;ciudad:string|null;archived:boolean;reason:SuggestionReason;contactId:string|null;contactName:string|null;exact:boolean;instagramEmpty:boolean;emailEmpty:boolean};
 /** A dismissal as recorded in the journal (D3). */
 export type UnmatchedDismissal={reason:string;by:string|null;at:Date};
 /** A live business that already holds the card's @usuario or email (in the business or one of its people). */

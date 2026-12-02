@@ -1,15 +1,14 @@
-import superjson from 'superjson';
 import {sql,type Kysely,type Transaction} from 'kysely';
 import {z} from 'zod';
 import {db} from '../helpers/db';
 import type {DB} from '../helpers/schema';
 import {getServerUserSession} from '../helpers/getServerUserSession';
-import {errorResponse} from '../helpers/errorResponse';
+import {errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
+import {searchSimilarBusinesses} from '../helpers/businessDuplicates';
 import {normalizeSearchSql} from '../helpers/searchSql';
 import {matchAccounts,phoneSignificantKeys,strictComparisonName} from '../helpers/dataNormalization';
-import {assertAccountReadable} from '../helpers/crmPermissions';
 import {instagramProfilePattern,normalizeInstagramUsername} from '../helpers/instagramChat';
-import {DNC_DUPLICATE_MESSAGE,type DuplicateCandidate} from './business_duplicate_check.schema';
+import {DNC_DUPLICATE_MESSAGE,schema as similarSchema,type OutputType as SimilarOutput} from './business_duplicate_check.schema';
 export {DNC_DUPLICATE_MESSAGE};
 
 const text=z.string().trim().max(200).optional();
@@ -111,22 +110,16 @@ export async function findDncPhoneBusinessesForPeople(executor:Executor,people:r
  return result;
 }
 
-/** GET /_api/business/duplicate-check: any authenticated user. Exposes only id, name, city, archived/No contactar flags and the match reasons; status and the responsible's display name (never email) only for businesses the caller can open. */
-export async function handle(request:Request){try{
- const {user}=await getServerUserSession(request);
- const input=querySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
- const {personPhone,...business}=input;
- const merged=new Map<string,{match:{id:string;reasons:string[]};account:Awaited<ReturnType<typeof findDuplicateAccounts>>[number]['account'];blocking:boolean}>();
- for(const f of [...(await findDuplicateAccounts(db,business)).map(f=>({...f,blocking:f.account.doNotContact&&isBlockingMatch(f.match)})),...await findPersonPhoneMatches(db,personPhone)]){
-  const previous=merged.get(f.match.id);
-  merged.set(f.match.id,previous?{...previous,blocking:previous.blocking||f.blocking,match:{...previous.match,reasons:[...new Set([...previous.match.reasons,...f.match.reasons])]}}:f);
- }
- const found=[...merged.values()].sort((a,b)=>Number(b.account.doNotContact)-Number(a.account.doNotContact));
- const names=new Map((await db.selectFrom('users').select(['email','displayName']).where('email','in',[...new Set(found.flatMap(f=>f.account.assignedUserEmail?[f.account.assignedUserEmail]:[]))].concat('')).execute()).map(u=>[u.email,u.displayName]));
- const candidates:DuplicateCandidate[]=found.map(({match,account,blocking})=>{
-  let canOpen=true;try{assertAccountReadable(user,account);}catch{canOpen=false;}
-  const status=(account as typeof account&{status?:string|null}).status??null;
-  return {id:match.id,nombre:account.nombre,ciudad:account.ciudad,doNotContact:account.doNotContact,archived:!!account.archivedAt,deleted:false,...(canOpen?{status,responsibleName:account.assignedUserEmail?names.get(account.assignedUserEmail)??null:null}:{}),reasons:match.reasons,canOpen,blocking};
- });
- return new Response(superjson.stringify({candidates}),{headers:{'Content-Type':'application/json'}});
-}catch(e){return errorResponse(e);}}
+/**
+ * GET /_api/business/similar (spec 111 §API, §Algoritmo de parecido). Auth: session, any role. Classifies `q` (phone, email, Instagram or name),
+ * returns up to 10 live businesses (archived included) with relation, score and reason, and the block decision for the typed city.
+ * Never exposes contact data; `ownerName` only for admins. Runs in a read-only transaction so the trigram threshold stays local.
+ */
+export async function handle(request:Request):Promise<Response>{
+ try{
+  const {user}=await getServerUserSession(request);
+  const input=similarSchema.parse(queryParams(request));
+  const {candidates,block}=await db.transaction().execute(trx=>searchSimilarBusinesses(trx,{q:input.q,city:input.city,actor:user}));
+  return jsonResponse({candidates,blocked:block.blocked,blockReason:block.blockReason,requestable:block.requestable} satisfies SimilarOutput);
+ }catch(error){return errorJson(error);}
+}

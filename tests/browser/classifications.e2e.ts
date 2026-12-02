@@ -7,8 +7,8 @@ test('Classification catalogs stay focused and commercial settings have their ow
   await page.getByLabel('Email', {exact: true}).fill('admin@example.com');
   await page.getByLabel('Contraseña', {exact: true}).fill('test-password-123');
   await page.getByRole('button', {name: 'Ingresar', exact: true}).click();
-  await expect(page).toHaveURL(/\/my-day$/);
-  await page.goto('/settings?section=classifications');
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/admin/settings?section=classifications');
   await expect(page.getByRole('heading', {name: 'Clasificaciones de negocios'})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Tipos de tareas y actividades'})).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Etapas y resultados de gestión'})).toHaveCount(0);
@@ -52,9 +52,9 @@ test('Classification catalogs stay focused and commercial settings have their ow
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
   await page.getByRole('combobox', {name: 'Sección de configuración', exact: true}).selectOption('process');
   await expect(page).toHaveURL(/section=process/);
-  await expect(page.getByRole('heading', {name: 'Etapas y resultados de gestión'})).toBeVisible();
-  await expect(page.getByRole('heading', {name: 'Tipos de tareas y actividades'})).toHaveCount(0);
-  await page.getByRole('tab', {name: 'Tareas y seguimiento'}).click();
-  await expect(page.getByRole('heading', {name: 'Tipos de tareas y actividades'})).toBeVisible();
+  // Spec 111: managements (and their stages and results) are gone, so «Tareas» only holds the task types.
+  await expect(page.getByRole('heading', {level: 2, name: 'Tareas', exact: true})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Etapas y resultados de gestión'})).toHaveCount(0);
+  await expect(page.getByRole('tab', {name: 'Tareas y seguimiento'})).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', {name: 'Tipos de tareas y actividades'})).toBeVisible();
 });

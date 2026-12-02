@@ -1,22 +1,22 @@
 import {buildBadgeCard,buildPill,badgeTone,placeCard,type BadgeCardData} from './badgeCard';
 import {cardData} from './badgeView';
 
-const single=(over:Partial<Extract<BadgeCardData,{kind:'single'}>>={}):BadgeCardData=>({kind:'single',accountId:'12',code:'H12',name:'Cabañas del Río',city:'Colón',statusLabel:'Contactado',assignedUserName:'Ana',blocked:false,openManagement:{stageLabel:'Primer contacto',typeLabel:'Partner'},...over});
+const single=(over:Partial<Extract<BadgeCardData,{kind:'single'}>>={}):BadgeCardData=>({kind:'single',accountId:'12',code:'H12',name:'Cabañas del Río',city:'Colón',statusLabel:'Contactado',assignedUserName:'Ana',blocked:false,nextTask:{title:'Llamar',dueDate:'2026-12-03'},...over});
 const card=(data:BadgeCardData)=>buildBadgeCard({doc:document,base:'https://crm.test',data});
 const text=(node:HTMLElement,selector:string)=>[...node.querySelectorAll(selector)].map(n=>n.textContent);
 
 describe('shared badge card',()=>{
- it('single: header, status chip, owner, management and the «Abrir en el CRM» button',()=>{
+ it('single: header, status chip, owner, next task and the «Abrir en el CRM» button',()=>{
   // Arrange & Act
   const c=card(single());
   // Assert
   expect(c.querySelector('.head .code')!.textContent).toBe('H12');expect(c.querySelector('.head .name')!.textContent).toBe('Cabañas del Río');expect(c.querySelector('.head .city')!.textContent).toBe('Colón');
-  expect(text(c,'.chip')).toEqual(['Contactado']);expect(text(c,'.kv')).toEqual(['ResponsableAna','GestiónPrimer contacto · Partner']);
+  expect(text(c,'.chip')).toEqual(['Contactado']);expect(text(c,'.kv')).toEqual(['ResponsableAna','Próxima tareaLlamar · 03/12']);
   const link=c.querySelector<HTMLAnchorElement>('a.btn')!;expect(link.textContent).toBe('Abrir en el CRM');expect(link.href).toBe('https://crm.test/accounts/12');expect(link.target).toBe('_blank');expect(link.rel).toBe('noopener noreferrer');
  });
- it('single without management or owner, and the WhatsApp line only when given',()=>{
-  const c=card(single({openManagement:null,assignedUserName:null,city:null,lastWhatsapp:'1/10/2026, 10:00:00'}));
-  expect(text(c,'.kv')).toEqual(['ResponsableSin responsable','GestiónSin gestión abierta','Último WhatsApp1/10/2026, 10:00:00']);expect(c.querySelector('.city')!.textContent).toBe('Sin ciudad');
+ it('single without a next task or owner, and the WhatsApp line only when given',()=>{
+  const c=card(single({nextTask:null,assignedUserName:null,city:null,lastWhatsapp:'1/10/2026, 10:00:00'}));
+  expect(text(c,'.kv')).toEqual(['ResponsableSin responsable','Próxima tareaSin tareas pendientes','Último WhatsApp1/10/2026, 10:00:00']);expect(c.querySelector('.city')!.textContent).toBe('Sin ciudad');
   expect(card(single({accountId:undefined})).querySelector('a')).toBeNull();
  });
  it('red: «No contactar» as a red chip and a red pill',()=>{

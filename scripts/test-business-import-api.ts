@@ -21,7 +21,7 @@ async function call<T>(body:unknown,status=200,bearer=token){
  const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result as T;
 }
 async function read<T>(query='',status=200){const response=await get(new Request('http://localhost/_api/business_import'+query,{headers:{Authorization:'Bearer '+token}}));const value=await response.json();assert.equal(response.status,status,JSON.stringify(value));return value as T;}
-const counts=()=>Promise.all((['leads','crmContacts','crmTasks','crmActivities'] as const).map(t=>db.selectFrom(t).select(eb=>eb.fn.countAll().as('n')).executeTakeFirstOrThrow().then(r=>Number(r.n))));
+const counts=()=>Promise.all((['crmAccountSales','crmContacts','crmTasks','crmActivities'] as const).map(t=>db.selectFrom(t).select(eb=>eb.fn.countAll().as('n')).executeTakeFirstOrThrow().then(r=>Number(r.n))));
 try{
  delete process.env.BUSINESS_IMPORT_TOKEN_SHA256;delete process.env.BUSINESS_IMPORT_ACTOR_EMAIL;
  await call({},503);

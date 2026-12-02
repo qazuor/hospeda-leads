@@ -3,12 +3,11 @@ const session=vi.hoisted(()=>({getServerUserSession:vi.fn()}));
 vi.mock('../helpers/getServerUserSession',()=>session);
 vi.mock('../helpers/db',()=>({db:{}}));
 import {get as workGet,post as workPost} from './work';
-import {get as pipelineGet,post as pipelinePost} from './pipeline';
 import {get as commercialGet,post as commercialPost} from './commercial';
 const req=()=>new Request('http://x/_api/work');
 const generic='No se pudo completar la acción. Intentá de nuevo.';
 const pgError=(code:string,message:string,extra:Record<string,unknown>={})=>Object.assign(new Error(message),{name:'PostgresError',severity:'ERROR',code,...extra});
-const handlers=[['work',workGet],['pipeline',pipelineGet],['commercial',commercialGet]] as const;
+const handlers=[['work',workGet],['commercial',commercialGet]] as const;
 describe('error statuses',()=>{
  for(const [name,get] of handlers){
   it(`${name} GET: unexpected TypeError -> 500 generic`,async()=>{
@@ -35,7 +34,7 @@ describe('error statuses',()=>{
    expect((await get(req())).status).toBe(400);
   });
  }
- for(const [name,post] of [['work',workPost],['pipeline',pipelinePost],['commercial',commercialPost]] as const)it(`${name} POST: malformed body -> 400 Solicitud inválida.`,async()=>{
+ for(const [name,post] of [['work',workPost],['commercial',commercialPost]] as const)it(`${name} POST: malformed body -> 400 Solicitud inválida.`,async()=>{
   session.getServerUserSession.mockResolvedValue({user:{id:1,role:'admin',email:'a@b.c'}});
   const res=await post(new Request('http://x/_api/x',{method:'POST',body:'{not json'}));
   expect(res.status).toBe(400);expect(await res.text()).toContain('Solicitud inválida.');

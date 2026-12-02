@@ -6,7 +6,7 @@ import { conversationPane } from "../instagram/finders";
 import { headerDisplayName, headerText, proveThread } from "../instagram/thread";
 import { applyInboxBadges, inboxBadgeDetail, inboxBadgeText, inboxBadgeDiagnostic, removeInboxBadges } from "./inboxBadges";
 
-const single = (code: string, over: Partial<Extract<InstagramInboxBadge, { kind: "single" }>> = {}): InstagramInboxBadge => ({ kind: "single", accountId: code.slice(1), code, name: `Negocio ${code}`, city: "Colón", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restricted: false, openManagement: { stageLabel: "Contactado", typeLabel: "Principal" }, ...over });
+const single = (code: string, over: Partial<Extract<InstagramInboxBadge, { kind: "single" }>> = {}): InstagramInboxBadge => ({ kind: "single", accountId: code.slice(1), code, name: `Negocio ${code}`, city: "Colón", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restricted: false, nextTask: { title: "Llamar", dueDate: "2026-12-03" }, ...over });
 const thread = (displayName: string, username: string, badge: InstagramInboxBadge = single("H7")): InstagramInboxThread => ({ displayName, username, badge });
 const mount = () => { history.replaceState(null, "", "/direct/inbox/"); document.body.innerHTML = inboxList; };
 const badgeOf = (id: string) => document.getElementById(id)!.querySelector<HTMLElement>(`[${INBOX_BADGE_ATTRIBUTE}]`);
@@ -90,7 +90,7 @@ describe("Instagram conversation list badges (spec 97 §15)", () => {
     const pill = badgeOf("row-leandro")!.shadowRoot!.querySelector<HTMLElement>(".pill")!;
     expect(pill.className).toContain("red"); expect(pill.textContent).toBe("HH7 · No contactar"); expect(pill.title).toBe(""); expect(pill.getAttribute("aria-label")).toContain("No contactar");
     expect(pillText("row-ana")).toBe("H2 negocios");
-    expect(inboxBadgeDetail(single("H7"))).toBe("H7 · Colón\nNegocio H7\nContactado · Ana\nContactado · Principal");
+    expect(inboxBadgeDetail(single("H7"))).toBe("H7 · Colón\nNegocio H7\nContactado · Ana\nPróxima tarea: Llamar · 03/12");
     expect(inboxBadgeText(single("H9", { restricted: true }))).toBe("H9 · No contactar");
   });
   it("shows the shared hover card with «Abrir en el CRM» linking to the account, in a fixed layer outside the list", () => {

@@ -60,7 +60,7 @@ export function InboundUnmatchedCard({group,view='unmatched'}:{group:UnmatchedGr
     <p>{s.exact?'¿Es de ':'Posible: '}<strong>{businessOptionLabel({id:s.accountId,nombre:s.nombre,ciudad:s.ciudad})}</strong>{s.archived?' (archivado)':''}{s.exact?'?':''} {reasonText(s)}</p>
     {owned&&saveAddressOffer({group,account:s,alreadyStored:s.reason==='email_account'||s.reason==='email_contact'})&&<p>{owned} No se guarda acá: con el dato en dos negocios los próximos mensajes quedarían sin asociar.</p>}
     {offer&&<label><Checkbox checked={!skipSave[s.accountId]} disabled={done||busy} onChange={e=>setSkipSave({...skipSave,[s.accountId]:!e.target.checked})}/> {offer.label}</label>}
-    <Button disabled={busy||done||noneTicked} disabledReason={blockedReason} onClick={()=>associate({accountId:s.accountId,leadId:s.openLeadId,contactId:s.contactId,...(offer?{saveAddress:!skipSave[s.accountId]}:{})})}>{`Asociar a H${s.accountId}`}</Button>
+    <Button disabled={busy||done||noneTicked} disabledReason={blockedReason} onClick={()=>associate({accountId:s.accountId,contactId:s.contactId,...(offer?{saveAddress:!skipSave[s.accountId]}:{})})}>{`Asociar a H${s.accountId}`}</Button>
    </div>;})}
    {group.suggestions.length>0&&!manual?<Button variant="outline" disabled={done} disabledReason={done?'Este mensaje ya quedó asociado.':undefined} onClick={()=>setManual(true)}>Otro negocio</Button>:<InboundBusinessPicker group={group} disabled={noneTicked} disabledReason={blockedReason} busy={assign.isPending} done={done} onAssign={associate}/>}
    {dismissing?<div>

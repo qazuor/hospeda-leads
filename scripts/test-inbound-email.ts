@@ -3,6 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {sql} from 'kysely';
 import {db} from '../src/helpers/db';
 import {addresses,post} from '../src/endpoints/inbound';
+import {businessRepliedLink,notifyBusinessReplied} from '../src/helpers/inboundNotice';
+
+/** Spec 111 T-213: inbound email is assigned to a business only (no management) and a non-automatic reply notifies its responsible once. */
 
 assert.equal(process.env.CRM_TEST_DATABASE,'1');
 // Fixture businesses sort after the browser suite's names: the Negocios list is name-ordered and loads a first batch only.
@@ -15,9 +18,9 @@ try{
  assert.equal((await post(request(base('bad'),'Bearer wrong'))).status,401);
  assert.equal((await post(request())).status,400);
  assert.equal((await post(new Request('http://localhost/_api/inbound/email',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:' '.repeat(1048577)}))).status,413);
- const account=await db.insertInto('crmAccounts').values({nombre:`Zz inbound fixture ${randomUUID()}`,email:`inbound-${randomUUID()}@example.test`,ciudad:'Colón'}).returningAll().executeTakeFirstOrThrow();
- const openStage=await db.selectFrom('crmStages').select('name').where('classification','=','open').executeTakeFirstOrThrow();
- await db.insertInto('leads').values({accountId:account.id,nombre:account.nombre,estado:openStage.name}).execute();
+ const owner=await db.insertInto('users').values({email:`inbound-owner-${randomUUID()}@example.test`,displayName:'Inbound owner',role:'user'}).returningAll().executeTakeFirstOrThrow();
+ const account=await db.insertInto('crmAccounts').values({nombre:`Zz inbound fixture ${randomUUID()}`,email:`inbound-${randomUUID()}@example.test`,ciudad:'Colón',assignedUserEmail:owner.email}).returningAll().executeTakeFirstOrThrow();
+ const notices=async(inboundId:string)=>Number((await sql<{n:string}>`SELECT count(*)::text n FROM crm_notices WHERE kind='business_replied' AND user_email=${owner.email} AND link=${businessRepliedLink({accountId:String(account.id),inboundId})}`.execute(db)).rows[0].n);
  const key=`inbound-${randomUUID()}@example.test`;await db.updateTable('crmAccounts').set({email:key}).where('id','=',account.id).execute();
  const spoofed=await post(request({...base('spoof'),from:{email:key,name:'Spoofed'},envelopeFrom:'bounce@example.test',headers:{authenticationResults:'mx.cloudflare.net; spf=fail smtp.mailfrom=bounce@example.test; dmarc=fail header.from=example.test'}}));assert.equal((await spoofed.json() as {matched:boolean}).matched,false,'A From header without an aligned envelope sender is not trusted');
  const senderPayload={...base('good'),from:{email:key,name:'Fixture Sender'},envelopeFrom:'bounce@example.test',headers:{autoSubmitted:'auto-replied',authenticationResults:'mx.cloudflare.net; spf=pass smtp.mailfrom=bounce@example.test'}};
@@ -29,16 +32,18 @@ try{
  const journal=async(id:string)=>Number((await sql<{n:string}>`SELECT count(*)::text n FROM crm_communication_journal WHERE entity_type='inbound' AND entity_id=${id}`.execute(db)).rows[0].n);
  assert.equal(await journal(result.id),1,'Matched inbound writes one journal entry; the duplicate adds none');
  const auto=(await sql<{isAutomatic:boolean;status:string}>`SELECT is_automatic AS "isAutomatic",status FROM crm_inbound_messages WHERE id=${result.id}::uuid`.execute(db)).rows[0];assert.equal(auto.isAutomatic,true);assert.equal(auto.status,'pending_review');
- const owner=await db.insertInto('users').values({email:`inbound-owner-${randomUUID()}@example.test`,displayName:'Inbound owner',role:'user'}).returningAll().executeTakeFirstOrThrow();
- const lead=await db.selectFrom('leads').select('id').where('accountId','=',account.id).executeTakeFirstOrThrow();
+ assert.equal(await notices(result.id),0,'An automatic reply never notifies');
  const outboxId=`brevo-${randomUUID()}@smtp-relay.test`;
- const outbox=await db.insertInto('emailOutbox').values({leadId:lead.id,recipientEmail:'person@example.test',senderEmail:'seller@hospeda.test',senderName:'Seller',subject:'Hola',htmlBody:'<p>Hola</p>',textBody:'Hola',status:'accepted',messageId:`<${outboxId}>`}).returning('id').executeTakeFirstOrThrow();
- const messageRow=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,channel,recipient,owner_email,outbox_id,status) VALUES(${messageRow}::uuid,${account.id},${account.id},${lead.id},'email','person@example.test',${owner.email},${outbox.id},'accepted')`.execute(db);
+ const outbox=await db.insertInto('emailOutbox').values({recipientEmail:'person@example.test',senderEmail:'seller@hospeda.test',senderName:'Seller',subject:'Hola',htmlBody:'<p>Hola</p>',textBody:'Hola',status:'accepted',messageId:`<${outboxId}>`}).returning('id').executeTakeFirstOrThrow();
+ const messageRow=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,outbox_id,status) VALUES(${messageRow}::uuid,${account.id},${account.id},'email','person@example.test',${owner.email},${outbox.id},'accepted')`.execute(db);
  const replied=await post(request({...base('reply-'+randomUUID()),from:{email:'someone-else@example.test',name:'Forwarded'},inReplyTo:`<${outboxId}>`}));const replyResult=await replied.json() as {id:string;matched:boolean;matchMethod:string};
  assert.equal(replyResult.matchMethod,'in_reply_to');
- const replyRow=(await sql<{accountId:string;leadId:string;linkedMessageId:string;status:string}>`SELECT account_id::text AS "accountId",lead_id::text AS "leadId",linked_message_id::text AS "linkedMessageId",status FROM crm_inbound_messages WHERE id=${replyResult.id}::uuid`.execute(db)).rows[0];
- assert.equal(replyRow.accountId,String(account.id));assert.equal(replyRow.leadId,String(lead.id));assert.equal(replyRow.linkedMessageId,messageRow);assert.equal(replyRow.status,'pending_review');
+ const replyRow=(await sql<{accountId:string;linkedMessageId:string;status:string}>`SELECT account_id::text AS "accountId",linked_message_id::text AS "linkedMessageId",status FROM crm_inbound_messages WHERE id=${replyResult.id}::uuid`.execute(db)).rows[0];
+ assert.equal(replyRow.accountId,String(account.id));assert.equal(replyRow.linkedMessageId,messageRow);assert.equal(replyRow.status,'pending_review');
  assert.equal((await sql<{status:string}>`SELECT status FROM crm_messages WHERE id=${messageRow}::uuid`.execute(db)).rows[0].status,'accepted','Receiving a reply never changes the linked message status');
+ assert.equal(await notices(replyResult.id),1,'A business reply notifies its responsible');
+ assert.equal(await db.transaction().execute(trx=>notifyBusinessReplied(trx,{inboundId:replyResult.id})),null,'The same inbound never notifies twice');assert.equal(await notices(replyResult.id),1);
+ assert.equal(Number((await sql<{n:string}>`SELECT count(*)::text n FROM information_schema.columns WHERE table_name='crm_inbound_messages' AND column_name='lead_id'`.execute(db)).rows[0].n),0,'crm_inbound_messages has no management column');
  const viaRefs=await post(request({...base('refs-'+randomUUID()),from:{email:'third@example.test',name:''},references:['<unrelated@example.test>',`<${outboxId}>`]}));assert.equal((await viaRefs.json() as {matchMethod:string}).matchMethod,'references');
  const chained=await post(request({...base('chain-'+randomUUID()),from:{email:'fourth@example.test',name:''},references:[senderPayload.messageId]}));assert.equal((await chained.json() as {matchMethod:string}).matchMethod,'references','An already matched inbound email anchors later replies');
  const shared=`shared-${randomUUID()}@example.test`;for(const n of [1,2])await db.insertInto('crmAccounts').values({nombre:`Zz inbound fixture shared ${n} ${randomUUID()}`,email:shared,ciudad:'Colón'}).execute();

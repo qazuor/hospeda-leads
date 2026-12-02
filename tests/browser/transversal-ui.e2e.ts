@@ -1,18 +1,20 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
 import {basePreferences} from '../../src/helpers/businessListPreferences';
+import {useAdvancedList} from './support/businessList';
+import {shellStub} from './support/shell';
 for(const width of [1280,390,320])test(`remaining screens fit both themes at ${width}px`,async({page})=>{
  test.setTimeout(180000);await page.setViewportSize({width,height:844});await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));await page.route('https://fonts.googleapis.com/**',route=>route.abort());
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
  for(const dark of [false,true]){
   await page.evaluate(dark=>localStorage.setItem('hospeda-theme-mode',dark?'dark':'light'),dark);
-  for(const route of ['my-day','agenda','templates','sales-material','settings','trash','guide']){
+  for(const route of ['','tasks','inbox','templates','sales-material','settings','admin/settings','trash','guide']){
    await page.goto('/'+route);await expect(page.locator('main')).toBeVisible();await expect(page.locator('main h1')).toBeVisible();
    if(width<600)expect(await page.getByRole('banner').evaluate(el=>el.getBoundingClientRect().height)).toBeLessThanOrEqual(130);
    await expect.poll(()=>page.evaluate(()=>document.body.classList.contains('dark'))).toBe(dark);
    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-   await page.screenshot({path:`test-results/transversal-${route}-${width}-${dark?'dark':'light'}.png`,fullPage:true,animations:'disabled'});
+   await page.screenshot({path:`test-results/transversal-${route.replace('/','-')||'home'}-${width}-${dark?'dark':'light'}.png`,fullPage:true,animations:'disabled'});
   }
  }
  expect(errors).toEqual([]);
@@ -21,23 +23,22 @@ for(const width of [1280,390,320])test(`remaining screens fit both themes at ${w
 // WCAG contrast of badge text and field placeholders, measured from computed styles (no database needed).
 // U-37: the rubros (verticals) are painted with fixed colours, so they are measured too at desktop and phone width.
 const rubros=['Alojamientos','Gastronomía','Experiencias','Turismo rural','Partner','Rubro nuevo'];
-for(const width of [1280,390])for(const dark of [false,true])test(`badges and placeholders reach 4.5:1 in ${dark?'dark':'light'} theme at ${width}px`,async({page})=>{
+// Spec 111: the advanced list (where these badges live) is desktop-only; phones always get the basic list.
+for(const width of [1280,1024])for(const dark of [false,true])test(`badges and placeholders reach 4.5:1 in ${dark?'dark':'light'} theme at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});
- const statuses=['new','reviewed','in_management','no_follow_up_scheduled','recontact','archived'];
+ const statuses=['new','contacted','interested','sold_pending','client','not_interested'];await useAdvancedList({page});
  await page.addInitScript(({preferences,dark})=>{localStorage.setItem('hospeda-live-mode','off');localStorage.setItem('hospeda-theme-mode',dark?'dark':'light');localStorage.setItem('hospeda-business-list-v1-user-3',JSON.stringify({preferences,context:{page:1,scrollY:0,scrollX:0}}));},{dark,preferences:{...basePreferences(width<600),columns:['nombre','ciudad','tipo','businessStatus']}});
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:url.pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'owner@example.com',displayName:'Owner',role:'user'}};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};
   else if(url.pathname.endsWith('/saved_views'))data={views:[]};
   else if(url.pathname.endsWith('/settings'))data={users:[{id:3,email:'owner@example.com',displayName:'Owner',role:'user'}],cities:[{id:'1',name:'Colón'}],types:['Alojamientos'],subtypes:[],contactChannels:[],templates:[],authorizedEmails:[],opportunityStages:[]};
   else if(url.pathname.endsWith('/pipeline'))data={historicalReview:[],configJournal:[],stages:[],managementReasons:[],lossReasons:[],objectionTypes:[],rules:[],insights:[],events:[],objections:[],reactivations:[],total:0,page:1,users:[],verticals:[]};
   else if(url.pathname.endsWith('/leads_stats'))data={total:6,pendientes:0,suscriptos:0,vencidos:0,paraHoy:0,misPendientesHoy:0};
-  else if(url.pathname.endsWith('/leads'))data={rows:statuses.map((businessStatus,index)=>({id:String(index+1),accountId:String(index+1),nombre:'Negocio '+(index+1),ciudad:index%2?'Colón':'Gualeguaychú',tipo:['Alojamientos','Gastronomía','Experiencias','Turismo rural','Partner','Rubro nuevo'][index],businessStatus,assignedUserEmail:'owner@example.com',canModify:true,opportunityCount:0,contactCount:0,managementType:'main',estado:['main:contact','main:lost','main:won'][index%3]})),total:statuses.length,page:1,pageSize:50,filters:{ciudades:[],estados:[],tipos:[],asignados:[],suscripciones:[],origenes:[],quienesCargaron:[],mediosContacto:[],creadosPor:[]}};
+  else if(url.pathname.endsWith('/leads'))data={rows:statuses.map((businessStatus,index)=>({id:String(index+1),accountId:String(index+1),code:'H'+(index+1),nombre:'Negocio '+(index+1),ciudad:index%2?'Colón':'Gualeguaychú',tipo:['Alojamientos','Gastronomía','Experiencias','Turismo rural','Partner','Rubro nuevo'][index],businessStatus,assignedUserEmail:'owner@example.com',canModify:true,opportunityCount:0,contactCount:0,managementType:'main',estado:['main:contact','main:lost','main:won'][index%3]})),total:statuses.length,page:1,pageSize:50,filters:{ciudades:[],estados:[],tipos:[],asignados:[],suscripciones:[],origenes:[],quienesCargaron:[],mediosContacto:[],creadosPor:[]}};
   await route.fulfill({contentType:'application/json',body:superjson.stringify(data)});
  });
-
-
  await page.goto('/accounts');await expect(page.locator('.mantine-Badge-root').first()).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>document.body.classList.contains('dark'))).toBe(dark);
  const measure=()=>page.evaluate(()=>{
@@ -54,11 +55,8 @@ for(const width of [1280,390])for(const dark of [false,true])test(`badges and pl
   return {rubroHues,badges,placeholder:{ratio:ratio(rgb(placeholder.color),rgb(pageBackground)),color:placeholder.color,opacity:placeholder.opacity},tableFont:document.querySelector('table td')?getComputedStyle(document.querySelector('table td')!).fontSize:null};
  });
  const result=await measure();
- if(width>=600){await page.goto('/opportunities');await page.getByRole('button',{name:'Tabla',exact:true}).click();await expect(page.locator('td [data-stage-label="Cerrada perdida"]').first()).toBeVisible();
- const stages=await measure();result.badges.push(...stages.badges);}
  console.log(JSON.stringify(result));
  expect(result.badges.length).toBeGreaterThan(5);
- if(width>=600)for(const label of ['Por contactar','Cerrada perdida','Cerrada ganada'])expect(result.badges.map(badge=>badge.text),'stage badges are measured').toContain(label);
  for(const label of rubros)expect(result.badges.map(badge=>badge.text),'rubro badges are measured').toContain(label);
  const hues=result.rubroHues;expect(new Set(hues.slice(0,5)).size,'known rubros have distinct fixed colours').toBe(5);
  for(const badge of result.badges)expect(badge.ratio,`badge "${badge.text}"`).toBeGreaterThanOrEqual(4.5);
@@ -67,20 +65,19 @@ for(const width of [1280,390])for(const dark of [false,true])test(`badges and pl
 });
 
 // U-30: phones get full-screen editors, 44px targets in Negocios, and inline errors that stay out of the field name.
+// Spec 111: Negocios on a phone is the basic list, and the business editor opens from «Editar» in the record.
 test('phones: Negocios controls are 44px and editors are bottom sheets with the error outside the field name',async({page})=>{
  test.setTimeout(120000);await page.setViewportSize({width:390,height:844});await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));await page.route('https://fonts.googleapis.com/**',route=>route.abort());
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);
- await page.goto('/accounts');await expect(page.locator('article[data-business-id]').first()).toBeVisible();
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
+ await page.goto('/accounts');const first=page.locator('main [data-business-id]').first();await expect(first).toBeVisible();
  const small=()=>page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('main a[href],main button,header a[href],header button')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden'&&!el.closest('[data-sonner-toast]')&&(r.height<43.5||r.width<43.5)}).map(el=>`${el.tagName} ${el.getAttribute('aria-label')||el.textContent?.trim().slice(0,30)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`));
  expect(await small(),'every visible button and link in Negocios is a 44px target').toEqual([]);
- const checkbox=page.locator('article[data-business-id]').first().getByRole('checkbox');const box=(await checkbox.locator('xpath=ancestor::label[1]').boundingBox())!;
- expect(box.width,'the checkbox hit area').toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);
- await page.getByRole('button',{name:/Nuevo negocio/}).first().click();const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();
+ const id=await first.getAttribute('data-business-id');await page.goto('/accounts/'+id);
+ await page.getByRole('tab',{name:'Datos',exact:true}).click();await page.getByRole('region',{name:'Datos',exact:true}).getByRole('button',{name:'Editar',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Datos del negocio',exact:true});await expect(dialog).toBeVisible();
  const frame=(await dialog.boundingBox())!;expect(frame).toMatchObject({x:0,width:390});expect(frame.y+frame.height).toBeCloseTo(844,0);expect(frame.height).toBeLessThanOrEqual(844);
- const name=dialog.getByRole('textbox',{name:'Nombre',exact:true});await expect(name).toBeVisible();
+ const name=dialog.getByRole('textbox',{name:'Negocio',exact:true});await expect(name).toBeVisible();await name.fill('');
  await dialog.locator('form').evaluate(form=>(form as HTMLFormElement).requestSubmit());
  const message=dialog.getByText('Completá este dato.');await expect(message).toBeVisible();
  await expect(name).toHaveAttribute('aria-describedby',await message.getAttribute('id')??'');
- await expect(dialog.getByRole('textbox',{name:'Nombre',exact:true}),'the error text is not part of the accessible name').toHaveCount(1);
- expect(await name.evaluate(el=>el.getAttribute('aria-label'))).toBe('Nombre');
+ await expect(dialog.getByRole('textbox',{name:'Negocio',exact:true}),'the error text is not part of the accessible name').toHaveCount(1);
 });

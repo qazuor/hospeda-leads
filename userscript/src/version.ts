@@ -1,1 +1,1 @@
-export const USERSCRIPT_VERSION = "1.8.6";
+export const USERSCRIPT_VERSION = "2.0.0";

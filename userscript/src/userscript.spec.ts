@@ -16,12 +16,12 @@ import { PANEL_CSS } from "./styles";
 import { announceInstalled, INSTALLED_ATTRIBUTE, INSTALLED_EVENT } from "./announce";
 import { resetUpdatePrompt, showUpdatePrompt, throttled, UPDATE_PROMPT_ID } from "./updatePrompt";
 import { batches, filterCached, mergeResults, RegisterController, summarizeResults, messageFingerprint } from "./register";
-import { request, fetchStatus, setCrmRequestGuard, ApiError } from "./api";
+import { request, fetchStatus, setCrmRequestGuard, ApiError, type Match } from "./api";
 import { whatsappAccountState } from "./whatsappAccount";
 import { USERSCRIPT_VERSION } from "./version";
 import { copyDiagnostic } from "./diagnostic";
 import {chatMatchesRecipient,getWhatsAppComposer,pasteIntoComposer} from './selectors';
-import {initialComposeChoice,canPasteTemplate} from './compose';
+import {initialScope,canPasteTemplate} from './compose';
 
 const gmValues = new Map<string, unknown>();
 beforeAll(() => {
@@ -49,7 +49,7 @@ describe("userscript parsing", () => {
 });
 
 describe('CRM template compose helpers',()=>{
- it('starts with the recommended model and default person',()=>{expect(initialComposeChoice([{id:'l1',name:'Gestión',type:null,stage:'Nueva',templates:[{id:'t1',name:'General',recommended:false,body:"Hola"},{id:'t2',name:'Etapa',recommended:true,body:"Hola"}],contacts:[{id:'c1',name:'Ana',phone:'+5491111111111',default:true}]}])).toEqual({leadId:'l1',templateId:'t2',contactId:'c1'});});
+ it('starts with the default purpose, its recommended model and the default person',()=>{expect(initialScope({blocked:null,businessPhone:null,defaultPurpose:'resume',templates:[],purposes:[{value:'first_contact',label:'Presentación',templates:[{id:'t0',name:'Hola',recommended:true,body:'Hola'}]},{value:'resume',label:'Retomar',templates:[{id:'t1',name:'General',recommended:false,body:"Hola"},{id:'t2',name:'Seguimiento',recommended:true,body:"Hola"}]}],contacts:[{id:'c1',name:'Ana',phone:'+5491111111111',default:true}]})).toEqual({purpose:'resume',otherPurpose:'',templateId:'t2',contactId:'c1'});});
  it('blocks pasting when CRM says blocked or variables remain unresolved',()=>{const prepared={messageId:'id',revision:1,body:'Hola {{nombre}}',recipient:'54911111111',recipientName:'Ana',unresolved:[]};expect(canPasteTemplate(prepared,'No contactar')).toBe(false);expect(canPasteTemplate({...prepared,unresolved:['nombre']},null)).toBe(false);expect(canPasteTemplate(prepared,null)).toBe(true);});
  it('blocks known phone mismatches and permits an unknown chat phone',()=>{expect(chatMatchesRecipient('+54 9 11 1234-5678','5491112345678')).toBe(true);expect(chatMatchesRecipient('+54 9 3442 45-3797','3442 453797')).toBe(true);expect(chatMatchesRecipient('+54 9 3442 45-3797','03442 15 453797')).toBe(true);expect(chatMatchesRecipient('+54 9 11 1234-5678','5491112345679')).toBe(false);expect(chatMatchesRecipient(null,'5491112345678')).toBe(true);});
  it('writes only into an empty footer composer and never invokes WhatsApp send controls',()=>{document.body.innerHTML='<div id="main"><footer><div contenteditable="true"></div><button data-testid="send">Enviar</button></footer></div>';const editor=getWhatsAppComposer()!;const exec=vi.fn((_command:string,_show?:boolean,value?:string)=>{editor.textContent=value||'';return true;});Object.defineProperty(document,'execCommand',{configurable:true,value:exec});const send=document.querySelector('button')!,clicked=vi.fn();send.addEventListener('click',clicked);const pressed: string[]=[];editor.addEventListener('keydown',event=>pressed.push(event.key));expect(pasteIntoComposer(editor,'Texto de prueba')).toBe(true);expect(editor.textContent).toBe('Texto de prueba');expect(pasteIntoComposer(editor,'No pisar')).toBe(false);expect(exec).toHaveBeenCalledTimes(1);expect(clicked).not.toHaveBeenCalled();expect(pressed).toEqual([]);});
@@ -92,7 +92,7 @@ describe("D1 attachment from openWhatsapp context",()=>{
   const body="Texto con https://crm.example/m/abc";document.body.innerHTML='<div id="app"><div id="main"><header><span data-testid="conversation-info-header-chat-title">+5493442123456</span></header><footer><div contenteditable="true" role="textbox"></div></footer></div></div>';
   const editor=document.querySelector<HTMLElement>("footer [contenteditable]")!;editor.textContent=body;const headerTitle=document.querySelector<HTMLElement>("[data-testid='conversation-info-header-chat-title']")!;const held={shareId:"share-1",materialId:"material-1",title:"Folleto",attach:{eligible:true,reason:null,fileName:"Folleto.pdf",mimeType:"application/pdf",byteSize:4,kind:"document" as const}};
   gmValues.set("hospeda-userscript-token","hcu_test");let request:Parameters<typeof GM_xmlhttpRequest>[0]|null=null;vi.stubGlobal("GM_xmlhttpRequest",(options:Parameters<typeof GM_xmlhttpRequest>[0])=>{request=options;return{abort(){}};});
-  const selected={accountId:"1234",code:"H1234",name:"Cabañas",city:null,status:"reviewed",statusLabel:"Revisado",assignedUserName:null,doNotContact:false,restrictionActive:false,archived:false,leads:[],url:"https://crm.example/accounts/1234",openWhatsapp:[{messageId:"message-1",openedAt:new Date().toISOString(),body,materials:[held]}]};const host=renderBanner({context:{minVersion:"1.2.0",user:{email:"a@b.c",displayName:"Ana"},matches:[selected]},selected,register:null,title:"+5493442123456",phone:"+5493442123456",crmBase:"https://crm.example",isCurrentChat:()=>true,onSelect:()=>{}});
+  const selected={accountId:"1234",code:"H1234",name:"Cabañas",city:null,status:"contacted",statusLabel:"Contactado",verified:true,canContact:true,nextTask:null,assignedUserName:null,doNotContact:false,restrictionActive:false,archived:false,url:"https://crm.example/accounts/1234",openWhatsapp:[{messageId:"message-1",openedAt:new Date().toISOString(),body,materials:[held]}]};const host=renderBanner({context:{minVersion:"1.2.0",user:{email:"a@b.c",displayName:"Ana"},matches:[selected]},selected,register:null,title:"+5493442123456",phone:"+5493442123456",crmBase:"https://crm.example",isCurrentChat:()=>true,onSelect:()=>{}});
   const attach=[...host.shadowRoot!.querySelectorAll<HTMLButtonElement>("button")].find(item=>item.textContent==="Adjuntar archivo")!;expect(attach.disabled).toBe(false);attach.click();await Promise.resolve();expect(request).not.toBeNull();headerTitle.textContent="+5491155550101";request!.onload({status:200,response:new Uint8Array([1,2,3,4]).buffer,responseText:"",responseHeaders:"Content-Type: application/pdf\r\nX-Hospeda-Material-Version: 1"});await vi.waitFor(()=>expect(host.shadowRoot!.textContent).toContain("No pegué nada"));expect(editor.textContent).toBe(body);expect(document.querySelector("[contenteditable]:not(footer [contenteditable])")).toBeNull();
  });
 });
@@ -221,13 +221,24 @@ describe("userscript safety", () => {
 });
 
 describe("panel", () => {
-  const match = { accountId: "1234", code: "H1234", name: "Cabañas del Río", city: "Colón", status: "reviewed", statusLabel: "Revisado", assignedUserName: null, doNotContact: false, restrictionActive: false, archived: false, leads: [], url: "https://crm.example/accounts/1234" };
+  const match: Match = { accountId: "1234", code: "H1234", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", verified: true, canContact: true, nextTask: null, assignedUserName: null, doNotContact: false, restrictionActive: false, archived: false, url: "https://crm.example/accounts/1234" };
   const context = (matches = [match]) => ({ minVersion: "1.2.0", user: { email: "a@b.c", displayName: "Ana" }, matches });
   const message = (externalId: string, direction: "in" | "out", text: string) => ({ externalId, direction, text, sentAt: null, author: null });
   const shadow = (host: HTMLElement) => host.shadowRoot!;
   const button = (host: HTMLElement, text: string) => [...shadow(host).querySelectorAll("button")].find(item => item.textContent?.startsWith(text));
   beforeEach(() => { gmValues.clear(); gmValues.set("hospeda-userscript-token", "hcu_test"); resetPanelState(); waitForRail(0); document.getElementById("hospeda-userscript-banner")?.remove(); });
 
+  it("contract v2: shows the business status, «Verificado» and its next task, and links «Registrar comunicación» with WhatsApp chosen", () => {
+    const selected = { ...match, status: "interested", statusLabel: "Interesado", verified: false, nextTask: { title: "Mandar tarifas", dueDate: "2026-12-04" } };
+    const host = renderBanner({ context: context([selected]), selected, register: null, title: "Cabañas", onSelect: () => {}, crmBase: "https://crm.example" });
+    const text = shadow(host).textContent ?? "";
+    for (const part of ["H1234", "Interesado", "Sin verificar", "Próxima tarea", "Mandar tarifas · 04/12"]) expect(text).toContain(part);
+    expect(text).not.toMatch(/gesti[oó]n/i);
+    const record = [...shadow(host).querySelectorAll<HTMLAnchorElement>("a")].find(a => a.textContent === "Registrar comunicación")!;
+    expect(record.href).toBe("https://crm.example/accounts/1234?register=whatsapp"); expect(record.target).toBe("_blank");
+    const blocked = renderBanner({ context: context([{ ...selected, doNotContact: true }]), selected: { ...selected, doNotContact: true }, register: null, title: "Cabañas", onSelect: () => {}, crmBase: "https://crm.example" });
+    expect([...shadow(blocked).querySelectorAll("a")].some(a => a.textContent === "Registrar comunicación")).toBe(false);
+  });
   it("keeps the launcher and panel on the page without an open chat", () => {
     const host = renderBanner({ context: null, selected: null, register: null, onSelect: () => {} });
     expect(host.parentElement).toBe(document.body);

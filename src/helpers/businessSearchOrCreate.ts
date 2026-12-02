@@ -1,4 +1,5 @@
-import type {BusinessPrefill} from '../components/BusinessQuickCreate';
+/** Values «Agregar negocio» opens with: the phone or Instagram of a chat without a business (query params of `/accounts/new`). */
+export type BusinessPrefill={telefono?:string;instagram?:string};
 import {normalizeInstagramUsername} from './instagramChat';
 
 /** Query params of «Buscar o crear en el CRM» (spec 98 §17): `q` is the search, `createPhone` / `createInstagram` the creation prefill. */

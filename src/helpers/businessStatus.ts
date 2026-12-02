@@ -1,24 +1,97 @@
-export const businessStatuses = [
-  "new",
-  "reviewed",
-  "in_management",
-  "no_follow_up_scheduled",
-  "recontact",
-  "archived",
-] as const;
+/**
+ * Spec 111 (D3, D5): the business status, its labels and the transition rules. Pure, shared by the client and the server.
+ * The status lives only in `crm_accounts.status`; «No contactar» and «Verificado» are independent marks, never statuses.
+ */
 
-export type BusinessStatus = (typeof businessStatuses)[number];
+/** Stored status keys, in the order of the sales path (not_interested last, outside the path). */
+export const businessStatuses=['new','contacted','interested','sold_pending','client','not_interested'] as const;
+/** A business status as stored in `crm_accounts.status`. */
+export type BusinessStatus=(typeof businessStatuses)[number];
 
-export const businessStatusLabels: Record<BusinessStatus, string> = {
-  new: "Nuevo",
-  reviewed: "Revisado",
-  in_management: "En gestión",
-  no_follow_up_scheduled: "Sin tarea agendada",
-  recontact: "Recontactar",
-  archived: "Archivado",
+/** Screen label of each status (glossary of spec 111). */
+export const businessStatusLabels:Readonly<Record<BusinessStatus,string>>={
+ new:'Nuevo',contacted:'Contactado',interested:'Interesado',sold_pending:'Vendido · por confirmar',client:'Cliente',not_interested:'No le interesa',
 };
 
-// Compatibilidad visual: cualquier estado posterior a Nuevo implica que el
-// negocio ya fue revisado. El estado sigue siendo la fuente de verdad.
-export const isReviewedBusinessStatus = (status: BusinessStatus | null | undefined): boolean =>
-  (status ?? "new") !== "new";
+/** Plural labels used by the «Mis negocios» chips where the spec names them. */
+export const businessStatusPluralLabels:Readonly<Partial<Record<BusinessStatus,string>>>={interested:'Interesados',client:'Clientes',not_interested:'No les interesa'};
+
+/** Option label and hint of the manual status menu (tablero 6 A). «Vendido» stands for sold_pending there; Cliente is admin-only. */
+export const manualStatusMenu:Readonly<Record<BusinessStatus,{label:string;hint:string}>>={
+ new:{label:'Nuevo',hint:'todavía no hablamos'},
+ contacted:{label:'Contactado',hint:'ya hablamos'},
+ interested:{label:'Interesado',hint:'quiere saber más'},
+ sold_pending:{label:'Vendido',hint:'lo confirma un admin'},
+ client:{label:'Cliente',hint:'venta confirmada'},
+ not_interested:{label:'No le interesa',hint:'te preguntamos si retomar'},
+};
+
+/** Help text of the manual status menu. */
+export const MANUAL_STATUS_HELP='Lo normal es que el estado cambie solo al registrar la comunicación. Este menú es para corregirlo.';
+/** Shown to a seller when the status is sold_pending or client. */
+export const SELLER_STATUS_LOCKED='Solo un admin puede cambiarlo';
+
+/** Step 2 of «Registrar comunicación» («¿Qué pasó?»). */
+export const communicationOutcomes=['no_answer','talked','interested','not_interested','sold'] as const;
+/** A «¿Qué pasó?» answer as stored in `crm_activities.outcome`. */
+export type CommunicationOutcome=(typeof communicationOutcomes)[number];
+/** Screen label of each outcome. */
+export const communicationOutcomeLabels:Readonly<Record<CommunicationOutcome,string>>={no_answer:'No atendió',talked:'Hablamos',interested:'Le interesa',not_interested:'No le interesa',sold:'Vendido'};
+
+/** Step 1 of «Registrar comunicación» («¿Cómo fue?»). */
+export const communicationHows=['in_person','call','whatsapp','other'] as const;
+/** A «¿Cómo fue?» answer as stored in `crm_activities.how`. */
+export type CommunicationHow=(typeof communicationHows)[number];
+/** Screen label of each channel. */
+export const communicationHowLabels:Readonly<Record<CommunicationHow,string>>={in_person:'En persona',call:'Llamada',whatsapp:'WhatsApp',other:'Otro'};
+
+/** Narrows an unknown value to a stored business status. */
+export const isBusinessStatus=(value:unknown):value is BusinessStatus=>typeof value==='string'&&(businessStatuses as readonly string[]).includes(value);
+
+/** sold_pending and client: a seller cannot change them by hand, and only «No atendió» / «Hablamos» can be registered. */
+export const isSellerLockedStatus=({status}:{status:BusinessStatus}):boolean=>status==='sold_pending'||status==='client';
+
+/** The «¿Qué pasó?» options offered for a business in `status` (sold_pending/client only offer No atendió and Hablamos). */
+export function allowedOutcomes({status}:{status:BusinessStatus}):readonly CommunicationOutcome[] {
+ return isSellerLockedStatus({status})?['no_answer','talked']:communicationOutcomes;
+}
+
+/** Result of applying an outcome to a status. `OUTCOME_NOT_ALLOWED` maps to HTTP 409. */
+export type OutcomeTransition={ok:true;status:BusinessStatus;changed:boolean}|{ok:false;code:'OUTCOME_NOT_ALLOWED'};
+
+/**
+ * Transition table of spec 111 for a registered communication. No atendió keeps the status; Hablamos moves only Nuevo → Contactado;
+ * Le interesa → Interesado; No le interesa → No le interesa; Vendido → Vendido · por confirmar. Automatic transitions never move back
+ * along Nuevo → Contactado → Interesado; leaving to No le interesa is explicit. Outcomes not offered for the status are rejected.
+ */
+export function nextStatusForOutcome({status,outcome}:{status:BusinessStatus;outcome:CommunicationOutcome}):OutcomeTransition {
+ if(!allowedOutcomes({status}).includes(outcome))return {ok:false,code:'OUTCOME_NOT_ALLOWED'};
+ const next:BusinessStatus=outcome==='talked'?(status==='new'?'contacted':status)
+  :outcome==='interested'?'interested'
+  :outcome==='not_interested'?'not_interested'
+  :outcome==='sold'?'sold_pending'
+  :status;
+ return {ok:true,status:next,changed:next!==status};
+}
+
+/** Manual change by a seller (tablero 6 A): any other status except Cliente, and never out of sold_pending or client. */
+export function canSellerSetStatus({from,to}:{from:BusinessStatus;to:BusinessStatus}):boolean {
+ return from!==to&&to!=='client'&&!isSellerLockedStatus({status:from});
+}
+
+/** Manual change by role: an admin may make any transition (including to Cliente); a seller follows `canSellerSetStatus`. */
+export function canSetStatusManually({role,from,to}:{role:'admin'|'user';from:BusinessStatus;to:BusinessStatus}):boolean {
+ return role==='admin'?from!==to:canSellerSetStatus({from,to});
+}
+
+/** Statuses offered by the manual menu for this role and current status (empty for a seller on sold_pending/client). */
+export function manualStatusOptions({role,from}:{role:'admin'|'user';from:BusinessStatus}):BusinessStatus[] {
+ return businessStatuses.filter(to=>canSetStatusManually({role,from,to}));
+}
+
+/** Statuses a sale can return to on rejection (`crm_account_sales.previous_status`). */
+export const salePreviousStatuses=['new','contacted','interested','not_interested'] as const;
+/** The status a business had before a sale was marked. */
+export type SalePreviousStatus=(typeof salePreviousStatuses)[number];
+/** Narrows the status before a sale; sold_pending and client cannot start a new sale. */
+export const isSalePreviousStatus=(status:BusinessStatus):status is SalePreviousStatus=>(salePreviousStatuses as readonly string[]).includes(status);

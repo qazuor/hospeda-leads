@@ -22,7 +22,13 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 
-describe('ContactTemplateDialog · «Sin gestión» (spec 96 D5)',()=>{
+describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
+ it('speaks only of the business: no management wording in the header or the scope line (spec 111)',async()=>{
+  show({initialContactId:'21'});
+  await screen.findByRole('button',{name:/Presentación/});
+  expect(document.body.textContent).not.toMatch(/gesti[oó]n/i);
+  expect(screen.getByText(/Perfil: sin definir · se muestran todos\./)).toBeTruthy();
+ });
  it('uses the same template list, filtered by the purpose, and prepares a general draft with it',async()=>{
   vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
   show({initialContactId:'21',pickers:<p>pickers here</p>});
@@ -32,7 +38,7 @@ describe('ContactTemplateDialog · «Sin gestión» (spec 96 D5)',()=>{
   await waitFor(()=>expect((template as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002/.test(el.textContent??''))).toBeTruthy();
   fireEvent.click(template);
-  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',accountId:'5',leadId:null,contactId:'21',channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:'1'}));
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',accountId:'5',contactId:'21',channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:'1'}));
  });
  it('asks for the person when several have the channel, and offers no business fallback then',async()=>{
   show();

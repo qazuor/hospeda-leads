@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {db} from './db';
 import {communicationJournal,lockCommunication,type Executor} from './communicationService';
 import {setWorkActor} from './workAudit';
+import {notifyBusinessReplied} from './inboundNotice';
 import {senderCandidates} from './inboundEmail';
 import {chooseInboundMatch} from './inboundEmailPure';
 import {canonicalInstagramProfile,normalizeInstagramUsername,INSTAGRAM_PROFILE_INVALID} from './instagramChat';
@@ -44,7 +45,7 @@ async function suggestionData(groups:readonly UnmatchedGroup[]){
  const domains=[...new Set(emails.map(emailDomain).filter(d=>d&&!FREE_EMAIL_DOMAINS.has(d)))];
  if(!usernames.length&&!emails.length)return {accounts:[] as SuggestionAccount[],contacts:[] as SuggestionContact[]};
  const contacts=(await sql<SuggestionContact>`SELECT id::text AS id,account_id::text AS "accountId",name,email FROM crm_contacts WHERE deleted_at IS NULL AND (lower(email)=ANY(${emails}::text[]) OR split_part(lower(email),'@',2)=ANY(${domains}::text[])) LIMIT 500`.execute(db)).rows;
- const accounts=(await sql<SuggestionAccount>`SELECT a.id::text AS id,a.nombre,a.ciudad,a.archived_at AS "archivedAt",a.deleted_at AS "deletedAt",a.merged_into_id::text AS "mergedIntoId",a.email,a.sitio_web AS "sitioWeb",a.perfil_instagram AS "perfilInstagram",(SELECT CASE WHEN count(*)=1 THEN min(l.id)::text END FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.account_id=a.id AND l.deleted_at IS NULL AND s.classification='open') AS "openLeadId" FROM crm_accounts a WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND (a.perfil_instagram ILIKE ANY(${likeAny(usernames)}::text[]) OR lower(a.email)=ANY(${emails}::text[]) OR split_part(lower(a.email),'@',2)=ANY(${domains}::text[]) OR a.sitio_web ILIKE ANY(${likeAny(domains)}::text[]) OR a.id=ANY(${contacts.map(c=>c.accountId)}::bigint[])) ORDER BY a.id LIMIT 500`.execute(db)).rows;
+ const accounts=(await sql<SuggestionAccount>`SELECT a.id::text AS id,a.nombre,a.ciudad,a.archived_at AS "archivedAt",a.deleted_at AS "deletedAt",a.merged_into_id::text AS "mergedIntoId",a.email,a.sitio_web AS "sitioWeb",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND (a.perfil_instagram ILIKE ANY(${likeAny(usernames)}::text[]) OR lower(a.email)=ANY(${emails}::text[]) OR split_part(lower(a.email),'@',2)=ANY(${domains}::text[]) OR a.sitio_web ILIKE ANY(${likeAny(domains)}::text[]) OR a.id=ANY(${contacts.map(c=>c.accountId)}::bigint[])) ORDER BY a.id LIMIT 500`.execute(db)).rows;
  return {accounts,contacts};
 }
 /** Who dismissed each listed message, why and when (D3: the reason lives in `crm_resource_journal`, no migration). */
@@ -60,13 +61,15 @@ export async function listUnmatched({view,channel}:{view:UnmatchedView;channel:U
 
 /**
  * Moves rows to a business: incoming ones stay «Por revisar» (never a response, task or stage change), Instagram echoes become sent messages.
- * Same writes and journal as the original manual association. `echoLeadId` (default `leadId`) is the management an echo goes to.
+ * Same writes and journal as the original manual association. Spec 111: the business (and the person) only, no management; each incoming
+ * message notifies the business responsible once (`business_replied`).
  */
-async function moveToAccount(e:Executor,{rows,accountId,leadId,echoLeadId=leadId,contactId,matchMethod,actor,extra={}}:{rows:readonly InboundRow[];accountId:string;leadId:string|null;echoLeadId?:string|null;contactId:string|null;matchMethod:'manual'|'instagram_handle'|'sender_email';actor:User;extra?:Record<string,unknown>}){
+async function moveToAccount(e:Executor,{rows,accountId,contactId,matchMethod,actor,extra={}}:{rows:readonly InboundRow[];accountId:string;contactId:string|null;matchMethod:'manual'|'instagram_handle'|'sender_email';actor:User;extra?:Record<string,unknown>}){
  for(const item of rows){
-  if(item.isOutgoing&&isInstagram(item)){const messageId=randomUUID();const moved=await sql<{id:string}>`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,channel,recipient,recipient_name,body,text_body,owner_email,status,last_interaction_at,external_id) VALUES(${messageId}::uuid,${accountId},${accountId},${echoLeadId},'social',${item.fromAddress},${item.fromName},${item.textBody},${item.textBody},'instagram@hospeda','manual_sent',${item.receivedAt},${item.externalId}) ON CONFLICT(channel,external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING id`.execute(e);await sql`DELETE FROM crm_inbound_messages WHERE id=${item.id}::uuid`.execute(e);if(moved.rows[0])await communicationJournal(e,{accountId,leadId:echoLeadId,entityType:'interaction',entityId:messageId,action:'contact_completed',actor,after:{channel:'instagram',status:'manual_sent',externalId:item.externalId,to:item.fromAddress,matchMethod,...extra}});continue;}
-  await sql`UPDATE crm_inbound_messages SET linked_message_id=CASE WHEN account_id=${accountId}::bigint THEN linked_message_id END,account_id=${accountId},lead_id=${leadId},contact_id=${contactId},match_method=${matchMethod},status='pending_review',updated_at=now() WHERE id=${item.id}::uuid`.execute(e);
-  await communicationJournal(e,{accountId,leadId,entityType:'inbound',entityId:item.id,action:'inbound_matched',actor,after:{status:'pending_review',matchMethod,from:item.fromAddress,subject:item.subject,...extra}});
+  if(item.isOutgoing&&isInstagram(item)){const messageId=randomUUID();const moved=await sql<{id:string}>`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,body,text_body,owner_email,status,last_interaction_at,external_id) VALUES(${messageId}::uuid,${accountId},${accountId},'social',${item.fromAddress},${item.fromName},${item.textBody},${item.textBody},'instagram@hospeda','manual_sent',${item.receivedAt},${item.externalId}) ON CONFLICT(channel,external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING id`.execute(e);await sql`DELETE FROM crm_inbound_messages WHERE id=${item.id}::uuid`.execute(e);if(moved.rows[0])await communicationJournal(e,{accountId,entityType:'interaction',entityId:messageId,action:'contact_completed',actor,after:{channel:'instagram',status:'manual_sent',externalId:item.externalId,to:item.fromAddress,matchMethod,...extra}});continue;}
+  await sql`UPDATE crm_inbound_messages SET linked_message_id=CASE WHEN account_id=${accountId}::bigint THEN linked_message_id END,account_id=${accountId},contact_id=${contactId},match_method=${matchMethod},status='pending_review',updated_at=now() WHERE id=${item.id}::uuid`.execute(e);
+  await communicationJournal(e,{accountId,entityType:'inbound',entityId:item.id,action:'inbound_matched',actor,after:{status:'pending_review',matchMethod,from:item.fromAddress,subject:item.subject,...extra}});
+  await notifyBusinessReplied(e,{inboundId:item.id});
  }
 }
 
@@ -125,7 +128,7 @@ async function saveAddress(e:Executor,{rows,account,contactId,user}:{rows:readon
  return done?'email':null;
 }
 
-export type AssignInput={id?:string;ids?:string[];accountId:string;leadId?:string|null;contactId?:string|null;saveAddress?:boolean};
+export type AssignInput={id?:string;ids?:string[];accountId:string;contactId?:string|null;saveAddress?:boolean};
 /**
  * Manual association (spec 103 B3 + D1/D2/D4). `ids` (a card's ticked messages) moves the ones still unmatched and reports the rest as `skipped`;
  * the legacy single `id` also re-associates a message «Por revisar». An Instagram chat always moves whole. Does not look at «No contactar»:
@@ -140,14 +143,13 @@ export async function assignUnmatched({user,input}:{user:User;input:AssignInput}
   const eligible=rows.filter(r=>r.status==='unmatched'||!input.ids&&r.status==='pending_review');
   if(!eligible.length)throw new Error(input.ids?NOT_UNMATCHED_ANYMORE:'El email ya no está disponible para asociar.');
   const account=assignableAccount(await e.selectFrom('crmAccounts').select(['id','nombre','ciudad','telefono','whatsapp','email','perfilInstagram','deletedAt','mergedIntoId']).where('id','=',input.accountId).executeTakeFirst() as AccountRow|undefined);
-  if(input.leadId){const lead=await e.selectFrom('leads').select(['id','accountId','deletedAt']).where('id','=',input.leadId).executeTakeFirstOrThrow();if(String(lead.accountId)!==input.accountId||lead.deletedAt)throw new Error('La gestión no pertenece al negocio o está eliminada.');const open=(await sql`SELECT 1 FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.id=${input.leadId} AND s.classification='open'`.execute(e)).rows[0];if(!open)throw new Error('La gestión debe estar abierta.');}
   if(input.contactId){const c=await e.selectFrom('crmContacts').select(['id','accountId','deletedAt']).where('id','=',input.contactId).executeTakeFirstOrThrow();if(String(c.accountId)!==input.accountId||c.deletedAt)throw new Error('La persona no pertenece al negocio.');}
   await setWorkActor(e,user);
   const savedAddress=input.saveAddress?await saveAddress(e,{rows:eligible,account,contactId:input.contactId??null,user}):null;
   const igsids=[...new Set(eligible.filter(r=>r.status==='unmatched'&&isInstagram(r)&&r.instagramIgsid).map(r=>r.instagramIgsid!))];
   const chat=igsids.length?(await sql<InboundRow>`SELECT * FROM crm_inbound_messages WHERE channel='social' AND channel_detail='instagram' AND instagram_igsid=ANY(${igsids}::text[]) AND status='unmatched' ORDER BY id FOR UPDATE`.execute(e)).rows:[];
   const moving=[...new Map([...eligible,...chat].map(r=>[r.id,r])).values()];
-  await moveToAccount(e,{rows:moving,accountId:input.accountId,leadId:input.leadId??null,contactId:input.contactId??null,matchMethod:'manual',actor:user});
+  await moveToAccount(e,{rows:moving,accountId:input.accountId,contactId:input.contactId??null,matchMethod:'manual',actor:user});
   return {ok:true as const,accountName:account.nombre,accountCode:`H${input.accountId}`,...(igsids.length||input.ids?{movedCount:moving.length}:{}),...(igsids.length?{associatedChat:true}:{}),...(input.ids?{skipped:ids.length-eligible.length}:{}),...(input.saveAddress!==undefined?{savedAddress}:{})};
  });
 }
@@ -162,26 +164,25 @@ export async function restoreUnmatched({user,ids}:{user:User;ids:string[]}){
  return db.transaction().execute(async e=>{await setWorkActor(e,user);const done=(await sql<{id:string}>`UPDATE crm_inbound_messages SET status='unmatched',updated_at=now() WHERE id=ANY(${ids}::uuid[]) AND status='dismissed' AND account_id IS NULL RETURNING id::text AS id`.execute(e)).rows.map(r=>r.id);if(!done.length)throw new Error('Estos mensajes ya no están descartados.');await journalInbound(e,{ids:done,action:INBOUND_RESTORED_ACTION,user,after:{status:'unmatched'}});return {ok:true as const,restored:done.length};});
 }
 
-const onlyOpenLead=async(e:Executor,accountId:string)=>{const opens=(await sql<{id:string}>`SELECT l.id::text AS id FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.account_id=${accountId} AND l.deleted_at IS NULL AND s.classification='open' ORDER BY l.id LIMIT 2`.execute(e)).rows;return opens.length===1?opens[0].id:null;};
 /** One card through the automatic rules; true when it was associated. Each card runs in its own transaction and re-reads its rows. */
 async function rescanGroup(x:Kysely<DB>,{group,username,user}:{group:UnmatchedGroup;username:string|null;user:User}):Promise<boolean>{
  return x.transaction().execute(async e=>{
   if(group.channel==='instagram'&&group.igsid&&username){
-   // The webhook's rule: the user stored in exactly one live business; incoming messages without a management, echoes on its only open one.
+   // The webhook's rule: the user stored in exactly one live business (spec 111: no management).
    const match=(await sql<{id:string;profile:string}>`SELECT id::text AS id,perfil_instagram AS profile FROM crm_accounts WHERE deleted_at IS NULL AND merged_into_id IS NULL AND perfil_instagram ILIKE ${likeAny([username])[0]}`.execute(e)).rows.filter(r=>normalizeInstagramUsername(r.profile)===username);
    if(match.length!==1)return false;const accountId=match[0].id;
    await lockCommunication(e,async()=>({accountIds:[accountId]}));await setWorkActor(e,user);
    const chat=(await sql<InboundRow>`SELECT * FROM crm_inbound_messages WHERE channel='social' AND channel_detail='instagram' AND instagram_igsid=${group.igsid} AND status='unmatched' ORDER BY id FOR UPDATE`.execute(e)).rows;if(!chat.length)return false;
-   await moveToAccount(e,{rows:chat,accountId,leadId:null,echoLeadId:await onlyOpenLead(e,accountId),contactId:null,matchMethod:'instagram_handle',actor:user,extra:{rescan:true}});return true;
+   await moveToAccount(e,{rows:chat,accountId,contactId:null,matchMethod:'instagram_handle',actor:user,extra:{rescan:true}});return true;
   }
   if(group.channel!=='email'||!group.verified)return false;
-  // The reception rule: a verified sender stored in exactly one business (`chooseInboundMatch`), its only open management, and only the verified messages.
-  const sender=lower(group.address),match=chooseInboundMatch({inReplyTo:[],references:[],sender:(await senderCandidates(e,sender)).map(r=>({accountId:String(r.accountId),leadId:null,contactId:r.contactId==null?null:String(r.contactId),messageId:null,method:'sender_email' as const}))});
+  // The reception rule: a verified sender stored in exactly one business (`chooseInboundMatch`), and only the verified messages.
+  const sender=lower(group.address),match=chooseInboundMatch({inReplyTo:[],references:[],sender:(await senderCandidates(e,sender)).map(r=>({accountId:String(r.accountId),contactId:r.contactId==null?null:String(r.contactId),messageId:null,method:'sender_email' as const}))});
   if(!match)return false;
   const target=(await sql<{mergedIntoId:string|null}>`SELECT merged_into_id::text AS "mergedIntoId" FROM crm_accounts WHERE id=${match.accountId} AND deleted_at IS NULL`.execute(e)).rows[0];if(!target||target.mergedIntoId)return false;
   await lockCommunication(e,async()=>({accountIds:[match.accountId]}));await setWorkActor(e,user);
   const rows=(await sql<InboundRow>`SELECT * FROM crm_inbound_messages WHERE id=ANY(${group.messages.map(m=>m.id)}::uuid[]) AND status='unmatched' ORDER BY id FOR UPDATE`.execute(e)).rows.filter(r=>storedSenderVerified(r));if(!rows.length)return false;
-  await moveToAccount(e,{rows,accountId:match.accountId,leadId:await onlyOpenLead(e,match.accountId),contactId:match.contactId,matchMethod:'sender_email',actor:user,extra:{rescan:true}});return true;
+  await moveToAccount(e,{rows,accountId:match.accountId,contactId:match.contactId,matchMethod:'sender_email',actor:user,extra:{rescan:true}});return true;
  });
 }
 /**

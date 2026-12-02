@@ -36,7 +36,7 @@ test.beforeAll(async({},testInfo)=>{
 test.afterAll(async()=>{await new Promise<void>(resolve=>r2?r2.close(()=>resolve()):resolve());});
 
 async function login(page:Page){
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
 }
 async function api(page:Page,endpoint:string,body?:unknown){
  const result=await page.evaluate(async({endpoint,body})=>{const r=await fetch('/_api/'+endpoint,body?{method:'POST',headers:{'Content-Type':'application/json'},body}:{});return {status:r.status,text:await r.text()}},{endpoint,body:body?superjson.stringify(body):undefined});
@@ -68,7 +68,7 @@ for(const width of [1280,390])test(`sales material screen: groups, card menu, fi
  await main.getByLabel('Buscar material',{exact:true}).fill(stamp);
  // Kind sections («Entregables», «Uso interno») and their category groups are both h2; cards are h3.
  const headings=main.getByRole('heading',{level:2});
- await expect(headings).toHaveText(['Entregables · para mandar a clientes',`Folletos ${stamp}2`,`Videos ${stamp}1`,'Uso interno · solo para el equipo','Sin categoría1']);
+ await expect(headings).toHaveText(['Para mandar a los negocios',`Folletos ${stamp}2`,`Videos ${stamp}1`,'Uso interno · no se manda','Sin categoría1']);
  await expect(main.getByRole('article',{name:'Video promo '+stamp})).toHaveCount(2);
  // Collapsible sections.
  const videosToggle=main.getByRole('button',{name:new RegExp(`^Videos ${stamp}`)});await videosToggle.click();await expect(videosToggle).toHaveAttribute('aria-expanded','false');await expect(main.getByRole('article',{name:'Video promo '+stamp})).toHaveCount(1);await videosToggle.click();
@@ -82,12 +82,13 @@ for(const width of [1280,390])test(`sales material screen: groups, card menu, fi
  await expect(main.getByRole('button',{name:/Generar portadas faltantes/})).toHaveCount(0);
 
  // A new PDF without manual cover gets its automatic cover at creation.
- await main.getByRole('button',{name:'Nuevo material',exact:true}).click();const dialog=page.getByRole('dialog');
+ await main.getByRole('button',{name:'Subir material',exact:true}).click();const dialog=page.getByRole('dialog');
  await dialog.getByLabel('Archivo',{exact:true}).setInputFiles({name:'nuevo.pdf',mimeType:'application/pdf',buffer:pdf});
  await dialog.getByLabel('Título',{exact:true}).fill('Tarifario nuevo '+stamp);
  await dialog.getByRole('button',{name:'Guardar material',exact:true}).click();
  await expect(page.getByText('Material guardado.',{exact:true})).toBeVisible({timeout:30000});
  const created=main.getByRole('article',{name:'Tarifario nuevo '+stamp});
+ await created.scrollIntoViewIfNeeded();// Covers load lazily: on a phone the new card can start below the fold.
  await expect.poll(()=>created.locator('img').evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0),{timeout:15000}).toBe(true);
  const list=await api(page,'sales_materials?search='+encodeURIComponent(stamp));
  expect(list.materials.filter((m:any)=>m.source==='file').map((m:any)=>m.coverSource)).toEqual(['auto','auto']);
@@ -96,25 +97,25 @@ for(const width of [1280,390])test(`sales material screen: groups, card menu, fi
  // Card: the title opens the preview, «Abrir» is visible, the rest lives in «⋯».
  await created.getByRole('button',{name:`Vista previa de «Tarifario nuevo ${stamp}»`,exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Tarifario nuevo '+stamp})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
- await expect(created.getByRole('link',{name:'Abrir',exact:true})).toBeVisible();
+ await expect(created.getByRole('link',{name:'Ver',exact:true})).toBeVisible();
  await created.getByRole('button',{name:`Más acciones de «Tarifario nuevo ${stamp}»`,exact:true}).click();
- await expect(page.getByRole('menuitem')).toHaveText(['Descargar','Editar','Nueva versión','Portada','Archivar']);
+ await expect(page.getByRole('menuitem')).toHaveText(['Descargar','Editar','Reemplazar archivo','Portada','Ocultar a vendedores','Eliminar']);
  await page.screenshot({path:`test-results/material-screen-menu-${width}.png`,fullPage:true});
  await page.keyboard.press('Escape');await expect(page.getByRole('menuitem')).toHaveCount(0);
 
  // Filters: format narrows the list, «Limpiar filtros» appears only while filtering and resets everything.
  await main.getByRole('combobox',{name:'Formato',exact:true}).selectOption('link');
- await expect(headings).toHaveText(['Entregables · para mandar a clientes',`Folletos ${stamp}1`,`Videos ${stamp}1`,'Uso interno · solo para el equipo','Sin categoría1']);
+ await expect(headings).toHaveText(['Para mandar a los negocios',`Folletos ${stamp}1`,`Videos ${stamp}1`,'Uso interno · no se manda','Sin categoría1']);
  await main.getByRole('button',{name:'Limpiar filtros',exact:true}).click();
  await expect(main.getByLabel('Buscar material',{exact:true})).toHaveValue('');await expect(main.getByRole('button',{name:'Limpiar filtros',exact:true})).toHaveCount(0);
  await main.getByLabel('Buscar material',{exact:true}).fill(stamp);await main.getByText('Internos',{exact:true}).click();
- await expect(headings).toHaveText(['Uso interno · solo para el equipo','Sin categoría1']);
+ await expect(headings).toHaveText(['Uso interno · no se manda','Sin categoría1']);
  await page.screenshot({path:`test-results/material-screen-${width}.png`,fullPage:true});
- // Owner request: the search bar stays pinned under the app header, and list rows keep «Abrir enlace» beside the text on wide screens.
+ // Owner request: the search bar stays pinned under the app header, and list rows keep «Ver» beside the text on wide screens.
  // Phones pin only the search box, so the filters do not cover half the screen.
  const pinned=width>=768?main.getByTestId('material-sticky-bar'):main.locator('label',{hasText:'Buscar material'});expect(await pinned.evaluate(e=>getComputedStyle(e).position)).toBe('sticky');
  await main.getByText('Lista',{exact:true}).click();const row=main.getByRole('article',{name:'Guía suelta '+stamp});
- const title=(await row.getByRole('heading',{level:3}).boundingBox())!,open=(await row.getByRole('link',{name:'Abrir enlace',exact:true}).boundingBox())!,cover=(await row.locator('[data-format]').first().boundingBox())!;
+ const title=(await row.getByRole('heading',{level:3}).boundingBox())!,open=(await row.getByRole('link',{name:'Ver',exact:true}).boundingBox())!,cover=(await row.locator('[data-format]').first().boundingBox())!;
  expect(cover.width).toBeLessThanOrEqual(64);
  if(width>=1280){expect(open.x).toBeGreaterThan(title.x+title.width);expect(open.y).toBeLessThan(title.y+(await row.boundingBox())!.height);}
  await page.screenshot({path:`test-results/material-screen-list-${width}.png`,fullPage:true});
@@ -133,7 +134,7 @@ test('sales material covers: reasons, «Elegir portada», «Generar desde el arc
  await page.goto('/sales-material');const main=page.locator('main');const dialog=page.getByRole('dialog');
  const imageReady=(article:ReturnType<typeof main.getByRole>)=>expect.poll(()=>article.locator('img').evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0),{timeout:15000}).toBe(true);
  const create=async({title,file,name}:{title:string;file:Buffer;name:string})=>{
-  await main.getByRole('button',{name:'Nuevo material',exact:true}).click();
+  await main.getByRole('button',{name:'Subir material',exact:true}).click();
   await dialog.getByLabel('Archivo',{exact:true}).setInputFiles({name,mimeType:'application/pdf',buffer:file});await dialog.getByLabel('Título',{exact:true}).fill(title);
   await dialog.getByRole('button',{name:'Guardar material',exact:true}).click();
  };
@@ -163,7 +164,7 @@ test('sales material covers: reasons, «Elegir portada», «Generar desde el arc
  await imageReady(main.getByRole('article',{name:'Folleto roto '+stamp}));
 
  // An external link takes a manual cover when created, and «Portada» is in its menu.
- await main.getByRole('button',{name:'Nuevo material',exact:true}).click();
+ await main.getByRole('button',{name:'Subir material',exact:true}).click();
  await dialog.getByRole('combobox',{name:'Origen',exact:true}).selectOption('url');await dialog.getByLabel('Enlace (https)',{exact:true}).fill('https://example.com/tour-'+stamp);
  await dialog.getByLabel('Título',{exact:true}).fill('Recorrido '+stamp);
  await dialog.getByLabel('Portada (opcional)',{exact:true}).setInputFiles({name:'tapa.png',mimeType:'image/png',buffer:tinyPng()});
@@ -180,7 +181,7 @@ test('sales material covers: reasons, «Elegir portada», «Generar desde el arc
  const link=main.getByRole('article',{name:'Recorrido '+stamp});await imageReady(link);
  await expect(link.getByText('Recorridos '+stamp,{exact:true})).toBeVisible();await expect(link.getByLabel('Vertical Alojamiento',{exact:true})).toBeVisible();
  await link.getByRole('button',{name:`Más acciones de «Recorrido ${stamp}»`,exact:true}).click();
- await expect(page.getByRole('menuitem')).toHaveText(['Editar','Nueva versión','Portada','Archivar']);await page.keyboard.press('Escape');
+ await expect(page.getByRole('menuitem')).toHaveText(['Editar','Reemplazar archivo','Portada','Ocultar a vendedores','Eliminar']);await page.keyboard.press('Escape');
  const list=await api(page,'sales_materials?search='+encodeURIComponent(stamp));
  expect(Object.fromEntries(list.materials.map((m:any)=>[m.title.replace(' '+stamp,''),m.coverSource]))).toEqual({'Folleto CMYK':'auto','Folleto roto':'manual','Recorrido':'manual'});
  const recorrido=list.materials.find((m:any)=>m.title==='Recorrido '+stamp);expect(recorrido.verticals).toEqual(['Alojamiento']);expect(recorrido.categories.map((c:any)=>c.name)).toEqual(['Recorridos '+stamp]);
@@ -197,7 +198,7 @@ test('sales material link cover: the preview image of the site becomes the autom
  await page.route('**/_api/sales_materials/link_preview',async route=>{previews.push(route.request().postData()??'');await route.fulfill({status:200,contentType:'image/png',body:tinyPng()});});
  await login(page);const stamp='l'+randomUUID().slice(0,6);
  await page.goto('/sales-material');const main=page.locator('main');const dialog=page.getByRole('dialog');
- await main.getByRole('button',{name:'Nuevo material',exact:true}).click();
+ await main.getByRole('button',{name:'Subir material',exact:true}).click();
  await dialog.getByRole('combobox',{name:'Origen',exact:true}).selectOption('url');await dialog.getByLabel('Enlace (https)',{exact:true}).fill('https://example.com/sitio-'+stamp);
  await dialog.getByLabel('Título',{exact:true}).fill('Sitio '+stamp);
  await dialog.getByRole('button',{name:'Guardar material',exact:true}).click();

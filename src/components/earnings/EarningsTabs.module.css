@@ -1,0 +1,6 @@
+.head{flex-direction:column;align-items:flex-start;gap:12px}
+.tabs{display:inline-flex;border:1px solid var(--border);border-radius:10px;background:var(--card);padding:3px}
+.tab{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:7px;font-weight:700;font-size:14px;color:var(--muted-foreground);text-decoration:none}
+.tab:hover{color:var(--foreground)}
+.tabOn,.tabOn:hover{background:var(--primary-soft);color:var(--primary-ink)}
+.description{margin:0;color:var(--muted-foreground);font-size:14px}

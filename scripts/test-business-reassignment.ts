@@ -24,9 +24,9 @@ try{
  const group=await db.insertInto('crmAccountSellerGroups').values({createdBy:adminEmail,note:'Integration fixture'}).returning('id').executeTakeFirstOrThrow();groups.push(String(group.id));
  await db.insertInto('crmAccountSellerGroupMembers').values(accounts.slice(0,2).map(accountId=>({groupId:String(group.id),accountId,addedBy:adminEmail}))).execute();
  let plan=await readPlan(adminCookie);assert.ok(plan.groups.some(item=>item.groupId===String(group.id)),'GET returns linked group');
- const stale=plan.fingerprint;await db.updateTable('crmAccounts').set({status:'reviewed'}).where('id','=',accounts[0]!).execute();const beforeStalePost=await db.selectFrom('crmAccounts').select(['id','assignedUserEmail','updatedAt']).where('id','in',accounts.slice(0,2)).orderBy('id').execute();
+ const stale=plan.fingerprint;await db.updateTable('crmAccounts').set({status:'contacted'}).where('id','=',accounts[0]!).execute();const beforeStalePost=await db.selectFrom('crmAccounts').select(['id','assignedUserEmail','updatedAt']).where('id','in',accounts.slice(0,2)).orderBy('id').execute();
  const staleResponse=await postPlan(adminCookie,stale);assert.equal(staleResponse.status,400,'Stale fingerprint is rejected');const afterStalePost=await db.selectFrom('crmAccounts').select(['id','assignedUserEmail','updatedAt']).where('id','in',accounts.slice(0,2)).orderBy('id').execute();assert.deepEqual(afterStalePost,beforeStalePost,'Stale plan changes no account state');assert.equal(await db.selectFrom('crmCommercialJournal').select('id').where('accountId','in',accounts.slice(0,2)).where('action','=','business_assignment_rebalanced').execute().then(rows=>rows.length),0,'Stale plan writes no reassignment journal rows');
- await db.updateTable('crmAccounts').set({status:'new',reviewStatus:null}).where('id','=',accounts[0]!).execute();plan=await readPlan(adminCookie);
+ await db.updateTable('crmAccounts').set({status:'new'}).where('id','=',accounts[0]!).execute();plan=await readPlan(adminCookie);
  const pairMoves=plan.moves.filter(move=>move.groupId===String(group.id));assert.equal(pairMoves.length,2,'Both linked members are included in the plan');
  const posted=await postPlan(adminCookie,plan.fingerprint);assert.equal(posted.status,200,'Fresh group plan executes');
  const assigned=await db.selectFrom('crmAccounts').select('assignedUserEmail').where('id','in',accounts.slice(0,2)).execute();assert.equal(new Set(assigned.map(row=>row.assignedUserEmail)).size,1,'Pair moved together');assert.notEqual(assigned[0]?.assignedUserEmail,adminEmail,'Pair moved to an active seller');
@@ -36,7 +36,7 @@ try{
  assert.equal((await get(request(sellerCookie))).status,403,'Non-admin cannot preview');assert.equal((await postPlan(sellerCookie,plan.fingerprint)).status,403,'Non-admin cannot execute');
  console.log('Business reassignment integration test passed');
 }finally{
- if(accounts.length){await db.deleteFrom('crmCommercialJournal').where('accountId','in',accounts).execute();await db.deleteFrom('leadJournal').where('accountId','in',accounts).execute();await db.deleteFrom('crmPipelineEvents').where('accountId','in',accounts).execute();}
+ if(accounts.length){await db.deleteFrom('crmCommercialJournal').where('accountId','in',accounts).execute();}
  await db.deleteFrom('crmCommercialJournal').where('actorEmail','=',adminEmail).execute();
  for(const row of assignmentSnapshot)await db.updateTable('crmAccounts').set({assignedUserEmail:row.assignedUserEmail}).where('id','=',row.id).where('mergedIntoId','is',null).where('assignedUserEmail','is distinct from',row.assignedUserEmail).execute();
  if(groups.length)await db.deleteFrom('crmAccountSellerGroups').where('id','in',groups).execute();

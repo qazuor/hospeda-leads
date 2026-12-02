@@ -18,10 +18,12 @@ describe('message template segmentation',()=>{
     expect(templateCompatibility({channel:'email',vertical:' ',commercialProfile:' '},{channel:'email',vertical:'Alojamientos',commercialProfile:'Referente'})).toBeNull();
     expect(templateCompatibility({channel:'email',vertical:'Alojamiento'},{channel:'email',vertical:'Alojamientos'})).toBeNull();
   });
-  it('filters by management type when known and lists specialized models first',()=>{
-    expect(templateCompatibility({channel:'email',managementType:'partner'},{channel:'email',managementType:'main'})).toContain('tipo de gestión');
-    expect(templateCompatibility({channel:'email',managementType:'partner'},{channel:'email'})).toBeNull();
-    expect(orderTemplatesBySpecificity([{managementType:null,vertical:null,commercialProfile:null},{managementType:'partner',vertical:null,commercialProfile:null},{managementType:null,vertical:'Gastronomía',commercialProfile:'Referente'}]).map(t=>t.managementType??t.vertical??'general')).toEqual(['Gastronomía','partner','general']);
+  it('ignores a legacy management type (spec 111) and lists specialized models first',()=>{
+    // Arrange: a catalog row still carries the pre-111 scope; the business has no management.
+    const legacy={channel:'email',managementType:'partner'};
+    // Act + Assert
+    expect(templateCompatibility(legacy,{channel:'email'})).toBeNull();
+    expect(orderTemplatesBySpecificity([{vertical:null,commercialProfile:null,purpose:null},{vertical:null,commercialProfile:null,purpose:'resume'},{vertical:'Gastronomía',commercialProfile:'Referente',purpose:null}]).map(t=>t.vertical??t.purpose??'general')).toEqual(['Gastronomía','resume','general']);
   });
   it('filters templates when both selected and template purposes are set',()=>{
     expect(templateCompatibility({channel:'email',purpose:'first_contact'},{channel:'email',purpose:'resume'})).toContain('propósito');

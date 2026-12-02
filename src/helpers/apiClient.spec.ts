@@ -1,7 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import superjson from 'superjson';
 import {saveBusinessListDefaults} from '../endpoints/business_list_defaults.schema';
-import {postLeadsBulkDelete} from '../endpoints/leads_bulk_delete_POST.schema';
 import {basePreferences} from './businessListPreferences';
 import {apiJson,postJson,CrmApiError,GENERIC_MESSAGE,OFFLINE_MESSAGE,UNCERTAIN_MESSAGE,LONG_TIMEOUT_MS,SESSION_EXPIRED_EVENT,SESSION_EXPIRED_MESSAGE,UNREADABLE_MESSAGE,isEnglishMessage,isNotRetryable,shouldRetryQuery} from './apiClient';
 
@@ -131,12 +130,5 @@ describe('fetcher request shape',()=>{
   const [url,init]=fetchMock.mock.calls[0];
   expect(url).toBe('/_api/business_list_defaults');expect(init?.method).toBe('POST');expect(init?.headers).toBeUndefined();
   expect(superjson.parse(String(init?.body))).toEqual(defaults);expect(timeout).toHaveBeenCalledWith(20000);
- });
- it('bulk delete POSTs SuperJSON with the JSON content type and the long timeout',async()=>{
-  const timeout=vi.spyOn(AbortSignal,'timeout');const fetchMock=mockFetch(async()=>reply({ok:true,deleted:2}));
-  expect(await postLeadsBulkDelete({ids:['1',2]})).toEqual({ok:true,deleted:2});
-  const [url,init]=fetchMock.mock.calls[0];
-  expect(url).toBe('/_api/leads_bulk_delete');expect(init?.method).toBe('POST');expect((init?.headers as Record<string,string>)['Content-Type']).toBe('application/json');
-  expect(superjson.parse(String(init?.body))).toEqual({entity:'opportunity',ids:['1',2]});expect(timeout).toHaveBeenCalledWith(LONG_TIMEOUT_MS);
  });
 });

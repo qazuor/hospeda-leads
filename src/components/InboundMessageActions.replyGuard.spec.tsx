@@ -10,7 +10,7 @@ vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated'
 import {InboundMessageActions,UNCERTAIN_REPLY} from './InboundMessageActions';
 import {getInboundReplyGuard,isSettledReplyStatus,setInboundReplyGuard} from '../helpers/inboundReplyGuard';
 
-const item:InboundMessage={id:'7a1c2b3a-1111-4222-8333-944455556666',channel:'email',receivedAt:new Date('2026-10-20T12:00:00Z'),fromAddress:'guest@example.com',fromName:'Guest',subject:'Availability',textBody:'¿Tienen lugar?',status:'pending_review',isAutomatic:false,matchMethod:'',leadId:null,contextName:'General',linkedMessageId:null,responseId:null,attachments:[],canReply:true,replyAvailable:true,replyRestricted:false};
+const item:InboundMessage={id:'7a1c2b3a-1111-4222-8333-944455556666',channel:'email',receivedAt:new Date('2026-10-20T12:00:00Z'),fromAddress:'guest@example.com',fromName:'Guest',subject:'Availability',textBody:'¿Tienen lugar?',status:'pending_review',isAutomatic:false,matchMethod:'',linkedMessageId:null,responseId:null,attachments:[],canReply:true,replyAvailable:true,replyRestricted:false};
 /** Mounts the actions under a QueryClient that outlives the mount, as the app's single client does. */
 const mount=(client:QueryClient,replyStatus?:(id:string)=>string|undefined)=>render(<MantineProvider><QueryClientProvider client={client}><InboundMessageActions item={item} canWrite onRegister={()=>undefined} replyStatus={replyStatus}/></QueryClientProvider></MantineProvider>);
 async function sendReply(){

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {apiJson} from "../helpers/apiClient";
-import type { Selectable } from "kysely";
-import type { Leads } from "../helpers/schema";
+import type {BusinessListRow} from "../helpers/businessTable";
+import type {BusinessStatus} from "../helpers/businessStatus";
 const listSchema=z.preprocess(value=>{
   if(value===undefined||value===null||value==="")return [];
   if(Array.isArray(value))return value;
@@ -14,7 +14,7 @@ const listSchema=z.preprocess(value=>{
   }
   return [];
 },z.array(z.string()).max(100)).default([]);
-const jsonArraySchema=<T extends z.ZodTypeAny>(item:T)=>z.preprocess(value=>{
+const parseJsonArray=(value:unknown):unknown[]=>{
   if(value===undefined||value===null||value==="")return [];
   if(Array.isArray(value))return value;
   if(typeof value==="string"){
@@ -22,19 +22,20 @@ const jsonArraySchema=<T extends z.ZodTypeAny>(item:T)=>z.preprocess(value=>{
     catch{return []}
   }
   return [];
-},z.array(item).max(100)).default([]);
+};
+const jsonArraySchema=<T extends z.ZodTypeAny>(item:T)=>z.preprocess(parseJsonArray,z.array(item).max(100)).default([]);
 const textField=z.enum([
   "nombre","contactName","email","telefono","contactPhone","contactEmail","whatsapp","sitioWeb","urlGmap","perfilInstagram","perfilFacebook",
   "perfilAirbnb","perfilBooking","perfilTurismoEntreRios","resultadoUltimoContacto","fuenteReferencia","archivoAdjunto"
 ]);
 const textMode=z.enum(["contains","not_contains","equals","not_equals","empty","not_empty"]);
 const dateField=z.enum(["fechaCreacion","fechaUltimoContacto","fechaProximaAccion","createdAt","updatedAt"]);
+/** Fields of the advanced filter over the spec 111 business projection (`businessTable.ts`); every one is compiled by `leads_GET.ts`. */
 export const advancedFilterField=z.enum([
-  "id","nombre","contactName","assignedUserEmail","managementType","tipo","subtipo","commercialProfile","ciudad","estado","businessStatus",
+  "id","nombre","contactName","assignedUserEmail","tipo","subtipo","ciudad","businessStatus",
   "suscripcion","email","telefono","contactPhone","contactEmail","whatsapp","sitioWeb","urlGmap","perfilInstagram","perfilFacebook","perfilAirbnb",
-  "perfilBooking","perfilTurismoEntreRios","origen","quienCargo","asignadoA","reviewStatus","fechaCreacion",
-  "fechaUltimoContacto","medioContactoPreferido","resultadoUltimoContacto","prioridad","fechaProximaAccion",
-  "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt","notes","deletedAt"
+  "perfilBooking","perfilTurismoEntreRios","origen","fechaCreacion","fechaUltimoContacto","fechaProximaAccion",
+  "fuenteReferencia","createdAt","updatedAt","notes","deletedAt","verified","noAnswerStreak","doNotContact"
 ]);
 export const advancedFilterOperator=z.enum([
   "eq","neq","contains","not_contains","empty","not_empty",
@@ -45,11 +46,31 @@ export const advancedFilterRule=z.object({
   operator:advancedFilterOperator,
   value:z.string().optional(),
   value2:z.string().optional()
-}).refine(rule=>rule.field!=="deletedAt"||["is_true","is_false"].includes(rule.operator),{message:"El filtro de eliminados requiere sí o no"})
+}).refine(rule=>!["deletedAt","verified","doNotContact"].includes(rule.field)||["is_true","is_false"].includes(rule.operator),{message:"Este filtro requiere sí o no"})
   .refine(rule=>!['tipo','subtipo'].includes(rule.field)||['eq','neq','empty','not_empty'].includes(rule.operator),{message:"Tipo y subtipo solo admiten igualdad y vacío."});
 export const advancedFilterGroup=z.object({
   rules:z.array(advancedFilterRule).min(1).max(20)
 });
+const isRecord=(value:unknown):value is Record<string,unknown>=>typeof value==="object"&&value!==null;
+/**
+ * Spec 111 (§Mis negocios avanzado): saved views, presets and URLs written before 111 may filter on fields that no longer exist
+ * (management stage and type, priority, commercial profile, «quién cargó», «asignado a», «medio de contacto», last result, recurrent,
+ * attachment, «creado por», the old review mark). Drops those rules before validation, and a group left empty (an empty OR would match
+ * nothing); anything else malformed is left for the schema to reject. `removed` lets the caller say that some filters were removed.
+ */
+export function dropUnknownFilterRules({value}:{value:unknown}):{groups:unknown[];removed:boolean}{
+  let removed=false;
+  const groups=parseJsonArray(value).flatMap(group=>{
+    if(!isRecord(group)||!Array.isArray(group.rules))return [group];
+    const rules=group.rules.filter(rule=>!isRecord(rule)||typeof rule.field!=="string"||advancedFilterField.safeParse(rule.field).success);
+    if(rules.length===group.rules.length)return [group];
+    removed=true;
+    return rules.length?[{...group,rules}]:[];
+  });
+  return {groups,removed};
+}
+/** Filter groups as stored or sent: unknown-field rules are dropped first (see {@link dropUnknownFilterRules}). */
+export const filterGroupsSchema=(max:number)=>z.preprocess(value=>dropUnknownFilterRules({value}).groups,z.array(advancedFilterGroup).max(max));;
 export type AdvancedFilterRule=z.infer<typeof advancedFilterRule>;
 export type AdvancedFilterGroup=z.infer<typeof advancedFilterGroup>;
 export const schema=z.object({
@@ -78,7 +99,7 @@ export const schema=z.object({
   idExact:z.string().optional(),idMin:z.string().optional(),idMax:z.string().optional(),
   recurrent:z.enum(["true","false"]).optional(),
   notesMode:textMode.optional(),notesText:z.string().optional(),
-  filterGroups:jsonArraySchema(advancedFilterGroup),
+  filterGroups:filterGroupsSchema(100).default([]),
   inactiveDays:z.coerce.number().int().min(1).max(365).optional(),
   nextAction:z.enum(["with","without","overdue"]).optional(),
   sortBy:z.enum([
@@ -86,17 +107,22 @@ export const schema=z.object({
     "sitioWeb","urlGmap","perfilInstagram","perfilFacebook","perfilAirbnb","perfilBooking",
     "perfilTurismoEntreRios","origen","quienCargo","asignadoA","fechaCreacion","fechaUltimoContacto",
     "medioContactoPreferido","resultadoUltimoContacto","prioridad","fechaProximaAccion",
-    "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt"
+    "fuenteReferencia","clientePotencialRecurrente","archivoAdjunto","creadoPor","createdAt","updatedAt",
+    /* Spec 111 */"verified","noAnswerStreak"
   ]).optional(),
   sortDir:z.enum(["asc","desc"]).optional(),
   anchorAccountId:z.string().regex(/^[0-9]+$/).optional(),alignAnchorPage:z.preprocess(v=>v==='true'?true:v==='false'?false:v,z.boolean()).default(false),
-  page:z.coerce.number().int().min(1).default(1),pageSize:z.coerce.number().int().min(10).max(100).default(50)
+  page:z.coerce.number().int().min(1).default(1),pageSize:z.coerce.number().int().min(10).max(100).default(50),
+  /** Spec 111: admin export (up to 5000 rows, no paging); a seller gets 403. */exportAll:z.preprocess(v=>v==='true'?true:v==='false'?false:v,z.boolean()).default(false)
 });
-export type BusinessTableMetadata={accountTipos?:string[];accountSubtipos?:string[];canModify?:boolean;/** Opportunity rows: the business is archived, so the management is read-only for sellers. */accountArchived?:boolean;canModifyManagement?:boolean;nextActionTitle?:string|null;opportunityId?:string|null;opportunityCount?:number;contactCount?:number;commercialStatus?:"prospect"|"client";isClient?:boolean;businessStatus?:"new"|"reviewed"|"in_management"|"no_follow_up_scheduled"|"recontact"|"archived"|null;reviewStatus?:boolean;doNotContact?:boolean;businessRecontactAt?:string|null;referredToLeandro?:boolean;whatsapp?:string|null;contactPhone?:string|null;contactEmail?:string|null;opportunityValues?:Record<string,string[]>};
-export type OutputType={rows:(Selectable<Leads>&BusinessTableMetadata)[];total:number;page:number;pageSize:number;anchorPage?:number;boardTotals?:{open:number;won:number;lost:number;total:number;groups:{estado:string|null;managementType:string|null;count:number}[]};truncated?:boolean;filters:{
-  ciudades:string[];estados:string[];tipos:string[];businessStatuses:string[];asignados:string[];
-  suscripciones:string[];origenes:string[];quienesCargaron:string[];mediosContacto:string[];creadosPor:string[];
-}};
+/** What each row adds to the projection: stable business id, code, write permission and the «Último contacto» text. */
+export type BusinessTableMetadata={code:string;canModify:boolean;lastContactText:{line:string;detail:string|null}};
+/**
+ * Spec 111 response of the advanced list. The input schema still parses pre-111 set filters and sorts so saved views keep loading, and
+ * drops advanced-filter rules on removed fields before validation; the server says so with `removedLegacyFilters`.
+ */
+export type OutputType={rows:(BusinessListRow&BusinessTableMetadata)[];total:number;page:number;pageSize:number;anchorPage?:number;truncated?:boolean;removedLegacyFilters?:boolean;
+  filters:{ciudades:string[];tipos:string[];businessStatuses:BusinessStatus[];suscripciones:string[];origenes:string[]}};
 export const getLeads = async (input:z.input<typeof schema>): Promise<OutputType> => {
   const p=schema.parse(input); const qs=new URLSearchParams();
   Object.entries(p).forEach(([k,v])=>{

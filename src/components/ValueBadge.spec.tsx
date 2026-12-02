@@ -1,21 +1,13 @@
 import {describe,expect,it} from 'vitest';
 import {badgeTone,valueBadgeColors} from './ValueBadge';
 import {businessStatusLabels,businessStatuses} from '../helpers/businessStatus';
-import {managementStageCatalog,managementTypes} from '../helpers/businessManagement';
 
 describe('badgeTone',()=>{
  it('gives each business status its fixed semantic tone',()=>{
-  expect(businessStatuses.map(key=>badgeTone('status',businessStatusLabels[key]))).toEqual(['slate','sky','blue','orange','violet','slate']);
-  expect(badgeTone('status','Sin tarea agendada')).toBe('orange');
+  expect(businessStatuses.map(key=>badgeTone('status',businessStatusLabels[key]))).toEqual(['slate','sky','blue','violet','green','orange']);
  });
- it('does not paint a lost stage as success nor Revisado as danger',()=>{
-  expect(badgeTone('status','Cerrada perdida')).not.toBe('green');
-  expect(badgeTone('status','Cerrada perdida')).toBe('red');
-  expect(badgeTone('status','Revisado')).not.toBe('red');
- });
- it('derives every stage tone from its classification',()=>{
-  const expected={open:'blue',won:'green',lost:'red'};
-  for(const type of managementTypes)for(const stage of managementStageCatalog(type))expect(badgeTone('status',stage.label),`${type}:${stage.key}`).toBe(expected[stage.classification]);
+ it('gives retired management labels no semantic tone (spec 111)',()=>{
+  expect(['Cerrada perdida','Revisado','Sin tarea agendada'].map(value=>badgeTone('status',value))).toEqual(['slate','slate','slate']);
  });
  it('assigns stable value-dependent hues to non-semantic values',()=>{
   for(const category of ['city','person','subtype','contact','generic'] as const){expect(valueBadgeColors(category,'Colón')).toEqual(valueBadgeColors(category,'Colón'));expect(valueBadgeColors(category,'Colón')['--badge-h' as never]).not.toBe(valueBadgeColors(category,'Gualeguaychú')['--badge-h' as never]);}
@@ -28,9 +20,6 @@ describe('badgeTone',()=>{
   expect(valueBadgeColors('vertical','Alojamiento')).toEqual(valueBadgeColors('vertical','Alojamientos'));
   expect(valueBadgeColors('vertical','Gastronomía')).not.toEqual(valueBadgeColors('vertical','Alojamiento'));
   expect(valueBadgeColors('city','Gastronomía')).not.toEqual(valueBadgeColors('city','Colón'));
- });
- it('uses different hues for closed-won and closed-lost',()=>{
-  expect(valueBadgeColors('status','Cerrada ganada')['--badge-h' as never]).not.toBe(valueBadgeColors('status','Cerrada perdida')['--badge-h' as never]);
  });
  it('treats prototype property names as plain unknown values',()=>{
   for(const value of ['constructor','__proto__','toString','hasOwnProperty'])for(const category of ['status','city','generic'] as const){

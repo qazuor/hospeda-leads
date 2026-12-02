@@ -59,7 +59,7 @@ describe('channelRecipientChoice',()=>{
 });
 
 describe('confirmSendBlockReason',()=>{
- const message={channel:'whatsapp',leadId:'9',contactId:'7'},ok={account:{doNotContact:false,archivedAt:null,status:'reviewed'},message,restrictions:[],openManagementIds:['9']};
+ const message={channel:'whatsapp',contactId:'7'},ok={account:{doNotContact:false,archivedAt:null,status:'contacted'},message,restrictions:[]};
  it('allows confirming when nothing blocks the contact',()=>{
   expect(confirmSendBlockReason(ok)).toBe('');
  });
@@ -73,16 +73,12 @@ describe('confirmSendBlockReason',()=>{
   expect(confirmSendBlockReason({...ok,account:{archivedAt:new Date()}})).toContain('archivado');
   expect(confirmSendBlockReason({...ok,account:{status:'archived'}})).toContain('archivado');
  });
- it('blocks a closed management only when the open list is known',()=>{
-  expect(confirmSendBlockReason({...ok,openManagementIds:['10']})).toContain('cerrada');
-  expect(confirmSendBlockReason({...ok,openManagementIds:undefined})).toBe('');
+ it('blocks active restrictions on the person or the whole business for this channel',()=>{
+  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'whatsapp',contactId:'7',liftedAt:null}]})).toContain('restricción');
+  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'all',contactId:null,liftedAt:null}]})).toContain('restricción');
+  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'whatsapp',contactId:null,liftedAt:null}]})).toContain('restricción');
  });
- it('blocks active restrictions on the person, the management or the business for this channel',()=>{
-  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'whatsapp',contactId:'7',leadId:null,liftedAt:null}]})).toContain('restricción');
-  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'all',contactId:null,leadId:'9',liftedAt:null}]})).toContain('restricción');
-  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'whatsapp',contactId:null,leadId:null,liftedAt:null}]})).toContain('restricción');
- });
- it('ignores lifted restrictions, other channels, other people and other managements',()=>{
-  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'whatsapp',contactId:'7',liftedAt:new Date()},{channel:'email',contactId:'7'},{channel:'whatsapp',contactId:'8'},{channel:'whatsapp',contactId:null,leadId:'10'}]})).toBe('');
+ it('ignores lifted restrictions, other channels and other people',()=>{
+  expect(confirmSendBlockReason({...ok,restrictions:[{channel:'whatsapp',contactId:'7',liftedAt:new Date()},{channel:'email',contactId:'7'},{channel:'whatsapp',contactId:'8'},{channel:'email',contactId:null}]})).toBe('');
  });
 });

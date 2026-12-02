@@ -9,6 +9,7 @@ import {sentMatchesPrepared} from '../../userscript/src/textMatch';
 import type {Executor} from './communicationService';
 import type {User} from './User';
 import {autoRegisterEligibility} from './autoRegistration';
+import {notifyBusinessReplied} from './inboundNotice';
 
 export type UserscriptMessage={externalId:string;direction:'in'|'out';text:string;sentAt:string|null;author:string|null;media?:'document'|'image'|'video'|'audio'|null};
 export type UserscriptBatch={accountId:string;chat:{title:string;phone?:string|null};messages:UserscriptMessage[];automatic?:boolean};
@@ -43,7 +44,9 @@ async function registerInbound(e:Executor,b:UserscriptBatch,m:UserscriptMessage,
  const id=randomUUID(),method=codeFromTitle(b.chat.title)?'crm_code':'phone',contactId=await chatPerson(e,b);
  const inserted=await sql<{id:string}>`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,contact_id,match_method,from_address,from_name,text_body,headers,attachments,is_automatic,received_at,status,source,captured_by_email) VALUES(${id}::uuid,'whatsapp',${m.externalId},${b.accountId}::bigint,${contactId}::bigint,${method},${b.chat.phone??''},${m.author||b.chat.title},${m.text},'{}'::text::jsonb,'[]'::text::jsonb,false,${sentAt},'pending_review','userscript',${user.email}) ON CONFLICT(channel,external_id) DO NOTHING RETURNING id::text AS id`.execute(e);
  if(!inserted.rows[0])return (await existing(e,b,m))!;
- await communicationJournal(e,{accountId:b.accountId,leadId:null,entityType:'inbound',entityId:id,action:'inbound_received',actor:user,triggeredBy:'userscript',after:{channel:'whatsapp',externalId:m.externalId,status:'pending_review'}});
+ await communicationJournal(e,{accountId:b.accountId,entityType:'inbound',entityId:id,action:'inbound_received',actor:user,triggeredBy:'userscript',after:{channel:'whatsapp',externalId:m.externalId,status:'pending_review'}});
+ // Spec 111 §Avisos: a WhatsApp reply registered from the chat is «Un negocio te responde» for the business's responsible (once per inbound).
+ await notifyBusinessReplied(e,{inboundId:id});
  return {externalId:m.externalId,status:'created',kind:'inbound',id};
 }
 

@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
+import {shellStub} from './support/shell';
 
 test('model search ignores accents in name, vertical and profile while preserving ñ',async({page})=>{
  await page.setViewportSize({width:390,height:844});
@@ -9,10 +10,10 @@ test('model search ignores accents in name, vertical and profile while preservin
  await page.route('**/_api/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   const data=path.endsWith('/auth/session')?{user:{id:1,email:'admin@example.com',displayName:'Admin',role:'admin'}}:
-   path.endsWith('/settings')?{templates,users:[],cities:[],types:[],subtypes:[],authorizedEmails:[],opportunityStages:[]}:{};
+   path.endsWith('/settings')?{templates,users:[],cities:[],types:[],subtypes:[],authorizedEmails:[],opportunityStages:[]}:shellStub({pathname:path})??{};
   await route.fulfill({contentType:'application/json',body:superjson.stringify(data)});
  });
- await page.goto('/settings?section=templates');
+ await page.goto('/admin/settings?section=templates');
  await page.getByRole('button',{name:/^Elegir modelo/}).click();
  const search=page.getByPlaceholder('Buscar modelo…');
  for(const query of ['proposicion colon','PROPOSICIÓN COLÓN','Proposicio\u0301n Colo\u0301n','gastronomia','dueño']) {

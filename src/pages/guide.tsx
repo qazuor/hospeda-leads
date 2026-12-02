@@ -35,11 +35,11 @@ export default function GuidePage() {
     }
   }, [article.id]);
   return <><main className={styles.shell}>
-    <header className={styles.hero}><div className={styles.heroIcon}><BookOpen size={26}/></div><div><span className={styles.eyebrow}>AYUDA PARA EL TRABAJO DIARIO</span><h1>Usar Hospeda, paso a paso</h1><p>Qué hacer, cómo registrarlo y cuál es el siguiente paso. No necesitás experiencia con un CRM ni con gestiones.</p></div></header>
+    <header className={styles.hero}><div className={styles.heroIcon}><BookOpen size={26}/></div><div><span className={styles.eyebrow}>AYUDA PARA EL TRABAJO DIARIO</span><h1>Usar Hospeda, paso a paso</h1><p>Qué hacer, cómo registrarlo y cuál es el siguiente paso. No necesitás experiencia con un CRM.</p></div></header>
     <div className={styles.shortcuts} aria-label="Por dónde empezar">
-      <Link to={url('first', 'business')} onClick={() => setSearch('')}><strong>Quiero cargar un negocio</strong><span>Desde los datos hasta el primer contacto<ArrowRight size={16}/></span></Link>
+      <Link to={url('businesses', 'add-business')} onClick={() => setSearch('')}><strong>Quiero cargar un negocio</strong><span>Desde los datos hasta el primer contacto<ArrowRight size={16}/></span></Link>
       <Link to={url('start', 'routine')} onClick={() => setSearch('')}><strong>Quiero organizar mi día</strong><span>Qué revisar y cómo atender cada tarea<ArrowRight size={16}/></span></Link>
-      <Link to={url('example', 'full-example')} onClick={() => setSearch('')}><strong>Quiero llevar un negocio hasta una venta</strong><span>Desde cargarlo hasta cerrar y acompañar la venta<ArrowRight size={16}/></span></Link>
+      <Link to={url('example', 'full-example')} onClick={() => setSearch('')}><strong>Quiero llevar un negocio hasta una venta</strong><span>Desde cargarlo hasta que es cliente<ArrowRight size={16}/></span></Link>
     </div>
     <p className={styles.shortcutScrollHint}><ArrowRight size={14} aria-hidden="true"/>Deslizá para ver los otros recorridos</p>
     <section className={styles.searchBox} aria-label="Buscador de ayuda"><label htmlFor="guide-search"><Search size={18}/>¿Qué necesitás hacer?</label><div><Input id="guide-search" type="search" placeholder="Ej.: no respondió, entregar, borrador…" value={search} onChange={event => setSearch(event.target.value)}/>{search && <Button variant="outline" onClick={() => setSearch('')}>Limpiar búsqueda</Button>}</div></section>

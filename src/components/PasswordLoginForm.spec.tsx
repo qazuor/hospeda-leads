@@ -35,3 +35,18 @@ describe("PasswordLoginForm return url", () => {
     expect(screen.getByTestId("where").textContent).toBe("/");
   });
 });
+
+describe("PasswordLoginForm password reveal", () => {
+  beforeEach(() => { window.matchMedia = vi.fn().mockImplementation((query: string) => ({ matches: false, media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() })); });
+  it("the eye button shows and hides the typed password", () => {
+    // Arrange
+    render(<MantineProvider><MemoryRouter initialEntries={["/login"]}><Routes><Route path="/login" element={<PasswordLoginForm />} /></Routes></MemoryRouter></MantineProvider>);
+    const field = screen.getByPlaceholderText("••••••••") as HTMLInputElement;
+    // Act
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar contraseña" }));
+    // Assert
+    expect(field.type).toBe("text");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar contraseña" }));
+    expect(field.type).toBe("password");
+  });
+});

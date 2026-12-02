@@ -1,0 +1,53 @@
+import {classifyDuplicateQuery,isDncPhoneMatch,type DuplicateCandidate} from './businessDuplicateMatch';
+
+/**
+ * Spec 111 §Agregar negocio: pure rules of the screen (what the search text is, when to search, what each candidate offers and the
+ * texts of the block). The server repeats the duplicate check with the final data; this only decides what the screen shows.
+ */
+
+/** What the user typed in «Nombre, teléfono o Instagram». */
+export type SearchKind=ReturnType<typeof classifyDuplicateQuery>['mode'];
+
+/** Classifies the search text with the server rule (`classifyDuplicateQuery`): phone, email, Instagram or name. */
+export const searchKind=({q}:{q:string}):SearchKind=>classifyDuplicateQuery({q}).mode;
+
+/** Searches from 3 characters, or 6 digits when it is a phone. */
+export function canSearch({q}:{q:string}):boolean {
+ const text=q.trim();
+ return /^[\d\s()+\-./]+$/.test(text)?text.replace(/\D/g,'').length>=6:text.length>=3;
+}
+
+/** Instagram user without `@` nor the profile URL. */
+export const instagramUser=(q:string):string=>q.trim().replace(/^@/,'').replace(/^https?:\/\/(www\.)?instagram\.com\//i,'').replace(/[/?#].*$/,'');
+
+/** Step-2 prefill from the search: the name only when the text was a name; phone or Instagram in their own field. */
+export function prefillFromSearch({q}:{q:string}):{nombre:string;telefono:string;instagram:string} {
+ const kind=searchKind({q});
+ return {nombre:kind==='name'?q.trim():'',telefono:kind==='phone'?q.trim():'',instagram:kind==='instagram'?instagramUser(q):''};
+}
+
+/** «ya es tuyo», «a cargo de otro vendedor», «sin responsable», «archivado». Admins read the responsible's name. */
+export function relationLabel({candidate,admin}:{candidate:Pick<DuplicateCandidate,'relation'|'ownerName'>;admin:boolean}):string {
+ if(admin&&candidate.ownerName&&candidate.relation!=='archived')return candidate.relation==='mine'?'ya es tuyo':`a cargo de ${candidate.ownerName}`;
+ return {mine:'ya es tuyo',other:'a cargo de otro vendedor',unassigned:'sin responsable',archived:'archivado'}[candidate.relation];
+}
+
+const exactLabels={phone:'Mismo teléfono',whatsapp:'Mismo WhatsApp',instagram:'Mismo Instagram',email:'Mismo email'} as const;
+/** «Mismo teléfono / WhatsApp / Instagram / email» or, for a name, its `nameSimilarityScore` as «88% parecido». */
+export const matchLabel=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'score'>}):string=>candidate.reason!=='name'?exactLabels[candidate.reason]:`${candidate.score}% parecido`;
+
+/** Action of a candidate: open it (yours, or any for an admin), ask for it (another seller's) or ask to be assigned (unassigned/archived). */
+export function candidateAction({candidate,admin}:{candidate:Pick<DuplicateCandidate,'relation'|'doNotContact'|'reason'>;admin:boolean}):{kind:'open'}|{kind:'request';request:'transfer'|'assign';label:string}|{kind:'none'} {
+ if(admin||candidate.relation==='mine')return {kind:'open'};
+ if(isDncPhoneMatch({candidate}))return {kind:'none'};
+ return candidate.relation==='other'?{kind:'request',request:'transfer',label:'Pedir que me lo pasen'}:{kind:'request',request:'assign',label:'Pedir que me lo asignen'};
+}
+
+/** A candidate that may block creating: an exact match or a «casi igual» name. The server decides with the city; this is for highlighting. */
+export const isStrongMatch=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'nameMatch'>}):boolean=>candidate.reason!=='name'||candidate.nameMatch;
+
+/** Label of the create button: «Crear “Hostería del…” nuevo» (the text is cut at 18 characters). */
+export function createLabel({q}:{q:string}):string {
+ const text=q.trim();
+ return `Crear “${text.length>18?text.slice(0,17).trimEnd()+'…':text}” nuevo`;
+}

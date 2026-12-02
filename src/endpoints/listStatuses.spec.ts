@@ -4,11 +4,10 @@ vi.mock('../helpers/getServerUserSession',()=>session);
 vi.mock('../helpers/db',()=>({db:{}}));
 import {NotAuthenticatedError} from '../helpers/getSetServerSession';
 import {handle as leads} from './leads_GET';
-import {handle as stats} from './leads_stats_GET';
 import {handle as live} from './live_version_GET';
 const generic='No se pudo completar la acción. Intentá de nuevo.';
-const handlers=[['leads',leads,'http://x/_api/leads?entity=business'],['leads_stats',stats,'http://x/_api/leads_stats'],['live_version',live,'http://x/_api/live_version']] as const;
-describe('list/stats/live_version statuses',()=>{
+const handlers=[['leads',leads,'http://x/_api/leads?entity=business'],['live_version',live,'http://x/_api/live_version']] as const;
+describe('list/live_version statuses',()=>{
  for(const [name,handle,url] of handlers){
   const req=()=>new Request(url);
   it(`${name}: unauthenticated -> 401`,async()=>{

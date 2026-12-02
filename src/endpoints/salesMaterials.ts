@@ -20,13 +20,14 @@ export async function get(request:Request){try{
 export async function post(request:Request){try{const {user}=await getServerUserSession(request);return response(await mutateSalesMaterial(db,{input:salesMaterialMutation.parse(await body(request)),user}));}catch(e){return failure(e)}}
 /** POST /_api/sales_materials/upload_url: admin only; presigned PUT for the browser. */
 export async function uploadUrl(request:Request){try{const {user}=await getServerUserSession(request);return response(await createSalesMaterialUpload(db,{input:salesMaterialUploadInput.parse(await body(request)),user}));}catch(e){return failure(e)}}
-const fileQuery=z.object({versionId:z.string().uuid(),disposition:z.enum(['inline','attachment']).default('inline')});
+/** `download=1` (spec 111 D18 «Descargar», for «Para tus redes») serves the file as an attachment, like `disposition=attachment`. */
+const fileQuery=z.object({versionId:z.string().uuid(),disposition:z.enum(['inline','attachment']).default('inline'),download:z.enum(['0','1']).optional()});
 const page=(message:string,status:number)=>new Response(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Material de venta</title><p style="font:16px system-ui,sans-serif;margin:24px">${message.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</p></html>`,{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 /** GET /_api/sales_materials/file: any authenticated user; 302 to a 5-minute presigned GET (or the external URL). Errors are a small HTML page because it is opened as a link or media src. */
 export async function file(request:Request){try{
  const {user}=await getServerUserSession(request);
  const q=fileQuery.parse(Object.fromEntries(new URL(request.url).searchParams));
- const location=await salesMaterialFileLocation(db,{versionId:q.versionId,disposition:q.disposition,user});
+ const location=await salesMaterialFileLocation(db,{versionId:q.versionId,disposition:q.download==='1'?'attachment':q.disposition,user});
  return new Response(null,{status:302,headers:{Location:location,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
 }catch(e){return page(crmError(e),salesMaterialStatus(e))}}
 /** GET /_api/sales_materials/cover: any authenticated user; the cover bytes (at most 1 MB) through our server, cacheable per revision. */

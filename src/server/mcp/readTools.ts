@@ -1,16 +1,12 @@
 import type {Config} from './config';
 import {read} from './data';
-import {managementContract,page} from './contracts';
+import {page,registeredCommunicationContract,statusLabel} from './contracts';
 import {normalizedTextMatchSql,normalizedWordMatchSql} from './searchSql';
 import {phoneNationalKeys,phoneSignificantKeys} from '../../helpers/dataNormalization';
 import {instagramProfilePattern,normalizeInstagramUsername} from '../../helpers/instagramChat';
-import {inlineBadgeFields} from '../../helpers/inlineBadgeFields';
-import {containsAddress,redactStaffEmails,staffDomainsFromHost} from './privacy';
+import {businessStatusLabels,businessStatuses} from '../../helpers/businessStatus';
+import {redactJournalMetadata} from './privacy';
 
-/** Journal fields whose values identify staff: person badges plus legacy Spanish names. Their values are never returned. */
-/** Fail closed: any history value containing an email is redacted, whatever its field (current business emails stay visible in the business record). */
-const journalEmailPattern='[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+';
-export const journalPersonFields:readonly string[]=Object.freeze([...Object.entries(inlineBadgeFields).filter(([,meta])=>meta.category==='person').map(([key])=>key),'asignadoA','assigned_user_email']);
 
 const digits=(v:unknown)=>String(v??'').replace(/\D/g,'');
 const phoneQuery=(q:string)=>/^\+?[\d\s().-]+$/.test(q.trim())&&digits(q).length>=6;
@@ -32,32 +28,53 @@ export async function search(c:Config,q:string,limit:number,cursor:string,entity
  const businessMatch=fieldSearch(["a.nombre","a.ciudad","a.email","a.sitio_web"],["a.telefono","a.whatsapp"],["a.perfil_instagram"],term);
  const contactMatch=fieldSearch(["c.name","c.email"],["c.phone"],[],term);
  const businessEmailMatch=fieldSearch(['a.email'],[],[],term),businessWebsiteMatch=fieldSearch(['a.sitio_web'],[],[],term),contactEmailMatch=fieldSearch(['c.email'],[],[],term);
- const managementMatch=fieldSearch(["l.opportunity_name","l.contact_name"],[],[],term);
  const rows=await tx.unsafe(`SELECT * FROM (
-  SELECT 'business'::text AS type,1 AS type_rank,a.id::bigint AS sort_id,a.id::text AS id,NULL::text AS managementId,a.nombre AS name,a.ciudad AS city,
+  SELECT 'business'::text AS type,1 AS type_rank,a.id::bigint AS sort_id,a.id::text AS id,a.nombre AS name,a.ciudad AS city,
    CASE WHEN ${businessEmailMatch} THEN 'email' WHEN ${profileMatch('a.perfil_instagram',term)} THEN 'instagram' WHEN ${businessWebsiteMatch} THEN 'website' WHEN ${phone('a.telefono')} OR ${phone('a.whatsapp')} OR (${p} AND EXISTS(SELECT 1 FROM public.crm_contacts pc WHERE pc.account_id=a.id AND pc.deleted_at IS NULL AND ${phone('pc.phone')})) THEN 'phone' ELSE 'name' END AS matchedChannel,a.do_not_contact
    FROM public.crm_accounts a WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.archived_at IS NULL AND (${businessMatch} OR EXISTS(SELECT 1 FROM public.crm_contacts c WHERE c.account_id=a.id AND c.deleted_at IS NULL AND ${contactMatch}))
-  UNION ALL SELECT 'contact',2,c.id::bigint,c.id::text,NULL,a.nombre,a.ciudad,CASE WHEN ${contactEmailMatch} THEN 'email' WHEN ${phone('c.phone')} THEN 'phone' ELSE 'contact' END,a.do_not_contact FROM public.crm_contacts c JOIN public.crm_accounts a ON a.id=c.account_id WHERE c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.archived_at IS NULL AND ${contactMatch}
-  UNION ALL SELECT 'management',3,l.id::bigint,l.id::text,l.id::text,a.nombre,a.ciudad,'management',a.do_not_contact FROM public.leads l JOIN public.crm_accounts a ON a.id=l.account_id WHERE l.deleted_at IS NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.archived_at IS NULL AND ${managementMatch}
+  UNION ALL SELECT 'contact',2,c.id::bigint,c.id::text,a.nombre,a.ciudad,CASE WHEN ${contactEmailMatch} THEN 'email' WHEN ${phone('c.phone')} THEN 'phone' ELSE 'contact' END,a.do_not_contact FROM public.crm_contacts c JOIN public.crm_accounts a ON a.id=c.account_id WHERE c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.archived_at IS NULL AND ${contactMatch}
  ) hits WHERE $1::text IS NOT NULL AND $2::text IS NOT NULL AND (type_rank,sort_id)>($3::int,$4::bigint) AND ($5::text IS NULL OR type=$5) ORDER BY type_rank,sort_id LIMIT $6`,[`%${term}%`,term,rank,id,entity??null,limit+1]);
- const items=rows.map((r:Record<string,unknown>)=>({type:r.type,id:String(r.id),managementId:r.managementid===null?null:String(r.managementid),name:r.name,city:r.city,matchedChannel:r.matchedchannel,doNotContact:Boolean(r.do_not_contact)}));return page(items,limit,r=>`${r.type==='business'?1:r.type==='contact'?2:3}:${r.id}`);
+ const items=rows.map((r:Record<string,unknown>)=>({type:r.type,id:String(r.id),name:r.name,city:r.city,matchedChannel:r.matchedchannel,doNotContact:Boolean(r.do_not_contact)}));return page(items,limit,r=>`${r.type==='business'?1:2}:${r.id}`);
 });}
-export async function businessManagements(c:Config,businessId:string,includeClosed:boolean,cursor:string,limit:number){return read(c,async tx=>{
- const acct=await tx`SELECT id,do_not_contact,merged_into_id FROM public.crm_accounts WHERE id=${businessId} AND deleted_at IS NULL`;if(!acct.length)return {found:false};if(acct[0]!.merged_into_id)return {found:false,reason:'merged',mergedIntoId:String(acct[0]!.merged_into_id)};
- const rows=await tx`SELECT l.id::text,l.opportunity_name,l.management_type,l.tipo,l.estado,l.created_at,s.classification,u.id::text AS owner_id,u.display_name AS owner_name FROM public.leads l LEFT JOIN public.crm_stages s ON s.name=l.estado LEFT JOIN public.users u ON u.email=l.assigned_user_email WHERE l.account_id=${businessId} AND l.deleted_at IS NULL AND l.id>${cursor} AND (${includeClosed} OR s.classification='open') ORDER BY l.id LIMIT ${limit+1}`;
- const items=rows.map((r:Record<string,unknown>)=>({...managementContract(r),doNotContact:Boolean(acct[0]!.do_not_contact)}));return {found:true,...page(items,limit,r=>String(r.id))};
+const accountGate=async(tx:Parameters<Parameters<typeof read>[1]>[0],businessId:string)=>{const [acct]=await tx`SELECT id,do_not_contact,merged_into_id FROM public.crm_accounts WHERE id=${businessId} AND deleted_at IS NULL`;if(!acct)return {gate:{found:false} as const};if(acct.merged_into_id)return {gate:{found:false,reason:'merged',mergedIntoId:String(acct.merged_into_id)} as const};return {doNotContact:Boolean(acct.do_not_contact)};};
+const dueTime=(value:unknown)=>value?new Date(String(value)).toLocaleTimeString('en-GB',{timeZone:'America/Argentina/Buenos_Aires',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):null;
+
+/** Spec 111: the tasks of one business (pending by due date, or done/cancelled most recent first), with kind and origin. Keyset on id within each status order is unstable, so pages use OFFSET. */
+export async function businessTasks(c:Config,input:{businessId:string;status:'pending'|'done';cursor:string;limit:number}){return read(c,async tx=>{
+ const gate=await accountGate(tx,input.businessId);if('gate' in gate)return gate.gate;
+ const offset=Number(input.cursor),pending=input.status==='pending';
+ const rows=await tx`SELECT t.id::text,t.title,w.name AS type,t.kind,t.origin,t.status,t.due_date::text AS due_date,t.due_at,t.completed_at,u.id::text AS owner_id,u.display_name AS owner_name FROM public.crm_tasks t LEFT JOIN public.crm_work_types w ON w.id=t.type_id LEFT JOIN public.users u ON u.email=t.assigned_user_email
+  WHERE t.account_id=${input.businessId} AND t.deleted_at IS NULL AND (${pending} AND t.status='pending' OR NOT ${pending} AND t.status<>'pending')
+  ORDER BY CASE WHEN ${pending} THEN t.due_date END,CASE WHEN ${pending} THEN t.due_at END NULLS LAST,CASE WHEN NOT ${pending} THEN coalesce(t.completed_at,t.due_date::timestamptz) END DESC NULLS LAST,t.id OFFSET ${offset} LIMIT ${input.limit+1}`;
+ const items=rows.map((r:Record<string,unknown>)=>({id:String(r.id),title:r.title,type:r.type??null,kind:r.kind,origin:r.origin,status:r.status,dueDate:r.due_date,dueTime:dueTime(r.due_at),completedAt:r.completed_at??null,ownerId:r.owner_id===null?null:String(r.owner_id),ownerName:r.owner_name??null,untrusted:true}));
+ return {found:true,doNotContact:gate.doNotContact,...page(items,input.limit,r=>String(offset+items.indexOf(r)+1))};
 });}
-export async function getManagement(c:Config,id:string,cursor:string,limit:number){return read(c,async tx=>{
- const rows=await tx`SELECT l.id::text,l.account_id::text,l.opportunity_name,l.management_type,l.tipo,l.estado,l.created_at,s.classification,a.do_not_contact,a.merged_into_id,u.id::text AS owner_id,u.display_name AS owner_name FROM public.leads l JOIN public.crm_accounts a ON a.id=l.account_id LEFT JOIN public.crm_stages s ON s.name=l.estado LEFT JOIN public.users u ON u.email=l.assigned_user_email WHERE l.id=${id} AND l.deleted_at IS NULL AND a.deleted_at IS NULL`;
- if(!rows.length)return {found:false};const r=rows[0]!;if(r.merged_into_id)return {found:false,reason:'merged',mergedIntoId:String(r.merged_into_id)};
- const staff=await tx`SELECT email FROM public.users WHERE email IS NOT NULL`;
- const staffIdentity={emails:staff.map((row:Record<string,unknown>)=>String(row.email)),domains:staffDomainsFromHost(new URL(c.origin).host)};
- const events=await tx`SELECT id,action,field_name,CASE WHEN redacted THEN NULL WHEN length(old_value)>500 THEN left(old_value,500) ELSE old_value END AS old_value,CASE WHEN redacted THEN NULL WHEN length(new_value)>500 THEN left(new_value,500) ELSE new_value END AS new_value,redacted,NOT redacted AND (length(old_value)>500 OR length(new_value)>500) AS truncated,created_at,actor_name FROM (SELECT id::text AS id,id AS sort_id,action,field_name,old_value,new_value,created_at,actor_name,(coalesce(field_name ~* '(assign|owner|seller|user|actor)',false) OR field_name=ANY(${tx.array([...journalPersonFields])}) OR coalesce(old_value,'') ~ ${journalEmailPattern} OR coalesce(new_value,'') ~ ${journalEmailPattern}) AS redacted FROM public.lead_journal WHERE lead_id=${id} AND (${cursor}='0' OR id<${cursor})) j ORDER BY sort_id DESC LIMIT ${limit+1}`;
- const items=events.slice(0,limit).map((event:Record<string,unknown>)=>({...(containsAddress(event.old_value)||containsAddress(event.new_value)?{...event,old_value:null,new_value:null,redacted:true,truncated:false}:{...event,old_value:redactStaffEmails(event.old_value,staffIdentity),new_value:redactStaffEmails(event.new_value,staffIdentity)}),untrusted:true}));return {found:true,management:managementContract(r as Record<string,unknown>),businessId:String(r.account_id),doNotContact:Boolean(r.do_not_contact),journal:{items,nextCursor:events.length>limit?String(events[limit-1]!.id):null}};
+
+/** Journal actions of the business status and its «Verificado» mark (migration 068). */
+export const statusJournalActions:readonly string[]=Object.freeze(['business_status_changed','converted_to_client','client_unmarked','business_verified','business_unverified']);
+
+/**
+ * Spec 111: how the business got to its status, newest first: the status changes of the commercial journal (with origin and cause) and the
+ * registered communications («Registrar comunicación»: how and outcome). Staff emails are never returned; metadata is redacted fail closed.
+ */
+export async function businessStatusHistory(c:Config,input:{businessId:string;cursor:string;limit:number}){return read(c,async tx=>{
+ const gate=await accountGate(tx,input.businessId);if('gate' in gate)return gate.gate;
+ const offset=Number(input.cursor);
+ const rows=await tx`SELECT * FROM (
+  SELECT 'status_change'::text AS type,'j'||j.id::text AS id,j.created_at AS date,j.action,j.actor_name,j.metadata,NULL::text AS how,NULL::text AS outcome,0 AS kind FROM public.crm_commercial_journal j WHERE j.account_id=${input.businessId} AND j.action=ANY(${tx.array([...statusJournalActions])})
+  UNION ALL
+  SELECT 'registered_communication','a'||a.id::text,a.occurred_at,NULL,u.display_name,NULL::jsonb,a.how,a.outcome,1 FROM public.crm_activities a LEFT JOIN public.users u ON u.email=a.actor_email WHERE a.account_id=${input.businessId} AND a.deleted_at IS NULL AND a.how IS NOT NULL
+ ) events ORDER BY date DESC,kind,id OFFSET ${offset} LIMIT ${input.limit+1}`;
+ const items=rows.map((r:Record<string,unknown>)=>{
+  if(r.type==='registered_communication')return {type:r.type,id:String(r.id),date:r.date,actorName:r.actor_name??null,...registeredCommunicationContract(r)};
+  const metadata=redactJournalMetadata(r.metadata),before=(metadata.before??{}) as Record<string,unknown>,after=(metadata.after??{}) as Record<string,unknown>;
+  return {type:r.type,id:String(r.id),date:r.date,action:r.action,actorName:r.actor_name??null,before:{status:before.status??null,statusLabel:statusLabel(before.status),...('verified_at' in before?{verifiedAt:before.verified_at}:{})},after:{status:after.status??null,statusLabel:statusLabel(after.status),...('verified_at' in after?{verifiedAt:after.verified_at}:{})},origin:metadata.origin??null,cause:metadata.cause??null,actorRole:metadata.actor_role??null};
+ });
+ return {found:true,doNotContact:gate.doNotContact,...page(items,input.limit,r=>String(offset+items.indexOf(r)+1)),notice:'Cambios de estado del negocio y comunicaciones registradas. Abrir un canal o preparar un borrador no figura acá ni prueba contacto. Los emails del equipo se omiten.'};
 });}
 export async function catalogs(c:Config,name:string,includeInactive=false){return read(c,async tx=>{
- const data=name==='stages'?await tx`SELECT name AS id,coalesce(display_name,name) AS label,active,management_type AS role,classification FROM public.crm_stages WHERE (${includeInactive} OR active) ORDER BY sort_order,name`
- :name==='reasons'?await tx`SELECT management_type||':'||outcome_key||':'||reason_key AS id,name AS label,active,management_type AS role,outcome_key AS classification FROM public.crm_management_reasons WHERE (${includeInactive} OR active) ORDER BY management_type,outcome_key,reason_key`
+ // Spec 111: the business statuses are a fixed list in code (migration 068 CHECK), not a table.
+ const data=name==='statuses'?businessStatuses.map(status=>({id:status,label:businessStatusLabels[status],active:true}))
  :name==='verticals'?await tx`SELECT name AS id,name AS label,active FROM public.crm_verticals WHERE (${includeInactive} OR active) ORDER BY sort_order,name`
  :await tx`SELECT id::text,display_name AS label,role,(deactivated_at IS NULL) AS active FROM public.users WHERE (${includeInactive} OR deactivated_at IS NULL) ORDER BY display_name`;
  return {catalog:name,items:data.map((r:Record<string,unknown>)=>({...r,active:r.active??true}))};

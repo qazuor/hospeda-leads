@@ -7,16 +7,15 @@ describe('tones',()=>{
   expect(actual).toEqual([217,91]);
  });
  it('maps business status labels to the approved tones',()=>{
-  const actual=['Nuevo','Revisado','En gestión','Sin tarea agendada','Recontactar','Archivado'].map(toneOfStatus);
-  expect(actual).toEqual(['slate','sky','blue','orange','violet','slate']);
+  const actual=['Nuevo','Contactado','Interesado','Vendido · por confirmar','Cliente','No le interesa','Archivado'].map(toneOfStatus);
+  expect(actual).toEqual(['slate','sky','blue','violet','green','orange','slate']);
  });
- it('maps priority and review values semantically',()=>{
-  const actual=[toneOfValue('priority','alta'),toneOfValue('priority','media'),toneOfValue('priority','baja'),toneOfValue('review','Revisado'),toneOfValue('review','No revisado')];
-  expect(actual).toEqual(['red','orange','green','green','sky']);
+ it('maps priority values semantically',()=>{
+  const actual=[toneOfValue('priority','alta'),toneOfValue('priority','media'),toneOfValue('priority','baja')];
+  expect(actual).toEqual(['red','orange','green']);
  });
- it('maps closed stages by their won or lost classification',()=>{
-  const actual=[toneOfStatus('Cerrada ganada'),toneOfStatus('Cerrada perdida')];
-  expect(actual).toEqual(['green','red']);
+ it('gives retired labels no special tone (spec 111)',()=>{
+  expect(['Revisado','En gestión','Cerrada ganada'].map(toneOfStatus)).toEqual(['slate','slate','slate']);
  });
  it('falls back to slate for unknown values, categories and prototype keys',()=>{
   const actual=[toneOfStatus('constructor'),toneOfStatus('__proto__'),toneOfStatus('Inexistente'),toneOfValue('review','Otro'),toneOfValue('priority','urgente'),toneOfValue('vertical','Hotel')];

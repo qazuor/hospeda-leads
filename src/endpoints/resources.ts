@@ -1,5 +1,5 @@
 import {searchSql} from '../helpers/searchSql';
-import {CrmForbidden,assertBusinessAccess,assertLeadAccess} from '../helpers/crmPermissions';
+import {CrmForbidden,assertBusinessAccess} from '../helpers/crmPermissions';
 import {sql} from 'kysely';import superjson from 'superjson';import {z} from 'zod';
 import {db} from '../helpers/db';import {getServerUserSession} from '../helpers/getServerUserSession';import {NotAuthenticatedError} from '../helpers/getSetServerSession';import {crmError,fallbackStatus} from '../helpers/crmErrors';
 import {CommunicationForbidden,CommunicationConflict,communicationConfig} from '../helpers/communicationService';import {documentFor,mutateResource} from '../helpers/resourceService';import {resourceMutation,type ResourceDocument,type ResourceVersion,type ResourceLink} from './resources.schema';
@@ -8,23 +8,14 @@ const failure=(e:unknown)=>response({error:crmError(e)},e instanceof NotAuthenti
 export async function get(request:Request){try{
  const {user}=await getServerUserSession(request);
  const params=new URL(request.url).searchParams;
- const accountId=params.get('accountId'),leadId=params.get('leadId');
+ const accountId=params.get('accountId');
  if(accountId){z.string().regex(/^[1-9]\d*$/).parse(accountId);await assertBusinessAccess(db,accountId,user);}
- if(leadId){
-  z.string().regex(/^[1-9]\d*$/).parse(leadId);
-  if(!accountId)throw new Error('Seleccioná negocio');
-  const lead=await assertLeadAccess(db,leadId,user);
-  if(String(lead.accountId)!==accountId)throw new Error('La gestión no corresponde al negocio');
- }
  const search=z.string().max(200).parse(params.get('search')??'');
  const rows=(await sql<ResourceDocument>`
   SELECT d.* FROM crm_documents d WHERE d.deleted_at IS NULL
   -- The old library (library=true without an account) is no longer listed: spec 89 replaced it with sales material. Rows stay in the database.
   AND (d.account_id=${accountId}::bigint
-   OR EXISTS(SELECT 1 FROM crm_document_links l WHERE l.document_id=d.id AND l.account_id=${accountId}::bigint
-    AND (${user.role==='admin'} OR l.lead_id IS NULL OR EXISTS(SELECT 1 FROM leads cl WHERE cl.id=l.lead_id AND cl.deleted_at IS NULL))))
-  AND (${leadId}::bigint IS NULL OR d.lead_id=${leadId}::bigint
-   OR EXISTS(SELECT 1 FROM crm_document_links l WHERE l.document_id=d.id AND l.account_id=${accountId}::bigint AND l.lead_id=${leadId}::bigint))
+   OR EXISTS(SELECT 1 FROM crm_document_links l WHERE l.document_id=d.id AND l.account_id=${accountId}::bigint))
   AND ${searchSql("d.title",search)} ORDER BY d.updated_at DESC LIMIT 200
  `.execute(db)).rows;
  const documents:ResourceDocument[]=[];
@@ -35,11 +26,11 @@ export async function get(request:Request){try{
     FROM crm_document_versions WHERE document_id=${d.id}::uuid
     AND (${user.role==='admin'||d.ownerEmail===user.email||!d.library||d.status!=='approved'} OR approved_at IS NOT NULL)
     ORDER BY version DESC`.execute(db),
-   accountId?sql<ResourceLink>`SELECT l.lead_id,l.activity_id,ld.opportunity_name AS lead_name,a.title AS activity_title
-    FROM crm_document_links l LEFT JOIN leads ld ON ld.id=l.lead_id
+   accountId?sql<ResourceLink>`SELECT l.activity_id,a.title AS activity_title
+    FROM crm_document_links l
     LEFT JOIN crm_activities a ON a.id=l.activity_id AND a.deleted_at IS NULL
     WHERE l.document_id=${d.id}::uuid AND l.account_id=${accountId}::bigint
-    AND (${user.role==='admin'} OR l.lead_id IS NULL OR ld.deleted_at IS NULL) ORDER BY l.id`.execute(db):Promise.resolve({rows:[]})
+    ORDER BY l.id`.execute(db):Promise.resolve({rows:[]})
   ]);
   documents.push({...d,versions:versionsResult.rows,links:linksResult.rows});
  }catch(e){if(!(e instanceof CommunicationForbidden)&&!(e instanceof CrmForbidden))throw e;}}

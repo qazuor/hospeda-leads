@@ -15,7 +15,7 @@ const VOS_MARKERS = /\b(tenés|querés|podés|pasás|creás|cargues|pudiste|tu|t
 const USTEDES_MARKERS = /\b(les|ustedes|tienen|pueden|quieren|pudieron|carguen)\b/i;
 
 const render = (template: (typeof MESSAGE_CATALOG_TEMPLATES)[number], { profile, contact, city, type, accountId = 7, variation = 0 }: { profile: string | null; contact: string; city: string; type: string; accountId?: number; variation?: number }) => {
-  const context = buildMessageTemplateContext({ accountId, contactId: contact ? 3 : null, name: 'Cabañas del Río', contact, city, type, sender: 'Leandro Pérez', senderShort: 'Leo', senderEmail: 'leo@hospeda.com.ar', managementType: template.managementType, commercialProfile: profile, channel: template.channel, purpose: template.purpose, variation });
+  const context = buildMessageTemplateContext({ accountId, contactId: contact ? 3 : null, name: 'Cabañas del Río', contact, city, type, sender: 'Leandro Pérez', senderShort: 'Leo', senderEmail: 'leo@hospeda.com.ar', commercialProfile: profile, channel: template.channel, purpose: template.purpose, variation });
   return { subject: template.subject ? renderMessageTemplate(template.subject, context) : '', body: htmlToPlainText(renderMessageTemplate(template.body, context)) };
 };
 
@@ -129,11 +129,11 @@ describe('message catalog', () => {
     expect(new Set([0, 1, 2, 3].map(variation => render(template, { profile: 'Independiente', contact: 'Ana', city: 'Colón', type: 'Alojamientos', variation }).body)).size).toBeGreaterThan(1);
   });
 
-  it('only offers each template for its own purpose and management type', () => {
+  it('only offers each template for its own purpose (the legacy management type no longer filters, spec 111)', () => {
     const verification = MESSAGE_CATALOG_TEMPLATES.filter(template => templateCompatibility({ ...template, vertical: null, commercialProfile: null }, { channel: 'whatsapp', purpose: 'verification' }) === null);
     expect(verification.map(template => template.name)).toEqual(['Verificación del negocio · WhatsApp']);
-    const partner = MESSAGE_CATALOG_TEMPLATES.filter(template => templateCompatibility({ ...template, vertical: null, commercialProfile: null }, { channel: 'email', purpose: 'first_contact', managementType: 'partner' }) === null);
-    expect(partner.map(template => template.name)).toEqual(['Primer contacto · Aliados · Email']);
+    const firstContact = MESSAGE_CATALOG_TEMPLATES.filter(template => templateCompatibility({ ...template, vertical: null, commercialProfile: null }, { channel: 'email', purpose: 'first_contact' }) === null);
+    expect(firstContact.map(template => template.name)).toEqual(['Primer contacto · Verticales principales · Email', 'Primer contacto · Aliados · Email', 'Primer contacto · Proveedores · Email', 'Primer contacto · Editores · Email']);
   });
 
   it('builds migration rows with vertical targeting without writing a migration artifact', () => {
