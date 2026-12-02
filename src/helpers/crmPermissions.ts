@@ -3,22 +3,28 @@ import type {DB} from './schema';
 import {DO_NOT_CONTACT_READ_ONLY,DO_NOT_CONTACT_RECORD_DENIED,canRecordDoNotContact} from './doNotContactPermission';
 
 type Actor = {email:string; role:'admin'|'user'};
-type AccountAccess = {assignedUserEmail:string|null; archivedAt?:unknown; deletedAt?:unknown; mergedIntoId?:unknown; doNotContact?:unknown};
+type AccountAccess = {assignedUserEmail:string|null; referredToLeandro?:unknown; referredOriginalOwnerEmail?:string|null; archivedAt?:unknown; deletedAt?:unknown; mergedIntoId?:unknown; doNotContact?:unknown};
 type Executor = Kysely<DB>|Transaction<DB>;
 
+/** Permission failure; endpoints map it to HTTP 403 with its message. */
 export class CrmForbidden extends Error {}
+
+/**
+ * Spec 111 permission matrix: a business is the seller's own when she is its responsible, or its original owner while it is referred to
+ * Leandro (`effectiveSellerEmail`). Ownership never depends on tasks or communications.
+ */
+export function isOwnBusiness(user:Actor|undefined, account:AccountAccess|undefined):boolean {
+  if(!user||!account||!user.email)return false;
+  return account.assignedUserEmail===user.email || (!!account.referredToLeandro && account.referredOriginalOwnerEmail===user.email);
+}
 
 /** Decision 1C: a No contactar business is read-only for its responsible seller; only an admin modifies it (and lifts the block). */
 export function canModifyBusiness(user:Actor|undefined, account:AccountAccess|undefined):boolean {
   return !!user && !!account && !account.deletedAt && !account.mergedIntoId &&
-    (user.role==='admin' || (!account.archivedAt && !account.doNotContact && account.assignedUserEmail===user.email));
+    (user.role==='admin' || (!account.archivedAt && !account.doNotContact && isOwnBusiness(user,account)));
 }
 
-export function canModifyManagement(user:Actor|undefined, lead:{assignedUserEmail:string|null;deletedAt?:unknown}|undefined, account:AccountAccess|undefined):boolean {
-  return !!user && !!lead && !!account && !lead.deletedAt && !account.deletedAt && !account.mergedIntoId &&
-    (user.role==='admin' || (!account.archivedAt && !account.doNotContact && lead.assignedUserEmail===user.email));
-}
-
+/** Strict read guard used by every write path: trashed businesses are closed to everyone, archived ones to sellers. */
 export function assertAccountReadable(user:Actor, account:AccountAccess):void {
   if(account.deletedAt)throw new CrmForbidden('Este negocio está en la papelera. Restauralo antes de consultar o modificar sus datos.');
   if(account.archivedAt && user.role!=='admin')throw new CrmForbidden('Solo un administrador puede consultar negocios archivados.');
@@ -31,7 +37,7 @@ export function assertAccountReadable(user:Actor, account:AccountAccess):void {
  */
 export function assertAccountViewable(user:Actor, account:AccountAccess):void {
   if(account.archivedAt && !account.deletedAt && user.role!=='admin'){
-    if(account.assignedUserEmail!==user.email)throw new CrmForbidden('Este negocio está archivado. Solo su responsable o un administrador puede consultarlo.');
+    if(!isOwnBusiness(user,account))throw new CrmForbidden('Este negocio está archivado. Solo su responsable o un administrador puede consultarlo.');
     return;
   }
   assertAccountReadable(user, account);
@@ -39,6 +45,7 @@ export function assertAccountViewable(user:Actor, account:AccountAccess):void {
 
 const archivedWriteMessage='Este negocio está archivado. Solo un administrador puede modificarlo.';
 
+/** Write guard: archived and No contactar are admin-only, trashed and merged are closed, and only the owner or an admin modifies. */
 export function assertAccountWritable(user:Actor, account:AccountAccess):void {
   if(account.archivedAt && !account.deletedAt && user.role!=='admin')throw new CrmForbidden(archivedWriteMessage);
   if(account.doNotContact && !account.deletedAt && user.role!=='admin')throw new CrmForbidden(DO_NOT_CONTACT_READ_ONLY);
@@ -46,31 +53,14 @@ export function assertAccountWritable(user:Actor, account:AccountAccess):void {
   if(!canModifyBusiness(user, account))throw new CrmForbidden('Solo el responsable del negocio o un administrador puede modificarlo.');
 }
 
-/** Decision 8A: owner/admin, or a seller with an open management on a live (not archived, deleted, merged or No contactar) business. Only phone, email, WhatsApp and persons are editable that way; callers enforce the whitelist. */
-export function canEditBusinessContactData(user:Actor|undefined, account:AccountAccess|undefined, hasOpenManagement:boolean):boolean {
-  return canModifyBusiness(user,account) || (!!user && !!account && hasOpenManagement && !account.archivedAt && !account.deletedAt && !account.mergedIntoId && !account.doNotContact);
+/** Spec 111 (D9): the contact data and persons of a business are edited by its owner or an admin; a seller never needs another link to it. */
+export function canEditBusinessContactData(user:Actor|undefined, account:AccountAccess|undefined):boolean {
+  return canModifyBusiness(user,account);
 }
 
-/** Ids of the not deleted, open-stage managements of a business assigned to this seller (the "responsible seller" of a management is leads.assigned_user_email). */
-export async function openManagementLeadIds(executor:Executor, accountId:string, email:string):Promise<string[]> {
-  const rows=(await sql<{id:string}>`SELECT l.id FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.account_id=${accountId} AND l.assigned_user_email=${email} AND l.deleted_at IS NULL AND s.classification='open' ORDER BY l.id`.execute(executor)).rows;
-  return rows.map(r=>String(r.id));
-}
-
-export async function hasOpenManagement(executor:Executor, accountId:string, email:string):Promise<boolean> {
-  return (await openManagementLeadIds(executor,accountId,email)).length>0;
-}
-
-/**
- * Write guard for the contact data of a business (decision 8A). Returns scope `full` for owner/admin and `open_management` (with the
- * management ids, for the audit) for a seller who only has an open management. Everything else throws exactly like assertAccountWritable,
- * so archived, trashed and merged businesses and sellers without an open management stay rejected. Never widens any other guard.
- */
-export async function assertContactDataWritable(executor:Executor, user:Actor, account:AccountAccess&{id:unknown}):Promise<{scope:'full'|'open_management';leadIds:string[]}> {
-  if(canModifyBusiness(user,account)){assertAccountWritable(user,account);return {scope:'full',leadIds:[]};}
-  const leadIds=account.archivedAt||account.deletedAt||account.mergedIntoId||account.doNotContact?[]:await openManagementLeadIds(executor,String(account.id),user.email);
-  if(!canEditBusinessContactData(user,account,leadIds.length>0)){assertAccountWritable(user,account);throw new CrmForbidden('Solo el responsable del negocio o un administrador puede modificarlo.');}
-  return {scope:'open_management',leadIds};
+/** Write guard for the contact data of a business: exactly `assertAccountWritable` (archived, trashed, merged, No contactar and other sellers rejected). */
+export function assertContactDataWritable(user:Actor, account:AccountAccess):void {
+  assertAccountWritable(user,account);
 }
 
 /** Locks business rows FOR UPDATE in ascending id order so transactions locking several businesses cannot deadlock each other. */
@@ -88,24 +78,10 @@ export async function assertBusinessAccess(executor:Executor, accountId:string, 
   return account;
 }
 
-export async function assertLeadAccess(executor:Executor, leadId:string, user:Actor, write=false) {
-  let lead=await executor.selectFrom('leads').selectAll().where('id','=',leadId).executeTakeFirstOrThrow();
-  const account=await assertBusinessAccess(executor,String(lead.accountId),user,false,write);
-  if(write)lead=await executor.selectFrom('leads').selectAll().where('id','=',leadId).where('accountId','=',account.id).forUpdate().executeTakeFirstOrThrow();
-  if(write && account.archivedAt && user.role!=='admin')throw new CrmForbidden(archivedWriteMessage);
-  if(write && account.doNotContact && user.role!=='admin')throw new CrmForbidden(DO_NOT_CONTACT_READ_ONLY);
-  if(lead.deletedAt && (write || user.role!=='admin'))throw new CrmForbidden('Esta gestión está en la papelera. Solo un administrador puede consultarla; restaurala antes de modificarla.');
-  if(write&&!canModifyManagement(user,lead,account))throw new CrmForbidden("Solo el responsable de esta gestión o un administrador puede modificarla.");
-  return lead;
-}
-
 /**
- * Server side of decision D1: recording «Pidió no ser contactado» (response_create / a response_correct that changes the category to it)
- * needs admin, the business responsible or the responsible of one of its not deleted managements. Reading the business is not enough.
- * Spec 104 D2 reuses it for adding a channel restriction, with its own `denied` message.
+ * Spec 111 (D9): recording «Pidió no ser contactado» (and, spec 104 D2, a channel restriction) needs an admin or the business owner.
+ * Reading the business is not enough. Callers still apply the trash/merge guards of their write path.
  */
-export async function assertCanRecordDoNotContact(executor:Executor, user:Actor, account:{id:unknown;assignedUserEmail:string|null}, denied:string=DO_NOT_CONTACT_RECORD_DENIED):Promise<void> {
-  if(user.role==='admin'||account.assignedUserEmail===user.email)return;
-  const owners=(await sql<{email:string}>`SELECT DISTINCT assigned_user_email AS email FROM leads WHERE account_id=${String(account.id)}::bigint AND deleted_at IS NULL AND assigned_user_email=${user.email}`.execute(executor)).rows.map(r=>r.email);
-  if(!canRecordDoNotContact({admin:false,userEmail:user.email,businessOwnerEmail:account.assignedUserEmail,managementOwnerEmails:owners}))throw new CrmForbidden(denied);
+export function assertCanRecordDoNotContact(user:Actor, account:AccountAccess, denied:string=DO_NOT_CONTACT_RECORD_DENIED):void {
+  if(!canRecordDoNotContact({admin:user.role==='admin',userEmail:user.email,businessOwnerEmail:account.assignedUserEmail,referredOriginalOwnerEmail:account.referredToLeandro?account.referredOriginalOwnerEmail:null}))throw new CrmForbidden(denied);
 }
