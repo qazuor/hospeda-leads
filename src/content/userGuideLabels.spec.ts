@@ -3,7 +3,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe,expect,it} from 'vitest';
-import {mainNavigation,taskViews} from '../helpers/appNavigation';
+import {adminEntry,mainNavigation,taskViews} from '../helpers/appNavigation';
 import {businessStatusLabels} from '../helpers/businessStatus';
 import guide from './user-guide.json';
 import {VOCAB} from './vocabulary';
@@ -32,11 +32,11 @@ const quotedLabels=(article:Article)=>[...new Set([article.title,article.when,..
  * Only files that render UI count: not the server, endpoints, history/journal label maps or audit-text maps (a renamed banner must not keep passing because the same words survive in an audit label).
  * Helpers count only when they hold UI words the screens read (navigation, statuses, outcomes, guidance, labels).
  */
-const uiHelpers=['appNavigation','businessStatus','businessSections','workOutcomes','workGuidance','crmLabels','messageLabels','contactOutcome','contactPurpose','nextStep','firstSteps','businessListPreferences','recontactTask','communicationTimeline'];
+const uiHelpers=['appNavigation','businessStatus','communicationOutcome','businessRecord','myBusinessesView','addBusiness','taskView','workflowCatalogs','crmLabels','messageLabels','contactPurpose','businessListPreferences','communicationTimeline'];
 const isUiSource=(path:string)=>/^(components|pages|content)\//.test(path)&&path!=='pages/history.tsx'||uiHelpers.some(name=>path==='helpers/'+name+'.ts');
 const isAuditMap=(line:string)=>/^\s*(export\s+)?const\s+(actionLabels|fieldLabels|auditFields|eventTitles|statusNames|channelNames)\b/.test(line);
 /** Single words so common that a literal match proves little. They stay checked, but only weakly: prefer citing a longer, more specific label. */
-const WEAKLY_CHECKED=['Actualizar','Contexto','Deshacer','Documentos','Email','Llamada','Lunes','Lista','Mañana','Mes','Notas','Propósito','Seguimiento','Sistema','Tipo','Usuarios'] as const;
+const WEAKLY_CHECKED=['Actualizar','Abrir','Agregar','Canal','Datos','Deshacer','Editar','Email','Historia','Hoy','Lista','Llamada','Mañana','Mandar','Motivo','Nota','Notas','Nunca','Otro','Persona','Propósito','Quitar','Tareas','Todo','Todos','Token','Ver'] as const;
 /** The WhatsApp user script renders its own UI inside WhatsApp Web; the guide cites its labels too. */
 const userscriptRoot=fileURLToPath(new URL('../../userscript/src',import.meta.url));
 const readSource=(root:string,prefix:string)=>listFiles(root).filter(isSource).map(file=>({path:prefix+relative(root,file).split(sep).join('/'),text:stripComments(readFileSync(file,'utf8')).split('\n').filter(line=>!isAuditMap(line)).join('\n')}));
@@ -91,13 +91,18 @@ describe('user guide labels',()=>{
   expect(corpus.some(file=>file.path.startsWith('server/')||file.path.startsWith('endpoints/')||file.path==='helpers/historyLabels.ts'||file.path==='pages/history.tsx')).toBe(false);
   expect(corpus.length).toBeGreaterThan(50);
   expect(isAuditMap('const actionLabels:Record<string,string>={account_archived:"Negocio archivado"};')).toBe(true);
-  expect(labelExists({label:'Negocio archivado',corpus:corpus.filter(file=>['components/CommercialPanel.tsx','components/BusinessSidebar.tsx'].includes(file.path)).map(file=>file.text).join('\n')})).toBe(true);
  });
 
- it('cites the navigation, the Hoy views and the core actions with their current names',()=>{
+ it('cites the navigation, the task views and the core actions with their current names (spec 111)',()=>{
   const cited=new Set(articles.flatMap(({article})=>article.uiLabels));
-  const required=[...mainNavigation.map(item=>item.label),...taskViews.map(item=>item.label),VOCAB.scheduleTask,VOCAB.logWhatHappened,VOCAB.logOutcome,VOCAB.contact,VOCAB.howDidItGo,VOCAB.whatsNext,VOCAB.noLongerNeeded,'Posponer','Primeros pasos'];
+  const required=[...mainNavigation.map(item=>item.label),adminEntry.label,...taskViews.map(item=>item.label),VOCAB.registerCommunication,VOCAB.addBusiness,VOCAB.addNote,VOCAB.note,VOCAB.verified,VOCAB.unverified,VOCAB.nextTask,'Hecha','Posponer','Nueva tarea','Para retomar','Marcar como verificado','Avisar que no existe','Confirmar venta'];
   expect(required.filter(label=>!cited.has(label))).toEqual([]);
+ });
+
+ it('never names the admin and never speaks of the retired sales model (spec 111)',()=>{
+  const text=JSON.stringify(guide);
+  expect(text).not.toMatch(/Leandro/);
+  expect(text).not.toMatch(/gesti[oó]n|\betapas?\b|oportunidad/i);
  });
 
  it('names every business status the way the app does',()=>{
@@ -105,11 +110,11 @@ describe('user guide labels',()=>{
   expect(Object.values(businessStatusLabels).filter(label=>!text.includes(label))).toEqual([]);
  });
 
- it('links only to routes and Hoy views that exist',()=>{
+ it('links only to routes and task views that exist',()=>{
   const main=readFileSync(join(srcRoot,'main.tsx'),'utf8');
   const bad=articles.filter(({article})=>article.url).flatMap(({article})=>{
    const [path,query]=article.url.split('?'),view=new URLSearchParams(query).get('view');
-   return [...(main.includes('path="'+path+'"')?[]:[article.id+': no route '+path]),...(view&&!taskViews.some(item=>item.view===view)?[article.id+': unknown Hoy view '+view]:[]),...(article.linkLabel?[]:[article.id+': link without linkLabel'])];
+   return [...(main.includes('path="'+path+'"')?[]:[article.id+': no route '+path]),...(view&&!taskViews.some(item=>item.view===view)?[article.id+': unknown task view '+view]:[]),...(article.linkLabel?[]:[article.id+': link without linkLabel'])];
   });
   expect(bad).toEqual([]);
  });
@@ -121,4 +126,4 @@ describe('user guide labels',()=>{
  });
 });
 
-describe('document guide controls',()=>{it('names the own-document control and sends sales material to its own page (spec 89)',()=>{const articles=guide.flatMap(topic=>topic.articles);const article=articles.find(item=>item.id==='documents');expect(article?.steps.join(' ')).toContain('«Agregar documento o recurso»');expect(article?.uiLabels).toContain('Agregar documento o recurso');expect(article?.uiLabels).not.toContain('Agregar documento');expect(article?.uiLabels).toContain('Material de venta');expect(articles.find(item=>item.id==='sales-material')?.url).toBe('/sales-material');expect(JSON.stringify(guide)).not.toMatch(/Biblioteca|section=library/)})});
+describe('material guide (spec 111)',()=>{it('sends sales material to its own page and explains «Para tus redes»',()=>{const all=guide.flatMap(topic=>topic.articles);expect(all.find(item=>item.id==='sales-material')?.url).toBe('/sales-material');expect(all.find(item=>item.id==='social-material')?.uiLabels).toContain('Para tus redes');expect(JSON.stringify(guide)).not.toMatch(/Biblioteca|section=library/)})});

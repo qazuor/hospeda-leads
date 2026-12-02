@@ -18,11 +18,17 @@ describe('HelpLink',()=>{
   expect(screen.getByText(HELP_HINTS.businesses)).toBeTruthy();
  });
  it('shows different text per placement while keeping the same guide link',()=>{
-  wrap(<><HelpLink topic="businessTasks" hint="scheduleTask"/><HelpLink topic="logResult" hint="logWhatHappened"/></>);
-  expect(screen.getByText(HELP_HINTS.scheduleTask)).toBeTruthy();
-  expect(screen.getByText(HELP_HINTS.logWhatHappened)).toBeTruthy();
-  expect(HELP_HINTS.scheduleTask).not.toBe(HELP_HINTS.logWhatHappened);
-  expect(screen.getAllByRole('link',{name:'Ver en la guía'}).map(a=>a.getAttribute('href'))).toEqual(['/guide#plan','/guide#record']);
+  wrap(<><HelpLink topic="salesMaterial" hint="messageMaterial"/><HelpLink topic="filters" hint="pinnedViews"/></>);
+  expect(screen.getByText(HELP_HINTS.messageMaterial)).toBeTruthy();
+  expect(screen.getByText(HELP_HINTS.pinnedViews)).toBeTruthy();
+  expect(HELP_HINTS.messageMaterial).not.toBe(HELP_HINTS.pinnedViews);
+  expect(screen.getAllByRole('link',{name:'Ver en la guía'}).map(a=>a.getAttribute('href'))).toEqual(['/guide#sales-material','/guide#advanced-list']);
+ });
+ it('points every topic at an article of the guide (spec 111)',async()=>{
+  const guide=(await import('../content/user-guide.json')).default;
+  const ids=new Set(guide.flatMap(topic=>topic.articles.map(article=>article.id)));
+  for(const topic of ['businesses','filters','tasks','inbox','myStats','analytics','history','archived','trash','templates','salesMaterial','settings','guide','inbound','userscript'] as const){wrap(<HelpLink topic={topic}/>);}
+  expect(screen.getAllByRole('link',{name:'Cómo funciona'}).map(a=>a.getAttribute('href')!.replace('/guide#','')).filter(id=>!ids.has(id))).toEqual([]);
  });
  it('keeps one distinct, non-empty text per hint key',()=>{
   const texts=Object.values(HELP_HINTS);
