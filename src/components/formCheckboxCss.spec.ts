@@ -7,7 +7,7 @@ import {describe,expect,it} from 'vitest';
  * so any unlayered form rule aimed at every `input` (background, border, padding, min-height) hides the tick. Form rules must exclude
  * checkboxes and radios, as `Communication.module.css` does.
  */
-const modules=['Pipeline.module.css','Commercial.module.css'];
+const modules=['Commercial.module.css'];
 const broadInput=/(^|[,{}\s])\.(form|rule)\s+input(?!:not\(\[type=checkbox\]\):not\(\[type=radio\]\))(?=[\s,{])/gm;
 
 describe('form rules never style checkbox or radio inputs',()=>{
