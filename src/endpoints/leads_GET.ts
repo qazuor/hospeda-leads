@@ -5,7 +5,7 @@ import type {z} from "zod";
 import {db} from "../helpers/db";
 import {getServerUserSession} from "../helpers/getServerUserSession";
 import type {OutputType,AdvancedFilterRule} from "./leads_GET.schema";
-import {schema} from "./leads_GET.schema";
+import {dropUnknownFilterRules,schema} from "./leads_GET.schema";
 import {sql,type Expression,type RawBuilder,type SqlBool} from "kysely";
 import {businessTableSource,businessSearchSql,ownBusinessSql} from "../helpers/businessTable";
 import {CURRENT_USER_FILTER_VALUE,USER_FILTER_FIELDS} from '../helpers/filterRules';
@@ -45,8 +45,9 @@ const classificationExists=(field:'tipo'|'subtipo',value?:string)=>sql<boolean>`
 export async function handle(request:Request){
   try{
     const {user}=await getServerUserSession(request);
-    const sanitized=sanitizeBusinessListInput({input:schema.parse(queryParams(request))});
-    const input=sanitized.input;
+    const params=queryParams(request);
+    const sanitized=sanitizeBusinessListInput({input:schema.parse(params)});
+    const input=sanitized.input,removedLegacyFilters=sanitized.removed||dropUnknownFilterRules({value:params.filterGroups}).removed;
     if(input.exportAll&&user.role!=='admin')throw new CrmForbidden('Solo un administrador puede exportar la lista.');
     const includeDeleted=input.filterGroups.some(group=>group.rules.some(rule=>rule.field==="deletedAt"));
     if(includeDeleted&&user.role!=="admin")throw new CrmForbidden("Solo administradores pueden acceder a registros eliminados.");
@@ -202,7 +203,7 @@ export async function handle(request:Request){
       distinct('suscripcion'),distinct('origen'),
     ]):[[],[],[],[]];
     const total=Number(count.count);
-    const out={rows,total,page,pageSize:input.exportAll?EXPORT_LIMIT:input.pageSize,...(anchorPage?{anchorPage}:{}),...(input.exportAll&&total>EXPORT_LIMIT?{truncated:true}:{}),...(sanitized.removed?{removedLegacyFilters:true}:{}),
+    const out={rows,total,page,pageSize:input.exportAll?EXPORT_LIMIT:input.pageSize,...(anchorPage?{anchorPage}:{}),...(input.exportAll&&total>EXPORT_LIMIT?{truncated:true}:{}),...(removedLegacyFilters?{removedLegacyFilters:true}:{}),
       filters:{ciudades,tipos,businessStatuses:[...businessStatuses],suscripciones,origenes}} satisfies OutputType;
     return jsonResponse(out);
   }catch(error){return errorJson(error);}

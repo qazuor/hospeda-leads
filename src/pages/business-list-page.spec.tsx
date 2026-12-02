@@ -167,7 +167,7 @@ describe('«Buscar o crear en el CRM» (spec 98 §17)',{timeout:15000},()=>{
  });
  it('with active filters shows the hint instead of creating (the business may be hidden by them)',async()=>{
   // Arrange
-  const prefs={...basePreferences(),filters:[{rules:[{field:'reviewStatus',operator:'is_true'}]}]};
+  const prefs={...basePreferences(),filters:[{rules:[{field:'verified',operator:'is_true'}]}]};
   localStorage.setItem(preferenceKey(8),JSON.stringify({preferences:prefs,context:{page:1,scrollY:0,scrollX:0}}));localStorage.setItem('hospeda-business-seller-default-v1-user-8','1');
   api.getLeads.mockResolvedValue(empty);
   // Act
