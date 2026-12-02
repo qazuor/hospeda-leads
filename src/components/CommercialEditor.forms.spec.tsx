@@ -63,24 +63,6 @@ describe('while the catalog is still loading (spec 104, 25; review LOW)',()=>{
  });
 });
 
-describe('new management vertical selection (spec 106 D6)',()=>{
- const business=(classifications:{tipo:string;subtipo:string|null}[])=>({account:{...account,classifications,tipo:'Alojamiento'},contacts:[],users:[]} as unknown as CommercialDetail);
- it('preloads a single business vertical without asking a question',async()=>{
-  wrap(<CommercialEditor target={{kind:'opportunity'}} detail={business([{tipo:'Alojamiento',subtipo:'Hotel'}])} onClose={()=>{}}/>);
-  expect(screen.queryByText('¿Sobre qué vertical es esta gestión?')).toBeNull();
- });
- it('asks which vertical and preselects the display vertical when the business has two',()=>{
-  wrap(<CommercialEditor target={{kind:'opportunity'}} detail={business([{tipo:'Gastronomía',subtipo:null},{tipo:'Alojamiento',subtipo:'Hotel'}])} onClose={()=>{}}/>);
-  const question=screen.getByLabelText('¿Sobre qué vertical es esta gestión?') as HTMLSelectElement;
-  expect(question.value).toBe('Alojamiento');
- });
- it('sends the selected business vertical when starting the management',async()=>{
-  wrap(<CommercialEditor target={{kind:'opportunity'}} detail={business([{tipo:'Gastronomía',subtipo:null},{tipo:'Alojamiento',subtipo:'Hotel'}])} onClose={()=>{}}/>);
-  fireEvent.change(screen.getByLabelText('¿Sobre qué vertical es esta gestión?'),{target:{value:'Gastronomía'}});fireEvent.click(screen.getByRole('button',{name:'Iniciar gestión'}));
-  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'opportunity_save',tipo:'Gastronomía'});
- });
-});
-
 describe('referral to Leandro (spec 107, review HIGH)',()=>{
  it('starts with the effective seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
   const referred={...account,assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;

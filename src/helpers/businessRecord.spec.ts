@@ -1,0 +1,108 @@
+import {describe,expect,it} from 'vitest';
+import {dncBanner,mainPersonLabel,nextTaskBanner,recordChannelState,relativeTaskDay,requestedChannel,soldPendingBanner,statusMenuOptions,statusOriginLabel,timelineLine,timelineWhen} from './businessRecord';
+import type {TimelineItem} from '../endpoints/business_timeline_GET.schema';
+
+const empty={telefono:null,whatsapp:null,perfilInstagram:null,email:null};
+
+describe('recordChannelState',()=>{
+ it('enables only the channels the business or its people have',()=>{
+  // Arrange
+  const account={...empty,perfilInstagram:'hotelsol'};
+  const contacts=[{phone:'3447 421180',email:null},{phone:null,email:'old@example.com',deletedAt:new Date()}];
+  // Act
+  const state=recordChannelState({account,contacts});
+  // Assert
+  expect(state).toEqual({whatsapp:'',call:'',instagram:'',email:'El negocio no tiene email cargado.'});
+ });
+ it('turns everything off for an empty business',()=>{
+  const state=recordChannelState({account:empty,contacts:[]});
+  expect(Object.values(state).every(Boolean)).toBe(true);
+ });
+});
+
+describe('requestedChannel',()=>{
+ it('reads ?contact= and ?register= and ignores unknown values',()=>{
+  expect(requestedChannel({params:new URLSearchParams('contact=instagram')})).toEqual({contact:'instagram',register:null});
+  expect(requestedChannel({params:new URLSearchParams('register=call')})).toEqual({contact:null,register:'call'});
+  expect(requestedChannel({params:new URLSearchParams('contact=fax&register=email')})).toEqual({contact:null,register:null});
+ });
+});
+
+describe('mainPersonLabel',()=>{
+ it('prefers the primary person and shows her role in lower case',()=>{
+  expect(mainPersonLabel({contacts:[{name:'Ana',position:null,isPrimary:false},{name:'Carlos',position:'Dueño',isPrimary:true}]})).toBe('Carlos (dueño)');
+  expect(mainPersonLabel({contacts:[]})).toBeNull();
+ });
+});
+
+describe('next task',()=>{
+ it('describes the due day in words',()=>{
+  expect(relativeTaskDay({day:'2026-12-02',today:'2026-12-02'})).toBe('hoy');
+  expect(relativeTaskDay({day:'2026-12-03',today:'2026-12-02'})).toBe('mañana');
+  expect(relativeTaskDay({day:'2026-12-01',today:'2026-12-02'})).toBe('ayer (vencida)');
+  expect(relativeTaskDay({day:'2026-11-30',today:'2026-12-02'})).toBe('vencida desde lun 30/11');
+  expect(relativeTaskDay({day:'2026-12-04',today:'2026-12-02'})).toBe('vie 4/12');
+ });
+ it('takes the first task and counts the rest (+N)',()=>{
+  const banner=nextTaskBanner({tasks:[{dueDate:'2026-11-30',title:'a'},{dueDate:'2026-12-05',title:'b'},{dueDate:'2026-12-06',title:'c'}],today:'2026-12-02'});
+  expect(banner).toMatchObject({more:2,overdue:true,task:{title:'a'}});
+  expect(nextTaskBanner({tasks:[],today:'2026-12-02'})).toBeNull();
+ });
+});
+
+describe('timelineWhen',()=>{
+ it('uses Argentine time and relative days',()=>{
+  const now=new Date('2026-12-02T15:00:00Z');
+  expect(timelineWhen({at:'2026-12-02T13:42:00Z',now})).toBe('hoy 10:42');
+  expect(timelineWhen({at:'2026-12-01T12:15:00Z',now})).toBe('ayer 09:15');
+  expect(timelineWhen({at:'2025-10-03T12:00:00Z',now})).toBe('3/10/2025');
+ });
+ it('treats 01:00 UTC as the previous Argentine day',()=>{
+  expect(timelineWhen({at:'2026-12-02T01:00:00Z',now:new Date('2026-12-02T15:00:00Z')})).toBe('ayer 22:00');
+ });
+});
+
+describe('timelineLine',()=>{
+ it('labels status changes by origin without naming the admin',()=>{
+  expect(statusOriginLabel({origin:'automatic'})).toBe('Automático, al registrar la comunicación');
+  expect(statusOriginLabel({origin:'seller',actorName:'Ana'})).toBe('Cambiado a mano por Ana');
+  expect(statusOriginLabel({origin:'admin',actorName:'Leandro'})).toBe('Cambiado por el admin');
+  expect(statusOriginLabel({origin:'sale_rejected',reason:' Sin pago '})).toBe('Rechazado por el admin: Sin pago');
+ });
+ it('maps a communication, a referral and a note from the admin',()=>{
+  const communication=timelineLine({item:{kind:'communication',how:'call',outcome:'no_answer',note:null,byAdmin:true,actorName:null} as unknown as TimelineItem});
+  expect(communication).toMatchObject({tone:'call',title:'Llamaste',subtitle:'Registrado por el admin'});
+  expect(timelineLine({item:{kind:'referral',referred:true} as unknown as TimelineItem}).title).toBe('Derivado al admin');
+  expect(timelineLine({item:{kind:'note',body:'Hola',byAdmin:true,authorName:'Leandro'} as unknown as TimelineItem}).subtitle).toBe('Del admin');
+ });
+});
+
+describe('statusMenuOptions',()=>{
+ it('never offers Cliente to a seller and disables the current status',()=>{
+  const {options,locked}=statusMenuOptions({status:'contacted',admin:false});
+  expect(locked).toBe(false);
+  expect(options.map(o=>o.status)).toEqual(['new','contacted','interested','sold_pending','not_interested']);
+  expect(options.find(o=>o.status==='contacted')?.disabled).toBe(true);
+ });
+ it('locks a seller out of Vendido·pc and Cliente',()=>{
+  expect(statusMenuOptions({status:'sold_pending',admin:false}).options.every(o=>o.disabled)).toBe(true);
+  expect(statusMenuOptions({status:'client',admin:false}).locked).toBe(true);
+ });
+ it('lets an admin pick anything, Cliente included',()=>{
+  const {options,locked}=statusMenuOptions({status:'sold_pending',admin:true});
+  expect(locked).toBe(false);
+  expect(options.filter(o=>!o.disabled).map(o=>o.status)).toContain('client');
+ });
+});
+
+describe('banners',()=>{
+ it('explains a sale waiting for the admin',()=>{
+  const banner=soldPendingBanner({soldAt:'2026-11-27T15:00:00Z',previousStatus:'interested',now:new Date('2026-12-02T15:00:00Z')});
+  expect(banner.title).toContain('el viernes 27/11');
+  expect(banner.detail).toContain('Interesado');
+ });
+ it('adds the No contactar day only when it is known',()=>{
+  expect(dncBanner({since:'2026-11-20T15:00:00Z'}).title).toContain('(20/11)');
+  expect(dncBanner({since:null}).title).not.toContain('(');
+ });
+});

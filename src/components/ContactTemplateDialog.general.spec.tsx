@@ -32,7 +32,7 @@ describe('ContactTemplateDialog · «Sin gestión» (spec 96 D5)',()=>{
   await waitFor(()=>expect((template as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002/.test(el.textContent??''))).toBeTruthy();
   fireEvent.click(template);
-  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',accountId:'5',leadId:null,contactId:'21',channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:'1'}));
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',accountId:'5',contactId:'21',channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:'1'}));
  });
  it('asks for the person when several have the channel, and offers no business fallback then',async()=>{
   show();

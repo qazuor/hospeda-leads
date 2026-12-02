@@ -1,0 +1,84 @@
+import { AtSign, Clock, Ellipsis, Instagram, MessageCircle, NotebookPen, PenLine, Phone, type LucideIcon } from 'lucide-react';
+import { Button } from '../Button';
+import { CrmTag } from '../BusinessStatusChip';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../DropdownMenu';
+import type { BusinessTask, CommercialDetail } from '../../endpoints/commercial.schema';
+import { RECORD_CHANNEL_LABELS, dncBanner, nextTaskBanner, soldPendingBanner, type RecordChannel } from '../../helpers/businessRecord';
+import { VOCAB } from '../../content/vocabulary';
+import styles from './Business.module.css';
+
+const ICONS: Readonly<Record<RecordChannel, LucideIcon>> = { whatsapp: MessageCircle, call: Phone, instagram: Instagram, email: AtSign };
+const ORDER: readonly RecordChannel[] = ['whatsapp', 'call', 'instagram', 'email'];
+
+/** Channel buttons of the header: labelled (desktop, M4) or icon-only (M4b). `state` holds the reason a channel is off. */
+export function ChannelButtons({ state, onChannel, variant = 'labelled' }: { state: Record<RecordChannel, string>; onChannel: (channel: RecordChannel) => void; variant?: 'labelled' | 'icon' }) {
+  return <>{ORDER.map(channel => { const Icon = ICONS[channel], label = RECORD_CHANNEL_LABELS[channel], reason = state[channel];
+    return variant === 'icon'
+      ? <Button key={channel} size="icon" variant="outline" className={styles.iconAction} data-channel={channel} aria-label={label} disabled={!!reason} disabledReason={reason} onClick={() => onChannel(channel)}><Icon size={19} aria-hidden="true"/></Button>
+      : <Button key={channel} size="lg" variant="outline" className={styles.act} data-channel={channel} disabled={!!reason} disabledReason={reason} onClick={() => onChannel(channel)}><Icon size={18} aria-hidden="true"/>{label}</Button>; })}</>;
+}
+
+/** «Registrar comunicación» (primary) and «Agregar nota» / «Nota». */
+export function RecordPrimaryActions({ registerReason, noteReason, onRegister, onNote, shortNote = false }: { registerReason: string; noteReason: string; onRegister: () => void; onNote: () => void; shortNote?: boolean }) {
+  return <>
+    <Button size="lg" className={styles.actMain} disabled={!!registerReason} disabledReason={registerReason} onClick={onRegister}><PenLine size={18} aria-hidden="true"/>{VOCAB.registerCommunication}</Button>
+    <Button size="lg" variant="outline" className={styles.actNote} disabled={!!noteReason} disabledReason={noteReason} onClick={onNote}><NotebookPen size={18} aria-hidden="true"/>{shortNote ? VOCAB.note : VOCAB.addNote}</Button>
+  </>;
+}
+
+/** Entries of the «…» menu, already filtered by role and state. */
+export type RecordMenuActions = { onVerify?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; onUnrefer?: () => void; onArchive?: () => void; onTrash?: () => void };
+
+/** «…» menu (spec 111 §Ficha): verify, report «no existe», «Pidió no ser contactado», «Derivar al admin» and, for admins, archive and trash. */
+export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuActions; archived: boolean }) {
+  const main = [
+    actions.onVerify && <DropdownMenuItem key="verify" onSelect={actions.onVerify}>Marcar como verificado</DropdownMenuItem>,
+    actions.onReportNotExists && <DropdownMenuItem key="report" onSelect={actions.onReportNotExists}>Avisar que no existe</DropdownMenuItem>,
+    actions.onRecordDnc && <DropdownMenuItem key="dnc" onSelect={actions.onRecordDnc}>Pidió no ser contactado</DropdownMenuItem>,
+    actions.onRefer && <DropdownMenuItem key="refer" onSelect={actions.onRefer}>Derivar al admin</DropdownMenuItem>,
+    actions.onUnrefer && <DropdownMenuItem key="unrefer" onSelect={actions.onUnrefer}>Quitar derivación</DropdownMenuItem>,
+  ].filter(Boolean);
+  const admin = [
+    actions.onArchive && <DropdownMenuItem key="archive" onSelect={actions.onArchive}>{archived ? 'Desarchivar' : 'Archivar'}</DropdownMenuItem>,
+    actions.onTrash && <DropdownMenuItem key="trash" onSelect={actions.onTrash}>Mandar a la papelera</DropdownMenuItem>,
+  ].filter(Boolean);
+  if (!main.length && !admin.length) return null;
+  return <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label="Más acciones"><Ellipsis size={20} aria-hidden="true"/></Button></DropdownMenuTrigger>
+    <DropdownMenuContent align="end">{main}{main.length > 0 && admin.length > 0 && <DropdownMenuSeparator/>}{admin}</DropdownMenuContent></DropdownMenu>;
+}
+
+/** Chips next to the status: «Sin verificar», «No contactar», «Derivado al admin», «Archivado». */
+export function RecordFlags({ account }: { account: CommercialDetail['account'] }) {
+  return <>
+    {!account.verified && <CrmTag tone="unverified">{VOCAB.unverified}</CrmTag>}
+    {account.doNotContact && <CrmTag tone="dnc">No contactar</CrmTag>}
+    {account.referredToLeandro && <CrmTag tone="reply">Derivado al admin</CrmTag>}
+    {account.archivedAt && <CrmTag>Archivado</CrmTag>}
+  </>;
+}
+
+/** Special-case banners (tablero 6 C, 6 D) and a pending «no existe» report. */
+export function RecordBanners({ detail, dncSince }: { detail: CommercialDetail; dncSince: Date | null }) {
+  const sold = detail.pendingSale ? soldPendingBanner({ soldAt: detail.pendingSale.soldAt, previousStatus: detail.pendingSale.previousStatus }) : null;
+  const dnc = detail.account.doNotContact ? dncBanner({ since: dncSince }) : null;
+  return <>
+    {sold && <div className={`${styles.banner} ${styles.bannerWarn}`} role="status"><div>{sold.title}<small>{sold.detail}</small></div></div>}
+    {dnc && <div className={`${styles.banner} ${styles.bannerDnc}`} role="status"><div>{dnc.title}<small>{dnc.detail}</small></div></div>}
+    {detail.pendingReport && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>Avisaste que este negocio no existe. Un admin lo está revisando.</div></div>}
+  </>;
+}
+
+/** «Próxima tarea» banner (desktop and M4) or the thin «Hoy: … · +N» strip (M4b). Hidden without pending tasks. */
+export function NextTask({ tasks, today, variant = 'banner', onDone, onPostpone, onMore, doneBusy, postponeReason, doneReason }: { tasks: readonly BusinessTask[]; today: string; variant?: 'banner' | 'card' | 'strip'; onDone: (task: BusinessTask) => void; onPostpone?: (task: BusinessTask) => void; onMore: () => void; doneBusy: boolean; postponeReason?: string; doneReason?: string }) {
+  const next = nextTaskBanner({ tasks, today });
+  if (!next) return null;
+  const done = <Button size="sm" variant="outline" disabled={doneBusy || !!doneReason} disabledReason={doneBusy ? 'Estamos guardando.' : doneReason} onClick={() => onDone(next.task)}>{doneBusy ? 'Guardando…' : 'Hecha'}</Button>;
+  const more = next.more > 0 && <button type="button" className={styles.linkButton} onClick={onMore}>+{next.more} {next.more === 1 ? 'tarea más' : 'tareas más'}</button>;
+  if (variant === 'strip') return <div className={styles.nextStrip} data-overdue={next.overdue || undefined}><div className={styles.grow}><b>{next.when === 'hoy' ? 'Hoy' : next.when}:</b> {next.task.title}{next.more > 0 && <span className={styles.stripMore}> · +{next.more}</span>}</div>{done}</div>;
+  return <div className={variant === 'card' ? styles.nextCard : styles.next} data-overdue={next.overdue || undefined}>
+    <Clock size={18} aria-hidden="true"/>
+    <div className={styles.nextText}>{VOCAB.nextTask}: <b>{next.when}</b> · {next.task.title}{more && <> {more}</>}</div>
+    {onPostpone && <Button size="sm" variant="ghost" disabled={!!postponeReason} disabledReason={postponeReason} onClick={() => onPostpone(next.task)}>Cambiar fecha</Button>}
+    {done}
+  </div>;
+}

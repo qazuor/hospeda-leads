@@ -7,10 +7,8 @@ import {MemoryRouter} from 'react-router-dom';
 const mocks=vi.hoisted(()=>({getCommunication:vi.fn(),postCommunication:vi.fn(),getCommercialDetail:vi.fn(),getPipeline:vi.fn(),thread:vi.fn(),role:'user'}));
 vi.mock('../endpoints/communication.schema',async original=>({...await original<typeof import('../endpoints/communication.schema')>(),getCommunication:mocks.getCommunication,postCommunication:mocks.postCommunication}));
 vi.mock('../endpoints/commercial.schema',async original=>({...await original<typeof import('../endpoints/commercial.schema')>(),getCommercialDetail:mocks.getCommercialDetail}));
-vi.mock('../endpoints/pipeline.schema',async original=>({...await original<typeof import('../endpoints/pipeline.schema')>(),getPipeline:mocks.getPipeline}));
 vi.mock('../endpoints/inbox.schema',()=>({getInboxThread:mocks.thread}));
 vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated',user:{id:1,email:'seller@example.com',displayName:'Seller',role:mocks.role}}})}));
-import {CommunicationPanel} from './CommunicationPanel';
 import {InboxDetail} from './inbox/InboxDetail';
 
 const inboundId='4f1c2b3a-1111-4222-8333-944455556666';
@@ -21,7 +19,6 @@ const event={kind:'in',id:inboundId,at:'2026-10-20T12:00:00Z',channel:'email',st
 const thread={leadId:null,leadTitle:'General',channel:'email' as const,lastActivityAt:'2026-10-20T12:00:00Z',messageCount:1,pendingCount:1};
 const wrap=(node:React.ReactNode)=>{const client=new QueryClient({defaultOptions:{queries:{retry:false}}});const invalidate=vi.spyOn(client,'invalidateQueries');render(<MantineProvider><QueryClientProvider client={client}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider></MantineProvider>);return {invalidate}};
 const hosts=[
- {name:'Comunicación',dismissLabel:'No es una respuesta',mount:()=>wrap(<CommunicationPanel accountId="5"/>)},
  {name:'Bandeja',dismissLabel:'No es una respuesta',mount:()=>wrap(<InboxDetail accountId="5" thread={thread} channel="email" message={null}/>)},
 ] as const;
 function setup(items=[inbound],role='user'){mocks.role=role;mocks.getCommunication.mockResolvedValue(communication(items));mocks.getCommercialDetail.mockResolvedValue({account,contacts:[],opportunities:[],users:[{email:'seller@example.com',displayName:'Seller'}]});mocks.getPipeline.mockResolvedValue({stages:[]});mocks.thread.mockResolvedValue({rows:[{...event,replyAvailable:items[0].canReply,replyRestricted:items[0].replyRestricted}],nextCursor:null});}
@@ -38,5 +35,5 @@ describe.each(hosts)('inbound actions in $name',host=>{
 });
 
 describe('Bandeja detail extras',()=>{
- it('shows the restricted notice next to the actions and opens the contact flow from «Nuevo mensaje»',async()=>{setup([{...inbound,replyRestricted:true}]);mocks.getPipeline.mockResolvedValue({stages:[]});wrap(<InboxDetail accountId="5" thread={thread} channel="email" message={null}/>);expect(await screen.findByText('Este negocio pidió no ser contactado. Solo podés responder a su mensaje.')).toBeTruthy();const next=await screen.findByRole('button',{name:'Nuevo mensaje'});await waitFor(()=>expect((next as HTMLButtonElement).disabled).toBe(false));fireEvent.click(next);expect(await screen.findByRole('heading',{name:/^Preparar (email|WhatsApp)$/})).toBeTruthy();expect(screen.getByRole('group',{name:'Canal'})).toBeTruthy();});
+ it('shows the restricted notice next to the actions and opens the contact flow from «Nuevo mensaje»',async()=>{setup([{...inbound,replyRestricted:true}]);mocks.getPipeline.mockResolvedValue({stages:[]});wrap(<InboxDetail accountId="5" thread={thread} channel="email" message={null}/>);expect(await screen.findByText('Este negocio pidió no ser contactado. Solo podés responder a su mensaje.')).toBeTruthy();const next=await screen.findByRole('button',{name:'Nuevo mensaje'});await waitFor(()=>expect((next as HTMLButtonElement).disabled).toBe(false));fireEvent.click(next);expect(await screen.findByRole('heading',{name:/^Preparar (email|WhatsApp)$/})).toBeTruthy();});
 });

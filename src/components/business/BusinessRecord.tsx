@@ -1,0 +1,160 @@
+import React from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMediaQuery } from '@mantine/hooks';
+import { ChevronLeft } from 'lucide-react';
+import { QueryErrorNotice } from '../QueryErrorNotice';
+import { QueryLoadingNotice } from '../QueryLoadingNotice';
+import { BusinessContactDialog } from '../BusinessContactDialog';
+import { CommercialEditor, type EditorTarget } from '../CommercialEditor';
+import { BusinessNoteDialog } from '../myBusinesses/BusinessNoteDialog';
+import { usePageCrumb } from '../AppLayout';
+import { getCommercialDetail, saveCommercial, type BusinessTask, type CommercialDetail } from '../../endpoints/commercial.schema';
+import { saveBusinessVerification } from '../../endpoints/business_verification_POST.schema';
+import type { TimelineItem } from '../../endpoints/business_timeline_GET.schema';
+import type { WorkTask } from '../../endpoints/work.schema';
+import { useAuth } from '../../helpers/useAuth';
+import { crmSuccess } from '../../helpers/crmFeedback';
+import { useGuardedMutation } from '../../helpers/useGuardedMutation';
+import { localDay } from '../../helpers/workDates';
+import { ARCHIVED_ACTION_REASON, DNC_ACTION_REASON, mainPersonLabel, recordChannelState, requestedChannel, type RecordChannel } from '../../helpers/businessRecord';
+import { BusinessStatusMenu } from './BusinessStatusMenu';
+import { RegisterCommunicationDialog, AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
+import { BusinessTimeline, dncSince as findDncSince } from './BusinessTimeline';
+import { BusinessDataPanel, ResponsibleCard } from './BusinessDataPanel';
+import { BusinessTasksPanel, businessTasksKey, loadBusinessTasks, useCompleteTask } from './BusinessTasksPanel';
+import { BusinessTaskDialog, CallDialog, PostponeTaskDialog, ReasonDialog, callablePhones } from './BusinessRecordDialogs';
+import { ChannelButtons, NextTask, RecordActionsMenu, RecordBanners, RecordFlags, RecordPrimaryActions, type RecordMenuActions } from './BusinessRecordParts';
+import { BusinessMobileRecord } from './BusinessMobileRecord';
+import styles from './Business.module.css';
+
+type Dialog =
+  | { kind: 'register'; openedFrom: 'whatsapp' | 'call' | 'general'; fromTaskId?: string }
+  | { kind: 'note' } | { kind: 'call' } | { kind: 'message'; channel: 'whatsapp' | 'instagram' | 'email' }
+  | { kind: 'editor'; target: EditorTarget } | { kind: 'postpone'; task: WorkTask } | { kind: 'task' }
+  | { kind: 'not_exists' } | { kind: 'dnc' } | { kind: 'refer'; referred: boolean };
+
+/** Everything both layouts of the record need: data, derived reasons and the actions that open dialogs. */
+export type RecordModel = {
+  detail: CommercialDetail; admin: boolean; today: string; person: string | null;
+  channelState: Record<RecordChannel, string>; registerReason: string; noteReason: string;
+  menu: RecordMenuActions; dncSince: Date | null; onTimelineLoaded: (items: TimelineItem[]) => void;
+  openChannel: (channel: RecordChannel) => void; openRegister: () => void; openNote: () => void;
+  completeTask: (task: BusinessTask) => void; completing: boolean; postpone: (task: BusinessTask) => void; postponeReason: string;
+  openPostponeWork: (task: WorkTask) => void; openNewTask: () => void; verify: () => void; verifying: boolean;
+  editAccount: () => void; editContact: (contact?: CommercialDetail['contacts'][number]) => void; showTasks: () => void;
+};
+
+/**
+ * The business record (spec 111 §Ficha, tableros 4 y 6, M4, M4b, M6) at `/accounts/:accountId`. Loads the detail, opens the channel
+ * action requested by `?contact=` (Mis negocios) or the dialog requested by `?register=` (user script), and renders the desktop layout of
+ * the mockup or, on phones, {@link BusinessMobileRecord} with its collapsing header.
+ */
+export function BusinessRecord({ accountId }: { accountId: string }) {
+  const { authState } = useAuth();
+  const admin = authState.type === 'authenticated' && authState.user.role === 'admin';
+  const queryClient = useQueryClient();
+  const phone = useMediaQuery('(max-width: 767px)', false, { getInitialValueInEffect: false });
+  const query = useQuery({ queryKey: ['commercial-detail', accountId], queryFn: ({ signal }) => getCommercialDetail(accountId, { signal }) });
+  const tasks = useQuery({ queryKey: businessTasksKey(accountId), queryFn: () => loadBusinessTasks(accountId), enabled: !!query.data });
+  usePageCrumb(query.data?.account.nombre);
+  const [dialog, setDialog] = React.useState<Dialog | null>(null);
+  const [dncDay, setDncDay] = React.useState<Date | null>(null);
+  const [params, setParams] = useSearchParams();
+  const handledParams = React.useRef(false);
+  const { busy: completing, complete } = useCompleteTask();
+  const verifyMutation = useGuardedMutation({
+    mutationFn: () => saveBusinessVerification({ action: 'verify', accountId }),
+    onSuccess: async () => { crmSuccess('Negocio verificado'); await Promise.all(AFTER_COMMUNICATION_KEYS.map(key => queryClient.invalidateQueries({ queryKey: [key] }))); },
+  });
+  const detail = query.data;
+  const openChannel = React.useCallback((channel: RecordChannel) => setDialog(channel === 'call' ? { kind: 'call' } : { kind: 'message', channel }), []);
+  React.useEffect(() => {
+    if (!detail || handledParams.current) return;
+    handledParams.current = true;
+    const { contact, register } = requestedChannel({ params });
+    if (!contact && !register) return;
+    const state = recordChannelState({ account: detail.account, contacts: detail.contacts });
+    const blocked = !detail.canModify || detail.account.doNotContact;
+    if (register && !blocked) setDialog({ kind: 'register', openedFrom: register });
+    else if (contact && !blocked && !state[contact]) openChannel(contact);
+    const next = new URLSearchParams(params); next.delete('contact'); next.delete('register'); setParams(next, { replace: true });
+  }, [detail, params, setParams, openChannel]);
+  const onTimelineLoaded = React.useCallback((items: TimelineItem[]) => setDncDay(findDncSince({ items })), []);
+  if (!detail && query.isPending) return <main className={styles.page}><QueryLoadingNotice>Cargando negocio…</QueryLoadingNotice></main>;
+  if (!detail) return <main className={styles.page}><QueryErrorNotice error={query.error!} onRetry={() => void query.refetch()} busy={query.isFetching} label="Reintentar negocio"/></main>;
+  const { account } = detail;
+  const id = String(account.id);
+  const dnc = account.doNotContact && !admin;
+  const lockedReason = dnc ? DNC_ACTION_REASON : !detail.canModify ? (account.archivedAt ? ARCHIVED_ACTION_REASON : 'Solo su responsable o un admin puede registrar en este negocio.') : '';
+  const baseChannels = recordChannelState({ account, contacts: detail.contacts });
+  const channelState = Object.fromEntries(Object.entries(baseChannels).map(([key, reason]) => [key, account.doNotContact ? DNC_ACTION_REASON : lockedReason || reason])) as Record<RecordChannel, string>;
+  const findWork = (task: BusinessTask) => tasks.data?.tasks.find(t => t.id === task.id);
+  const own = detail.canModify;
+  const menu: RecordMenuActions = {
+    onVerify: own && !account.verified ? () => verifyMutation.mutate() : undefined,
+    onReportNotExists: own && !detail.pendingReport && !admin ? () => setDialog({ kind: 'not_exists' }) : undefined,
+    onRecordDnc: own && !account.doNotContact ? () => setDialog({ kind: 'dnc' }) : undefined,
+    onRefer: !account.referredToLeandro && !account.deletedAt ? () => setDialog({ kind: 'refer', referred: true }) : undefined,
+    onUnrefer: admin && account.referredToLeandro ? () => setDialog({ kind: 'refer', referred: false }) : undefined,
+    onArchive: admin ? () => setDialog({ kind: 'editor', target: { kind: 'archive' } }) : undefined,
+    onTrash: admin ? () => setDialog({ kind: 'editor', target: { kind: 'delete_account' } }) : undefined,
+  };
+  const model: RecordModel = {
+    detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }),
+    channelState, registerReason: lockedReason, noteReason: lockedReason, menu, dncSince: dncDay, onTimelineLoaded,
+    openChannel, openRegister: () => setDialog({ kind: 'register', openedFrom: 'general' }), openNote: () => setDialog({ kind: 'note' }),
+    completeTask: task => void complete({ id: task.id, title: task.title, updatedAt: findWork(task)?.updatedAt }), completing: !!completing,
+    postpone: task => { const work = findWork(task); if (work) setDialog({ kind: 'postpone', task: work }); },
+    postponeReason: tasks.isPending ? 'Cargando las tareas…' : tasks.error ? 'No se pudieron cargar las tareas.' : '',
+    openPostponeWork: task => setDialog({ kind: 'postpone', task }), openNewTask: () => setDialog({ kind: 'task' }),
+    verify: () => verifyMutation.mutate(), verifying: verifyMutation.isPending,
+    editAccount: () => setDialog({ kind: 'editor', target: { kind: 'account', item: account } }),
+    editContact: contact => setDialog({ kind: 'editor', target: { kind: 'contact', item: contact } }),
+    showTasks: () => document.getElementById('tareas')?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+  };
+  const business = { id, code: account.code, name: account.nombre };
+  const close = () => setDialog(null);
+  const dialogs = <>
+    {dialog?.kind === 'register' && <RegisterCommunicationDialog target={{ ...business, person: model.person, status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={dialog.openedFrom} fromTaskId={dialog.fromTaskId} onClose={close} onReload={() => void query.refetch()}/>}
+    {dialog?.kind === 'note' && <BusinessNoteDialog target={business} onClose={close}/>}
+    {dialog?.kind === 'call' && <CallDialog name={account.nombre} code={account.code} phones={callablePhones({ account, contacts: detail.contacts })} onClose={close} onRegister={() => setDialog({ kind: 'register', openedFrom: 'call' })}/>}
+    {dialog?.kind === 'message' && <BusinessContactDialog detail={detail} initialChannel={dialog.channel} onClose={close}/>}
+    {dialog?.kind === 'editor' && <CommercialEditor target={dialog.target} detail={detail} onClose={close}/>}
+    {dialog?.kind === 'postpone' && <PostponeTaskDialog task={dialog.task} onClose={close}/>}
+    {dialog?.kind === 'task' && <BusinessTaskDialog business={business} onClose={close}/>}
+    {dialog?.kind === 'not_exists' && <ReasonDialog title="Avisar que no existe" description={`${account.nombre} ${account.code} · Un admin lo revisa y decide si lo archiva. El negocio no cambia mientras tanto.`} label="¿Qué viste? (opcional)" placeholder="Ej.: cerró, la dirección es un terreno" confirmLabel="Avisar" successMessage="Aviso enviado al admin" run={note => saveBusinessVerification({ action: 'report_not_exists', accountId: id, ...(note ? { note } : {}) })} onClose={close}/>}
+    {dialog?.kind === 'dnc' && <ReasonDialog title="Pidió no ser contactado" description={`${account.nombre} ${account.code} · No se le van a poder mandar mensajes ni registrar comunicaciones, y se cancelan sus tareas pendientes. Solo un admin puede quitar esta marca.`} label="¿Qué dijo?" required confirmLabel="Marcar No contactar" successMessage="Marcado No contactar" run={reason => saveCommercial({ action: 'dnc_record', accountId: id, reason })} onClose={close}/>}
+    {dialog?.kind === 'refer' && <ReasonDialog title={dialog.referred ? 'Derivar al admin' : 'Quitar derivación'} description={dialog.referred ? `${account.nombre} ${account.code} · El negocio pasa al admin. Solo un admin puede quitar la derivación.` : `${account.nombre} ${account.code} · El negocio vuelve a quien lo derivó.`} label="Nota (opcional)" confirmLabel={dialog.referred ? 'Derivar' : 'Quitar derivación'} successMessage={dialog.referred ? 'Negocio derivado al admin' : 'Derivación quitada'} run={note => saveCommercial({ action: 'refer', accountId: id, referred: dialog.referred, ...(note ? { note } : {}) })} onClose={close}/>}
+  </>;
+  if (phone) return <>{<BusinessMobileRecord model={model}/>}{dialogs}</>;
+  const subtitle = [account.ciudad, ...account.classifications.slice(0, 1).flatMap(c => [c.tipo, c.subtipo]).filter(Boolean)].filter(Boolean).join(' · ');
+  return <main className={styles.page}>
+    <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>Mis negocios</Link>
+    <section className={styles.head}>
+      <div className={styles.headTop}>
+        <div className={styles.headTitle}>
+          <div className={styles.titleRow}><h1>{account.nombre} <span className={styles.code}>{account.code}</span></h1>
+            <BusinessStatusMenu target={{ ...business, status: account.status }} admin={admin} readOnly={!own}/><RecordFlags account={account}/></div>
+          <p className={styles.muted}>{subtitle}{subtitle ? ' · ' : ''}{account.responsibleName ? <>A cargo de <b className={styles.strong}>{account.responsibleName}</b></> : 'Sin responsable'}</p>
+        </div>
+        <RecordActionsMenu actions={menu} archived={!!account.archivedAt}/>
+      </div>
+      <div className={styles.actions}>
+        <ChannelButtons state={channelState} onChannel={openChannel}/>
+        <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/>
+      </div>
+      <RecordBanners detail={detail} dncSince={dncDay}/>
+      <NextTask tasks={detail.nextTasks} today={model.today} onDone={model.completeTask} onPostpone={model.postpone} onMore={model.showTasks} doneBusy={model.completing} postponeReason={model.postponeReason} doneReason={own ? '' : lockedReason}/>
+    </section>
+    <div className={styles.columns}>
+      <BusinessTimeline accountId={id} onLoaded={onTimelineLoaded}/>
+      <div className={styles.side}>
+        <BusinessDataPanel detail={detail} actions={{ onEditAccount: model.editAccount, onEditContact: model.editContact, onVerify: model.verify, verifying: model.verifying }}/>
+        <BusinessTasksPanel accountId={id} admin={admin} canCreate={own} onNewTask={model.openNewTask} onPostpone={model.openPostponeWork}/>
+        <ResponsibleCard detail={detail}/>
+      </div>
+    </div>
+    {dialogs}
+  </main>;
+}

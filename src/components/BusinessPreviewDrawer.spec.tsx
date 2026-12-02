@@ -101,20 +101,9 @@ describe('BusinessPreviewDrawer', () => {
     expect(onOpenRecord).toHaveBeenCalledWith(row);
   });
 
-  it('lists only open managements', async () => {
-    getDetail.mockResolvedValue({ ...detail(), opportunities: [
-      { id: 'o1', opportunityName: 'Plan anual', estado: 'main:interested', managementType: 'main', deletedAt: null },
-      { id: 'o2', opportunityName: 'Plan viejo', estado: 'main:lost', managementType: 'main', deletedAt: null },
-    ] } as unknown as CommercialDetail);
-    renderDrawer();
-    await screen.findByText('H7');
-    expect(screen.getByText(/Plan anual/)).toBeTruthy();
-    expect(screen.queryByText(/Plan viejo/)).toBeNull();
-  });
-
   it('lets an admin edit an archived business but not contact it', async () => {
     auth.user = { id: 1, email: 'admin@example.com', role: 'admin' };
-    getDetail.mockResolvedValue(detail({ archivedAt: new Date('2026-10-01T12:00:00Z') } as Partial<CommercialDetail['account']>));
+    getDetail.mockResolvedValue({ ...detail({ archivedAt: new Date('2026-10-01T12:00:00Z') } as Partial<CommercialDetail['account']>), canModify: true } as CommercialDetail);
     renderDrawer();
     await screen.findByText('H7');
     expect((screen.getByRole('button', { name: 'Editar' }) as HTMLButtonElement).disabled).toBe(false);

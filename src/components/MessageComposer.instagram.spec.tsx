@@ -29,7 +29,7 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.clearAllMocks();vi.restoreAllMocks();for(const name of [INSTALLED_ATTRIBUTE,CONNECTION_ATTRIBUTE,USER_ATTRIBUTE,HANDOFF_ACK_ATTRIBUTE])document.documentElement.removeAttribute(name);stopScript();});
 
 const URL_IG='https://ig.me/m/hotel.sol',URL_PROFILE='https://www.instagram.com/hotel.sol/';// the script never acks unless fakeScript() runs: plain profile
-const message=(over:Partial<PreparedMessage>={}):PreparedMessage=>({id:'11111111-1111-4111-8111-111111111111',accountId:'5',leadId:null,contactId:null,channel:'social',destinationDetail:'instagram',recipient:'@hotel.sol',recipientName:'Hotel Sol',subject:'',body:'Hola *Sol*, ¿cómo están?',htmlBody:null,textBody:'Hola *Sol*, ¿cómo están?',templateSnapshot:null,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:4,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date('2026-10-27T15:30:00Z'),updatedAt:new Date('2026-10-27T15:30:00Z'),purpose:'first_contact',otherPurpose:null,...over});
+const message=(over:Partial<PreparedMessage>={}):PreparedMessage=>({id:'11111111-1111-4111-8111-111111111111',accountId:'5',contactId:null,channel:'social',destinationDetail:'instagram',recipient:'@hotel.sol',recipientName:'Hotel Sol',subject:'',body:'Hola *Sol*, ¿cómo están?',htmlBody:null,textBody:'Hola *Sol*, ¿cómo están?',templateSnapshot:null,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:4,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date('2026-10-27T15:30:00Z'),updatedAt:new Date('2026-10-27T15:30:00Z'),purpose:'first_contact',otherPurpose:null,...over});
 const show=(initial:PreparedMessage,props:Partial<React.ComponentProps<typeof MessageComposer>>={})=>render(<MantineProvider><QueryClientProvider client={new QueryClient()}><MessageComposer initial={initial} {...props}/></QueryClientProvider></MantineProvider>);
 const clipboard=(impl:()=>Promise<void>)=>{const writeText=vi.fn(impl);Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});return writeText;};
 /** Spec 96 §2.4–2.5: a prepared draft opens on the final view; the button names the destination and there is no checkbox. */
@@ -171,21 +171,12 @@ describe('MessageComposer · Instagram (spec 92)',()=>{
   await waitFor(()=>expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/^Mensaje copiado\. En el perfil tocá «Enviar mensaje»/)));
   expect(postCommunication).not.toHaveBeenCalled();
  });
- it('waits for the echo for 15 minutes, then asks «¿Lo enviaste?»; the answers stay available meanwhile',async()=>{
+ it('waits for the echo and asks nothing manually (spec 111: no «¿Lo enviaste?»)',()=>{
   show(opened());
   expect(screen.getByText('Esperando que Instagram confirme el envío…')).toBeTruthy();
   expect(screen.queryByText('¿Lo enviaste?')).toBeNull();
-  expect(screen.getByRole('button',{name:'Sí, se envió'})).toBeTruthy();
-  cleanup();
-  show(opened({lastInteractionAt:new Date(Date.now()-16*60_000)}));
-  expect(screen.queryByText('Esperando que Instagram confirme el envío…')).toBeNull();
-  expect(screen.getByText('¿Lo enviaste?')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'No se envió'}));
-  await waitFor(()=>expect(vi.mocked(postCommunication).mock.lastCall?.[0]).toEqual({action:'outcome',id:message().id,event:'manual_not_sent',notes:''}));
+  expect(screen.queryByRole('button',{name:'Sí, se envió'})).toBeNull();
  });
-});
-
-describe('«Abrir Instagram» toast and the user script (spec 94)',()=>{
  it('detects a script version that pastes on Instagram from the attribute it announces on the CRM page',()=>{
   document.documentElement.removeAttribute(INSTALLED_ATTRIBUTE);expect(userscriptPastesOnInstagram()).toBe(false);
   for(const [version,pastes] of [['1.3.0',false],['1.4.0',true],['1.10.2',true],['garbage',false]] as const){document.documentElement.setAttribute(INSTALLED_ATTRIBUTE,version);expect(userscriptPastesOnInstagram(),version).toBe(pastes);}

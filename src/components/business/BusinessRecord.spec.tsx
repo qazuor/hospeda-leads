@@ -1,0 +1,97 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { DNC_ACTION_REASON } from '../../helpers/businessRecord';
+
+const api = vi.hoisted(() => ({ detail: vi.fn(), work: vi.fn(), role: 'user', phone: false }));
+vi.mock('../../endpoints/commercial.schema', async original => ({ ...await original<typeof import('../../endpoints/commercial.schema')>(), getCommercialDetail: api.detail }));
+vi.mock('../../endpoints/work.schema', async original => ({ ...await original<typeof import('../../endpoints/work.schema')>(), getWork: api.work }));
+vi.mock('../../helpers/useAuth', () => ({ useAuth: () => ({ authState: { type: 'authenticated', user: { id: 3, email: 'seller@example.com', role: api.role, displayName: 'Ana' } } }) }));
+vi.mock('./BusinessTimeline', () => ({ BusinessTimeline: () => <div>Historia cargada</div>, dncSince: () => null }));
+vi.mock('../BusinessContactDialog', () => ({ BusinessContactDialog: ({ initialChannel }: { initialChannel?: string }) => <div role="dialog">Mensaje por {initialChannel}</div> }));
+vi.mock('./RegisterCommunicationDialog', async original => ({ ...await original<typeof import('./RegisterCommunicationDialog')>(), RegisterCommunicationDialog: ({ openedFrom }: { openedFrom: string }) => <div role="dialog">Registrar desde {openedFrom}</div> }));
+vi.mock('../CommercialEditor', () => ({ CommercialEditor: () => <div role="dialog">editor</div> }));
+import { BusinessRecord } from './BusinessRecord';
+
+const account = { id: '42', code: 'H42', nombre: 'Hotel Sol', ciudad: 'Colón', status: 'contacted', verified: false, doNotContact: false, archivedAt: null, deletedAt: null, referredToLeandro: false,
+  telefono: '3447 421180', whatsapp: null, email: null, perfilInstagram: 'hotelsol', classifications: [{ tipo: 'Alojamiento', subtipo: 'Hotel' }], responsibleName: 'Ana', noAnswerStreak: 0 };
+const detail = (over: Record<string, unknown> = {}) => ({ account: { ...account, ...over }, contacts: [{ id: 'c1', name: 'Carlos', position: 'Dueño', isPrimary: true, phone: null, email: null }],
+  sellerGroup: null, users: [], nextTasks: [{ id: 't1', title: 'Volver a llamar', dueDate: '2020-01-01' }, { id: 't2', title: 'Mandar precios', dueDate: '2099-01-01' }], pendingSale: null, pendingReport: null, canEditContactData: true, canModify: true });
+const Where = () => <output aria-label="url">{useLocation().search}</output>;
+const show = (entry = '/accounts/42') => render(<MantineProvider><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  <MemoryRouter initialEntries={[entry]}><BusinessRecord accountId="42"/><Where/></MemoryRouter></QueryClientProvider></MantineProvider>);
+
+beforeEach(() => {
+  window.matchMedia = vi.fn().mockImplementation(query => ({ matches: api.phone && query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  api.role = 'user'; api.phone = false;
+  api.detail.mockResolvedValue(detail());
+  api.work.mockResolvedValue({ tasks: [] });
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('BusinessRecord (desktop)', () => {
+  it('shows name, code, person flags, channels it has and the next task with +N', async () => {
+    // Arrange + Act
+    show();
+    // Assert
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect(screen.getAllByText('H42').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Sin verificar').length).toBeGreaterThan(0);
+    expect((screen.getByRole('button', { name: 'WhatsApp' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByText(/Volver a llamar/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '+1 tarea más' })).toBeTruthy();
+    expect(screen.getByText('Historia cargada')).toBeTruthy();
+  });
+
+  it('opens the channel requested by ?contact= and clears the param', async () => {
+    show('/accounts/42?contact=instagram&tab=x');
+    expect(await screen.findByText('Mensaje por instagram')).toBeTruthy();
+    expect(screen.getByLabelText('url').textContent).toBe('?tab=x');
+  });
+
+  it('opens «Registrar comunicación» from ?register= (user script)', async () => {
+    show('/accounts/42?register=whatsapp');
+    expect(await screen.findByText('Registrar desde whatsapp')).toBeTruthy();
+  });
+
+  it('opens «Registrar comunicación» as the primary action', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar comunicación' }));
+    expect(screen.getByText('Registrar desde general')).toBeTruthy();
+  });
+
+  it('blocks every contact action of a No contactar business and ignores ?contact=', async () => {
+    api.detail.mockResolvedValue(detail({ doNotContact: true }));
+    show('/accounts/42?contact=whatsapp');
+    expect(await screen.findByText(/Pidió que no lo contactemos más/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'WhatsApp' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Registrar comunicación' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Mensaje por/)).toBeNull();
+    expect(DNC_ACTION_REASON).toContain('admin');
+  });
+
+  it('never offers Quitar derivación to a seller', async () => {
+    api.detail.mockResolvedValue(detail({ referredToLeandro: true }));
+    show();
+    expect(await screen.findByText('Derivado al admin')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    expect(screen.queryByText('Quitar derivación')).toBeNull();
+  });
+});
+
+describe('BusinessRecord (phone)', () => {
+  it('renders the full header, the tabs and a hidden compact header and bar', async () => {
+    api.phone = true;
+    show();
+    expect(await screen.findByRole('tab', { name: 'Historia' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Tareas (2)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Datos' }));
+    expect(screen.getByRole('tab', { name: 'Datos', selected: true })).toBeTruthy();
+    // The compact header and the bottom bar exist but stay hidden until the page scrolls.
+    expect(document.querySelectorAll('[aria-hidden="true"][inert]').length).toBeGreaterThanOrEqual(2);
+  });
+});

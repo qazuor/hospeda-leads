@@ -19,6 +19,7 @@ const MorePage=React.lazy(()=>import("./pages/more"));
 const PendingScreen=React.lazy(()=>import("./pages/pending-screen"));
 const InboxPage=React.lazy(()=>import('./pages/inbox'));
 const AccountsPage=React.lazy(()=>import("./pages/accounts"));
+const BusinessNewPage=React.lazy(()=>import("./pages/business-new"));
 const BusinessListPage=React.lazy(()=>import("./pages/business-list"));
 const AnalyticsPage=React.lazy(()=>import("./pages/analytics"));
 const MyStatsPage=React.lazy(()=>import('./pages/my-stats'));
@@ -72,7 +73,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route element={<UserRoute><AppLayout /></UserRoute>}>
             <Route path="/" element={<UserRoute><HomeRoute /></UserRoute>} />
             <Route path="/accounts" element={<UserRoute><BusinessListPage /></UserRoute>} />
-            <Route path="/accounts/new" element={<UserRoute><PendingScreen title="Agregar negocio" description="Primero buscamos si ya está cargado." /></UserRoute>} />
+            <Route path="/accounts/new" element={<UserRoute><BusinessNewPage /></UserRoute>} />
             <Route path="/accounts/:accountId" element={<UserRoute><AccountsPage /></UserRoute>} />
             <Route path="/tasks" element={<UserRoute><PendingScreen title="Mis tareas" description="Vencidas, de hoy, de esta semana y más adelante." /></UserRoute>} />
             <Route path="/inbox" element={<UserRoute><InboxPage/></UserRoute>} />
