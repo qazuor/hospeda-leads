@@ -7,8 +7,8 @@ import type {DB,CrmNoticeKind} from './schema';
  * No email in 111 (D24).
  */
 
-/** Notice kinds, in the order of the Configuración screen. */
-export const noticeKinds=['business_replied','task_assigned','tasks_today','task_overdue','sale_decided','request_decided','business_assigned'] as const satisfies readonly CrmNoticeKind[];
+import {noticeKinds} from './workflowCatalogs';
+export {noticeKinds};
 /** A notice kind as stored in `crm_notices.kind`. */
 export type NoticeKind=(typeof noticeKinds)[number];
 /** Text of each event in Configuración → Avisos. */

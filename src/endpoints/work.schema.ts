@@ -1,7 +1,8 @@
 import {z} from 'zod';
 import {apiJson,postJson} from '../helpers/apiClient';
 import type {CrmTaskKind,CrmTaskOrigin} from '../helpers/schema';
-import {postponeReasons,type TaskBucket} from '../helpers/taskList';
+import type {TaskBucket} from '../helpers/taskList';
+import {postponeReasons} from '../helpers/workflowCatalogs';
 
 /**
  * `/_api/work` (spec 111 §API, Cambiados; D15 «Mis tareas»): list and calendar of tasks, «Nueva tarea» (general tasks and admin

@@ -11,16 +11,12 @@ import type {BusinessStatus} from './businessStatus';
  * (responsible, or original owner while referred to Leandro); an admin can narrow by responsible.
  */
 
-/** Chips of «Mis negocios» (URL `chip=`). */
-export const myBusinessChips=['all','replied','today','never','contacted','interested','retake','clients','not_interested','unverified'] as const;
+import {myBusinessChips,myBusinessRubros,myBusinessSorts} from './workflowCatalogs';
+export {myBusinessChips,myBusinessRubros,myBusinessSorts};
 /** A chip key. */
 export type MyBusinessChip=(typeof myBusinessChips)[number];
-/** «Ordenar por» options. */
-export const myBusinessSorts=['urgent','last_contact_asc','last_contact_desc','next_task','name','recent'] as const;
 /** A sort key. */
 export type MyBusinessSort=(typeof myBusinessSorts)[number];
-/** Rubros of the basic mode (`crm_account_classifications.tipo`). */
-export const myBusinessRubros=['Alojamiento','Gastronomía','Experiencias'] as const;
 /** Rows per page. */
 export const MY_BUSINESSES_PAGE_SIZE=50;
 

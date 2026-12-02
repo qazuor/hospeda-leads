@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {apiJson,postJson} from '../helpers/apiClient';
-import {noticeKinds,type Notice,type NoticeKind} from '../helpers/notices';
+import type {Notice,NoticeKind} from '../helpers/notices';
+import {noticeKinds} from '../helpers/workflowCatalogs';
 
 const id=z.string().regex(/^[1-9]\d*$/);
 const noticeKind=z.enum(noticeKinds);

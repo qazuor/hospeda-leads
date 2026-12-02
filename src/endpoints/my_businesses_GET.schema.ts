@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {apiJson} from '../helpers/apiClient';
-import {myBusinessChips,myBusinessRubros,myBusinessSorts,type MyBusinessChip,type MyBusinessRow} from '../helpers/myBusinesses';
+import type {MyBusinessChip,MyBusinessRow} from '../helpers/myBusinesses';
+import {myBusinessChips,myBusinessRubros,myBusinessSorts} from '../helpers/workflowCatalogs';
 
 /** GET /_api/my_businesses (spec 111 §API): «Mis negocios», basic mode. `responsible` is ignored for sellers. */
 export const schema=z.object({

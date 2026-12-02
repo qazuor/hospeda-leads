@@ -49,8 +49,8 @@ export function taskContext({kind,noAnswerStreak,createdDay}:{kind:'manual'|'nex
  return null;
 }
 
-/** «Posponer» reasons (chips of the dialog). */
-export const postponeReasons=['no_answer','asked_other_day','not_reached','other'] as const;
+import {postponeReasons} from './workflowCatalogs';
+export {postponeReasons};
 /** A postpone reason code (`crm_task_postponements.reason_code`). */
 export type PostponeReason=(typeof postponeReasons)[number];
 /** Chip labels. */

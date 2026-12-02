@@ -3,7 +3,7 @@ import {apiJson,postJson} from "../helpers/apiClient";
 import type {Selectable} from "kysely";
 import type {CrmAccounts,CrmContacts,CrmTaskKind,CrmTaskOrigin} from "../helpers/schema";
 import type {BusinessStatus} from '../helpers/businessStatus';
-import {myBusinessRubros} from '../helpers/myBusinesses';
+import {myBusinessRubros} from '../helpers/workflowCatalogs';
 import type {DuplicateCandidate as SimilarCandidate} from '../helpers/businessDuplicates';
 
 const id=z.string().regex(/^[1-9]\d*$/);
