@@ -2,7 +2,9 @@ import {z} from 'zod';import superjson from 'superjson';import {CrmApiError,apiJ
 import type {SalesMaterialVerticalMatch} from '../helpers/salesMaterialRelevance';
 import {SALES_MATERIAL_MIMES,uploadDeclarationError,externalUrlError} from '../helpers/salesMaterialTypes';
 const uuid=z.string().uuid(),id=z.string().regex(/^[1-9]\d*$/),revision=z.number().int().min(1);
-const title=z.string().trim().min(3).max(200),description=z.string().trim().max(4000),kind=z.enum(['deliverable','internal']);
+const title=z.string().trim().min(3).max(200),description=z.string().trim().max(4000),kind=z.enum(['deliverable','internal','social']);
+/** Material kinds: `deliverable` goes to clients, `internal` is for sellers only, `social` («Para tus redes», spec 111 D18) is downloaded, never sent. */
+export type SalesMaterialKind=z.infer<typeof kind>;
 const categoryIds=z.array(id).max(20).transform(ids=>[...new Set(ids)]);
 const categoryName=z.string().trim().min(2).max(100);
 /** Spec 102 D4: catalog names (`crm_verticals.name`, compared exactly on the server); empty means «all verticals». */
@@ -21,6 +23,8 @@ export const salesMaterialMutation=z.discriminatedUnion('action',[
  z.object({action:z.literal('cover'),id:uuid,revision,uploadId:uuid.nullable(),/** Spec 95: a cover generated in the browser; never replaces a cover uploaded by hand. */auto:z.boolean().optional(),/** Spec 102: with `auto`, an explicit request («Generar desde el archivo») may replace a cover removed by hand (`none`); ignored without `auto`. */replaceRemoved:z.boolean().optional()}),
  z.object({action:z.literal('archive'),id:uuid,revision}),
  z.object({action:z.literal('restore'),id:uuid,revision}),
+ /** Spec 111 D18 «Eliminar»: soft delete (`deleted_at`); the material disappears for everyone and can no longer be sent. */
+ z.object({action:z.literal('delete'),id:uuid,revision}),
  z.object({action:z.literal('category_create'),name:categoryName}),
  z.object({action:z.literal('category_update'),id,name:categoryName,active:z.boolean()})
 ]);
@@ -32,20 +36,20 @@ export const salesMaterialUploadInput=z.object({purpose:z.enum(['file','cover'])
 export type SalesMaterialUploadInput=z.infer<typeof salesMaterialUploadInput>;
 /** List filters (GET /_api/sales_materials). `categoryIds` is a comma-separated list: a material matches when it has ANY of them. */
 export const salesMaterialListQuery=z.object({search:z.string().max(200).default(''),categoryId:id.optional(),categoryIds:z.string().regex(/^[1-9]\d*(,[1-9]\d*){0,19}$/).transform(v=>[...new Set(v.split(','))]).optional(),kind:kind.optional(),includeArchived:z.enum(['0','1']).default('0'),/** Spec 95: `archived` lists only archived material (admins), so the 500-row limit is spent on them. */status:z.enum(['archived']).optional(),
- /** Spec 102 D5: the business/management the seller is picking for; its vertical orders the list (ignored without read access). */forAccountId:id.optional(),forLeadId:id.optional()});
+ /** Spec 102 D5: the business the seller is picking for; its verticals order the list (ignored without read access). */forAccountId:id.optional()});
 export type SalesMaterialListQuery=z.output<typeof salesMaterialListQuery>;
 export type SalesMaterialCategory={id:string;name:string;active:boolean};
 /** A version as the client sees it: never the object key. */
 export type SalesMaterialVersion={id:string;version:number;url:string|null;fileName:string|null;mimeType:string|null;byteSize:number|null;actorEmail:string;createdAt:Date};
-export type SalesMaterial={id:string;title:string;description:string;internalNote?:string;kind:'deliverable'|'internal';source:'file'|'url';status:'active'|'archived';/** Spec 101 D3/D4: the public link opens the file (or redirects to the external https link) instead of the page, for people; read when the link is opened. */openDirect:boolean;archivedAt:Date|null;archivedByEmail:string|null;revision:number;createdByEmail:string;createdAt:Date;updatedAt:Date;hasCover:boolean;/** Spec 95: `manual`/`auto`: the stored cover and who set it; `none`: the admin removed it (no automatic cover either); `null` or absent: never set (a small image may still be its own cover). */coverSource?:'manual'|'auto'|'none'|null;categories:SalesMaterialCategory[];/** Spec 102 D4: catalog names; empty = all verticals. */verticals:string[];/** Spec 102 D3: only with a context vertical (`forAccountId`/`forLeadId`). */verticalMatch?:SalesMaterialVerticalMatch|null;currentVersion:SalesMaterialVersion|null;versions?:SalesMaterialVersion[]};
+export type SalesMaterial={id:string;title:string;description:string;internalNote?:string;kind:SalesMaterialKind;source:'file'|'url';status:'active'|'archived';/** Spec 101 D3/D4: the public link opens the file (or redirects to the external https link) instead of the page, for people; read when the link is opened. */openDirect:boolean;archivedAt:Date|null;archivedByEmail:string|null;revision:number;createdByEmail:string;createdAt:Date;updatedAt:Date;hasCover:boolean;/** Spec 95: `manual`/`auto`: the stored cover and who set it; `none`: the admin removed it (no automatic cover either); `null` or absent: never set (a small image may still be its own cover). */coverSource?:'manual'|'auto'|'none'|null;categories:SalesMaterialCategory[];/** Spec 102 D4: catalog names; empty = all verticals. */verticals:string[];/** Spec 102 D3: only with a context vertical (`forAccountId`/`forLeadId`). */verticalMatch?:SalesMaterialVerticalMatch|null;currentVersion:SalesMaterialVersion|null;versions?:SalesMaterialVersion[]};
 export type SalesMaterialLimits={maxUploadBytes:number;maxCoverBytes:number;storageConfigured:boolean;/** Sum of the files attached to one email (spec 89 §8.3). */maxEmailAttachmentBytes:number};
 /** `truncated` is true when more materials matched than the listing returns: narrow the search. */
 export type SalesMaterialList={materials:SalesMaterial[];truncated:boolean;categories:SalesMaterialCategory[];limits:SalesMaterialLimits;/** Spec 102: active catalog verticals in their order (form and filter options). */verticals?:string[];/** Spec 102 D5: display vertical for the userscript. */contextVertical?:string|null;/** Spec 106: every vertical used to rank business material. */contextVerticals?:string[]};
 export type SalesMaterialUpload={uploadId:string;putUrl:string;headers:{'Content-Type':string};expiresAt:Date};
 /** Lists sales material with optional filters. */
-export async function getSalesMaterials(input:{search?:string;categoryIds?:readonly string[];kind?:'deliverable'|'internal';includeArchived?:boolean;status?:'archived';forAccountId?:string;forLeadId?:string|null}={}):Promise<SalesMaterialList>{
+export async function getSalesMaterials(input:{search?:string;categoryIds?:readonly string[];kind?:SalesMaterialKind;includeArchived?:boolean;status?:'archived';forAccountId?:string}={}):Promise<SalesMaterialList>{
  const params=new URLSearchParams();if(input.search)params.set('search',input.search);if(input.categoryIds?.length)params.set('categoryIds',input.categoryIds.join(','));if(input.kind)params.set('kind',input.kind);if(input.includeArchived)params.set('includeArchived','1');if(input.status)params.set('status',input.status);
- if(input.forAccountId)params.set('forAccountId',input.forAccountId);if(input.forLeadId)params.set('forLeadId',input.forLeadId);
+ if(input.forAccountId)params.set('forAccountId',input.forAccountId);
  return apiJson<SalesMaterialList>('/_api/sales_materials?'+params);
 }
 /** Runs an admin mutation. */
