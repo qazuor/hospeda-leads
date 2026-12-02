@@ -7,24 +7,23 @@ export const DNC_TASK_REASON='Se canceló porque el negocio quedó marcado No co
 export type DncFixture={pending:Record<string,string>;untouched:Record<string,string>;other:string;accountId:string};
 
 /**
- * Seeds the tasks a business can carry: pending ones of several kinds (business-level and management-level) that D3 must cancel,
+ * Seeds the tasks a business can carry: pending ones of several kinds (manual, automatic, timed) that D3 must cancel,
  * plus completed / cancelled / deleted ones and a pending task of ANOTHER business that must stay as they are.
  */
-export async function seedDncTasks({accountId,leadId,email,otherAccountId}:{accountId:string|number;leadId:string|number|null;email:string;otherAccountId:string|number}):Promise<DncFixture> {
- const add=async(account:string|number,lead:string|number|null,title:string,extra:Record<string,unknown>={})=>String((await db.insertInto('crmTasks').values({accountId:account,leadId:lead,title,typeId:'followup',assignedUserEmail:email,dueDate:'2027-09-01' as never,priority:'media',...extra} as never).returning('id').executeTakeFirstOrThrow()).id);
+export async function seedDncTasks({accountId,email,otherAccountId}:{accountId:string|number;email:string;otherAccountId:string|number}):Promise<DncFixture> {
+ const add=async(account:string|number,title:string,extra:Record<string,unknown>={})=>String((await db.insertInto('crmTasks').values({accountId:account,title,typeId:'followup',assignedUserEmail:email,dueDate:'2027-09-01' as never,priority:'media',...extra} as never).returning('id').executeTakeFirstOrThrow()).id);
  const pending:Record<string,string>={
-  seller:await add(accountId,null,'Llamar al dueño'),
-  volver:await add(accountId,null,'Volver a contactar',{purpose:'reactivation'}),
-  retomar:await add(accountId,null,'Retomar conversación',{purpose:'reactivation'}),
-  withTime:await add(accountId,null,'Visita agendada',{dueAt:new Date('2027-09-01T15:00:00Z')}),
-  ...(leadId?{acordado:await add(accountId,leadId,'Recontactar según lo acordado',{purpose:'reactivation'}),mgmtSeller:await add(accountId,leadId,'Enviar propuesta')}:{})
+  seller:await add(accountId,'Llamar al dueño'),
+  volver:await add(accountId,'Volver a contactar',{kind:'next_contact',origin:'automatic'}),
+  retomar:await add(accountId,'Retomar conversación',{kind:'retake',origin:'automatic'}),
+  withTime:await add(accountId,'Visita agendada',{dueAt:new Date('2027-09-01T15:00:00Z')})
  };
  const untouched:Record<string,string>={
-  completed:await add(accountId,null,'Ya hecha',{status:'completed',completedAt:new Date(),result:'Hecha'}),
-  cancelled:await add(accountId,null,'Ya cancelada',{status:'cancelled',result:'Cancelada antes'}),
-  deleted:await add(accountId,null,'Borrada',{deletedAt:new Date()})
+  completed:await add(accountId,'Ya hecha',{status:'completed',completedAt:new Date(),result:'Hecha'}),
+  cancelled:await add(accountId,'Ya cancelada',{status:'cancelled',result:'Cancelada antes'}),
+  deleted:await add(accountId,'Borrada',{deletedAt:new Date()})
  };
- return {pending,untouched,other:await add(otherAccountId,null,'Volver a contactar',{purpose:'reactivation'}),accountId:String(accountId)};
+ return {pending,untouched,other:await add(otherAccountId,'Volver a contactar',{kind:'retake',origin:'automatic'}),accountId:String(accountId)};
 }
 const rowsOf=async(ids:string[])=>new Map((await db.selectFrom('crmTasks').select(['id','status','result','deletedAt']).where('id','in',ids as never).execute()).map(r=>[String(r.id),r]));
 
