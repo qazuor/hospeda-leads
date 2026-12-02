@@ -51,7 +51,7 @@ Integration suites (`scripts/test-*.ts|mjs`) mutate the database and several rep
 
 ### Domain model you must not blur
 
-- Business (`crm_accounts`) and person (`crm_contacts`) are the only commercial entities. Managements (`leads`), stages and results no longer exist (spec 111, migrations 067–072); `/_api/leads*` keep the old prefix only as URLs. Creating or importing a business never creates tasks or conversations.
+- Business (`crm_accounts`) and person (`crm_contacts`) are the only commercial entities. Managements (`leads`), stages and results no longer exist (spec 111, migrations 067–074); `/_api/leads*` keep the old prefix only as URLs. Creating or importing a business never creates tasks or conversations.
 - The business status (`new`, `contacted`, `interested`, `sold_pending`, `client`, `not_interested`) is the single source of truth; `is_client` follows it. It changes through «Registrar comunicación», a manual change, or the admin confirming a sale. Verified (`verified_at`) and «No contactar» are marks, not statuses.
 - Opening a channel, saving a draft or sending material is NOT evidence of contact, reply, acceptance, payment or delivery. Do not infer those states.
 - Server-side permission checks and "Do not contact" restrictions are mandatory on every write path. Read access to a business grants nothing else.

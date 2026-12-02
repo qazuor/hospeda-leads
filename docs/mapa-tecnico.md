@@ -51,7 +51,7 @@ Consultar archivos reales: este mapa orienta y no reemplaza la lectura de contra
 
 ## Compatibilidad importante
 
-Desde la spec 111 no existen gestiones: las migraciones 067–072 borran `leads`, sus notas, eventos, catálogos y todas las columnas `lead_id`. Algunos endpoints conservan el prefijo `leads_` (`/_api/leads`, `leads_bulk`, `leads_duplicates`) solo por compatibilidad de URL; leen y escriben negocios (`crm_accounts`). Endpoints quitados por la 111: `pipeline`, `/_api/inbox/search`, el historial por gestión y la lista de archivados/Papelera de `/_api/commercial` (ahora `business_removed`).
+Desde la spec 111 no existen gestiones: las migraciones 067–074 arman el modelo nuevo (la 067 borra `leads`, sus notas, eventos, catálogos y todas las columnas `lead_id`; la 074 devuelve lo que apartó el paso de datos de producción en `spec111_carryover`). Algunos endpoints conservan el prefijo `leads_` (`/_api/leads`, `leads_bulk`, `leads_duplicates`) solo por compatibilidad de URL; leen y escriben negocios (`crm_accounts`). Endpoints quitados por la 111: `pipeline`, `/_api/inbox/search`, el historial por gestión y la lista de archivados/Papelera de `/_api/commercial` (ahora `business_removed`).
 
 Kysely transforma snake_case a camelCase mediante el plugin existente. Hay overrides para nombres con dígitos, por ejemplo recordatorios. SQL raw, JSON de snapshots y TypeScript pueden llevar nombres distintos; mantener la traducción exacta. No imprimir snapshots completos en logs de producción.
 
