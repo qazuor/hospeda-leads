@@ -18,7 +18,7 @@ import {MessageVariablesSettings} from "../components/MessageVariablesSettings";
 import {InstagramIntegration} from '../components/InstagramIntegration';
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranch, FileText, KeyRound, Mail, MailPlus, Minus, Pencil, Plus, Radio, RotateCw, Shield, SlidersHorizontal, Tags, UserCheck, Users, UserX, Variable } from "lucide-react";
+import { GitBranch, FileText, KeyRound, Mail, MailPlus, Minus, Pencil, Plus, Radio, RotateCw, Shield, SlidersHorizontal, Tags, UserCheck, Users, UserX, Trash2, Variable } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -29,6 +29,7 @@ import { ThemeModeSwitch } from "../components/ThemeModeSwitch";
 import { TemplatesContent } from "./templates";
 import {useAuth} from "../helpers/useAuth";
 import { getSettings, type OperationalUser } from "../endpoints/settings_GET.schema";
+import {userDeleteBlockedReason} from "../helpers/userDeletion";
 import { postSettingsSave } from "../endpoints/settings_save_POST.schema";
 import {CrmApiError} from '../helpers/apiClient';
 import styles from "./settings.module.css";
@@ -50,7 +51,7 @@ export default function SettingsPage(){
   const [inviteOpen,setInviteOpen]=useState(false);
   const [inviteEmail,setInviteEmail]=useState("");
   const [editingUser,setEditingUser]=useState<OperationalUser|null>(null);
-  const [userAction,setUserAction]=useState<{user:OperationalUser;action:'role'|'reset'|'deactivate'|'reactivate'}|null>(null);
+  const [userAction,setUserAction]=useState<{user:OperationalUser;action:'role'|'reset'|'deactivate'|'reactivate'|'delete'}|null>(null);
   const [reassignToUserId,setReassignToUserId]=useState<number|undefined>(undefined);
   const [editEmail,setEditEmail]=useState("");
   const [editFullName,setEditFullName]=useState("");
@@ -82,11 +83,33 @@ export default function SettingsPage(){
     setEditingUser(null);
   });};
   const resendInvite=async(userId:number)=>{return runOperation('settings',async()=>{await save.mutateAsync({action:"resendUserInvite",userId})});};
-  const confirmUserAction=async()=>{if(!userAction)return;return runOperation('settings',async()=>{const {user,action}=userAction;try{if(action==='role')await save.mutateAsync({action:'setUserRole',userId:user.id,role:user.role==='admin'?'user':'admin'});else if(action==='reset')await save.mutateAsync({action:'resetUserPassword',userId:user.id});else if(action==='deactivate')await save.mutateAsync({action:'deactivateUser',userId:user.id,...(user.businessCount||user.managementCount||user.taskCount?{reassignToUserId}: {})});else await save.mutateAsync({action:'reactivateUser',userId:user.id});}catch(error){if(action==='deactivate'&&error instanceof CrmApiError&&error.status===409){const refreshed=await q.refetch();const latest=refreshed.data?.users.find(item=>item.id===user.id);if(latest)setUserAction({user:latest,action});}throw error;}toast.success(action==='reset'?'Enviamos el enlace de recuperación.':action==='role'?'Se actualizó el rol.':action==='deactivate'?'Usuario desactivado.':'Usuario reactivado.');setUserAction(null);});};
+  const confirmUserAction=async()=>{if(!userAction)return;return runOperation('settings',async()=>{const {user,action}=userAction;try{if(action==='role')await save.mutateAsync({action:'setUserRole',userId:user.id,role:user.role==='admin'?'user':'admin'});else if(action==='reset')await save.mutateAsync({action:'resetUserPassword',userId:user.id});else if(action==='deactivate')await save.mutateAsync({action:'deactivateUser',userId:user.id,...(user.businessCount||user.managementCount||user.taskCount?{reassignToUserId}: {})});else if(action==='delete')await save.mutateAsync({action:'deleteUser',userId:user.id});else await save.mutateAsync({action:'reactivateUser',userId:user.id});}catch(error){if(action==='delete'&&error instanceof CrmApiError&&error.status===404){await q.refetch();setUserAction(null);toast.info('Ese usuario ya no existe.');return;}if((action==='deactivate'||action==='delete')&&error instanceof CrmApiError&&error.status===409){const refreshed=await q.refetch();const latest=refreshed.data?.users.find(item=>item.id===user.id);if(latest)setUserAction({user:latest,action});}throw error;}toast.success(action==='reset'?'Enviamos el enlace de recuperación.':action==='role'?'Se actualizó el rol.':action==='deactivate'?'Usuario desactivado.':action==='delete'?'Usuario borrado.':'Usuario reactivado.');setUserAction(null);});};
   const saveEmailDelivery=async()=>{return runOperation('settings',async()=>{
     if(!senderName.trim()||!senderEmail.trim()||!replyToEmail.trim())return;
     await save.mutateAsync({action:"saveEmailDelivery",senderName,senderEmail,replyToEmail});
   });};
+
+  const users=data?.users??[];
+  const activeUsers=users.filter(u=>!u.deactivatedAt);
+  const inactiveUsers=users.filter(u=>!!u.deactivatedAt);
+  /** One table per list, same grid tracks for header and rows so columns line up. */
+  const renderUsersTable=(rows:OperationalUser[])=><>
+    <div className={styles.userTableHeader}><span>Usuario</span><span>Email real</span><span>Email Hospeda</span><span>Rol</span><span>Estado</span><span/></div>
+    <div className={styles.usersList}>{rows.map(user=>{const blockedReason=user.deactivatedAt&&user.deleteBlockers?userDeleteBlockedReason(user.deleteBlockers):null;return <div className={`${styles.userRow} ${user.deactivatedAt?styles.userRowInactive:''}`} key={user.id}>
+      <div className={styles.userMain}><strong>{user.displayName}</strong><span>{user.fullName||"Nombre completo sin cargar"}</span></div>
+      <div className={styles.userCell}>{user.email}{!!user.whatsappPhones?.length&&<small>WhatsApp: {user.whatsappPhones.join(", ")}</small>}</div><div className={styles.userCell}>{user.senderEmail||"—"}</div>
+      <div><Badge variant="outline">{user.role==="admin"?"Administrador":"Usuario"}</Badge></div>
+      <div><Badge variant={user.deactivatedAt?"warning":user.hasPassword?"success":"outline"}>{user.deactivatedAt?"Inactivo":user.hasPassword?"Activo":user.invitationPending?"Invitación enviada":"Pendiente"}</Badge></div>
+      <div className={styles.userActions}>
+              {!user.deactivatedAt&&!user.hasPassword&&<Button variant="ghost" size="icon-sm" title={user.invitationPending?"Reenviar invitación":"Enviar invitación"} onClick={()=>resendInvite(user.id)} disabled={save.isPending} disabledReason="La operación está en curso. Esperá a que termine para continuar."><RotateCw size={15}/></Button>}
+              {!user.deactivatedAt&&user.hasPassword&&<Button variant="ghost" size="icon-sm" title="Restablecer contraseña" aria-label="Restablecer contraseña" onClick={()=>setUserAction({user,action:'reset'})} disabled={save.isPending}><KeyRound size={15}/></Button>}
+              {!user.deactivatedAt&&authState.type==='authenticated'&&user.id!==authState.user.id&&<><Button variant="ghost" size="icon-sm" title={user.role==='admin'?'Hacer usuario':'Hacer administrador'} aria-label={user.role==='admin'?'Hacer usuario':'Hacer administrador'} onClick={()=>setUserAction({user,action:'role'})} disabled={save.isPending}><Shield size={15}/></Button><Button variant="ghost" size="icon-sm" title="Desactivar usuario" aria-label="Desactivar usuario" onClick={()=>{setReassignToUserId(undefined);setUserAction({user,action:'deactivate'})}} disabled={save.isPending}><UserX size={15}/></Button></>}
+              {user.deactivatedAt&&<Button variant="ghost" size="icon-sm" title="Reactivar usuario" aria-label="Reactivar usuario" onClick={()=>setUserAction({user,action:'reactivate'})} disabled={save.isPending}><UserCheck size={15}/></Button>}
+              {user.deactivatedAt&&authState.type==='authenticated'&&user.id!==authState.user.id&&<Button variant="ghost" size="icon-sm" title="Borrar usuario" aria-label="Borrar usuario" onClick={()=>{save.reset();setUserAction({user,action:'delete'})}} disabled={save.isPending||!!blockedReason||!user.deleteBlockers} disabledReason={blockedReason??(!user.deleteBlockers?"Cargando datos del usuario…":"La operación está en curso. Esperá a que termine para continuar.")}><Trash2 size={15}/></Button>}
+              <Button variant="ghost" size="icon-sm" title="Editar usuario" onClick={()=>setEditingUser(user)}><Pencil size={15}/></Button>
+      </div>
+    </div>})}</div>
+  </>;
 
   const tabs=[
     {key:"businesses" as const,label:"Listado de negocios",icon:SlidersHorizontal},
@@ -119,23 +142,14 @@ export default function SettingsPage(){
             <div className={styles.cardTitle}><Users/><div><h2>Usuarios</h2><p>Accesos, identidad y remitente de Hospeda de cada integrante.</p></div></div>
             <Button onClick={()=>setInviteOpen(true)}><MailPlus size={16}/>Agregar usuario</Button>
           </div>
-          <div className={styles.userTableHeader}><span>Usuario</span><span>Email real</span><span>Email Hospeda</span><span>Rol</span><span>Estado</span><span/></div>
-          <div className={styles.usersList}>{[...(data?.users??[])].sort((a,b)=>Number(!!a.deactivatedAt)-Number(!!b.deactivatedAt)).map(user=><div className={styles.userRow} key={user.id} style={user.deactivatedAt?{opacity:.58}:undefined}>
-            <div className={styles.userMain}><strong>{user.displayName}</strong><span>{user.fullName||"Nombre completo sin cargar"}</span></div>
-            <div className={styles.userCell}>{user.email}{!!user.whatsappPhones?.length&&<small>WhatsApp: {user.whatsappPhones.join(", ")}</small>}</div><div className={styles.userCell}>{user.senderEmail||"—"}</div>
-            <div><Badge variant="outline">{user.role==="admin"?"Administrador":"Usuario"}</Badge></div>
-            <div><Badge variant={user.deactivatedAt?"warning":user.hasPassword?"success":"outline"}>{user.deactivatedAt?"Inactivo":user.hasPassword?"Activo":user.invitationPending?"Invitación enviada":"Pendiente"}</Badge></div>
-            <div className={styles.userActions}>
-              {!user.deactivatedAt&&!user.hasPassword&&<Button variant="ghost" size="icon-sm" title={user.invitationPending?"Reenviar invitación":"Enviar invitación"} onClick={()=>resendInvite(user.id)} disabled={save.isPending} disabledReason="La operación está en curso. Esperá a que termine para continuar."><RotateCw size={15}/></Button>}
-              {!user.deactivatedAt&&user.hasPassword&&<Button variant="ghost" size="icon-sm" title="Restablecer contraseña" aria-label="Restablecer contraseña" onClick={()=>setUserAction({user,action:'reset'})} disabled={save.isPending}><KeyRound size={15}/></Button>}
-              {!user.deactivatedAt&&authState.type==='authenticated'&&user.id!==authState.user.id&&<><Button variant="ghost" size="icon-sm" title={user.role==='admin'?'Hacer usuario':'Hacer administrador'} aria-label={user.role==='admin'?'Hacer usuario':'Hacer administrador'} onClick={()=>setUserAction({user,action:'role'})} disabled={save.isPending}><Shield size={15}/></Button><Button variant="ghost" size="icon-sm" title="Desactivar usuario" aria-label="Desactivar usuario" onClick={()=>{setReassignToUserId(undefined);setUserAction({user,action:'deactivate'})}} disabled={save.isPending}><UserX size={15}/></Button></>}
-              {user.deactivatedAt&&<Button variant="ghost" size="icon-sm" title="Reactivar usuario" aria-label="Reactivar usuario" onClick={()=>setUserAction({user,action:'reactivate'})} disabled={save.isPending}><UserCheck size={15}/></Button>}
-              <Button variant="ghost" size="icon-sm" title="Editar usuario" onClick={()=>setEditingUser(user)}><Pencil size={15}/></Button>
-            </div>
-          </div>)}</div>
-      </article>
+          {renderUsersTable(activeUsers)}
+        </article>
+        {!!inactiveUsers.length&&<article className={styles.usersCard}>
+          <div className={styles.usersSubtitle}><h3>Usuarios inactivos</h3><p>Desactivados por un administrador. Podés reactivarlos o, si no tienen nada a su nombre, borrarlos para siempre.</p></div>
+          {renderUsersTable(inactiveUsers)}
+        </article>}
       </section>}
-      <Dialog open={!!userAction} onOpenChange={open=>{if(!open&&!save.isPending)setUserAction(null)}}><DialogContent><DialogHeader><DialogTitle>{userAction?.action==='role'?'Cambiar rol':userAction?.action==='reset'?'Restablecer contraseña':userAction?.action==='deactivate'?'Desactivar usuario':'Reactivar usuario'}</DialogTitle><DialogDescription>{userAction?.action==='role'?`¿Querés cambiar el rol de ${userAction.user.displayName}?`:userAction?.action==='reset'?`Se invalida la contraseña actual y enviamos un enlace a ${userAction.user.email}.`:userAction?.action==='deactivate'?`¿Desactivar a ${userAction.user.displayName}?`: `¿Reactivar a ${userAction?.user.displayName}?`}</DialogDescription></DialogHeader>{userAction?.action==='deactivate'&&!!userAction.user.sellerGroupWarnings?.length&&<div role="note">{userAction.user.sellerGroupWarnings.map((warning,i)=><p key={i}>{warning}</p>)}</div>}{userAction?.action==='deactivate'&&!!((userAction.user.businessCount||0)+(userAction.user.managementCount||0)+(userAction.user.taskCount||0))&&<div><p>Tiene {plural(userAction.user.businessCount||0,'negocio','negocios')}, {plural(userAction.user.managementCount||0,'gestión abierta','gestiones abiertas')} y {plural(userAction.user.taskCount||0,'tarea pendiente','tareas pendientes')}. Elegí a quién reasignarlas:</p><NativeSelect value={reassignToUserId??''} onChange={e=>setReassignToUserId(Number(e.target.value)||undefined)}><option value="">Elegir usuario activo</option>{(data?.users??[]).filter(u=>!u.deactivatedAt&&u.id!==userAction.user.id).map(u=><option key={u.id} value={u.id}>{u.displayName}</option>)}</NativeSelect></div>}<DialogFooter><Button variant="outline" onClick={()=>setUserAction(null)} disabled={save.isPending}>Cancelar</Button><Button onClick={()=>void confirmUserAction()} disabled={save.isPending||(userAction?.action==='deactivate'&&!!((userAction.user.businessCount||0)+(userAction.user.managementCount||0)+(userAction.user.taskCount||0))&&!reassignToUserId)}>{save.isPending?'Procesando…':'Confirmar'}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={!!userAction} onOpenChange={open=>{if(!open&&!save.isPending)setUserAction(null)}}><DialogContent><DialogHeader><DialogTitle>{userAction?.action==='role'?'Cambiar rol':userAction?.action==='reset'?'Restablecer contraseña':userAction?.action==='deactivate'?'Desactivar usuario':userAction?.action==='delete'?'Borrar usuario':'Reactivar usuario'}</DialogTitle><DialogDescription>{userAction?.action==='role'?`¿Querés cambiar el rol de ${userAction.user.displayName}?`:userAction?.action==='reset'?`Se invalida la contraseña actual y enviamos un enlace a ${userAction.user.email}.`:userAction?.action==='deactivate'?`¿Desactivar a ${userAction.user.displayName}?`:userAction?.action==='delete'?`Vas a borrar a ${userAction.user.displayName} (${userAction.user.email}) para siempre. Esta acción es permanente y no se puede deshacer.`: `¿Reactivar a ${userAction?.user.displayName}?`}</DialogDescription></DialogHeader>{userAction?.action==='delete'&&save.error&&<div role="alert" className={styles.error}>{crmError(save.error)}</div>}{userAction?.action==='deactivate'&&!!userAction.user.sellerGroupWarnings?.length&&<div role="note">{userAction.user.sellerGroupWarnings.map((warning,i)=><p key={i}>{warning}</p>)}</div>}{userAction?.action==='deactivate'&&!!((userAction.user.businessCount||0)+(userAction.user.managementCount||0)+(userAction.user.taskCount||0))&&<div><p>Tiene {plural(userAction.user.businessCount||0,'negocio','negocios')}, {plural(userAction.user.managementCount||0,'gestión abierta','gestiones abiertas')} y {plural(userAction.user.taskCount||0,'tarea pendiente','tareas pendientes')}. Elegí a quién reasignarlas:</p><NativeSelect value={reassignToUserId??''} onChange={e=>setReassignToUserId(Number(e.target.value)||undefined)}><option value="">Elegir usuario activo</option>{(data?.users??[]).filter(u=>!u.deactivatedAt&&u.id!==userAction.user.id).map(u=><option key={u.id} value={u.id}>{u.displayName}</option>)}</NativeSelect></div>}<DialogFooter><Button variant="outline" onClick={()=>setUserAction(null)} disabled={save.isPending}>Cancelar</Button><Button onClick={()=>void confirmUserAction()} disabled={save.isPending||(userAction?.action==='deactivate'&&!!((userAction.user.businessCount||0)+(userAction.user.managementCount||0)+(userAction.user.taskCount||0))&&!reassignToUserId)}>{save.isPending?'Procesando…':userAction?.action==='delete'?'Borrar para siempre':'Confirmar'}</Button></DialogFooter></DialogContent></Dialog>
 
       {section==="classifications"&&<section className={styles.content}>{data?<ClassificationSettings data={data}/>:<p role="status">Cargando clasificaciones…</p>}</section>}
 

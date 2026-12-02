@@ -1,3 +1,7 @@
+## Usuarios: dos tablas y borrado definitivo — 01/12/2026
+
+Rama `feat/settings-users-split` (PR a `staging`). En Configuración, «Usuarios» (activos, invitación pendiente y sin verificar) y «Usuarios inactivos» por separado, con columnas alineadas en laptop y celular. Borrado definitivo solo para inactivos, solo admin, nunca uno mismo, y solo si nada referencia al usuario (negocios, gestiones, tareas o historial con FK): si algo lo bloquea, el botón explica qué reasignar. El servidor recalcula los bloqueos con la fila bloqueada y una violación de FK responde 409. Validado: `test:user-admin` en PostgreSQL descartable, pruebas unitarias del motivo, typecheck y prueba en el navegador. La eliminación queda solo en el log del servidor (`user_deleted`): no hay journal a nivel usuario.
+
 ## Spec 110 — Simulador de ganancias y guía — 01/12/2026
 
 MVP en `feat/earnings-simulator` (PR a `staging`). Páginas `/earnings/simulator` y `/earnings/guide`, enlazadas entre sí, en Herramientas, para todo usuario logueado. Todo en el cliente: sin endpoints, migraciones ni datos de negocios, y sin ningún dato de lo que cobra Hospeda (decisión D6). Motor puro `src/helpers/earningsSimulator.ts`, política en `earningsPolicy.ts`, presets en `earningsPresets.ts`. Los 15 ejemplos de la guía comercial coinciden mes a mes con el motor (`earningsSimulator.spec.ts`, 44 pruebas). Probado en el navegador a 1366 y 390 px contra la base local sintética: «Tramo máximo» de 1 y 3 meses da $3.082.900 y $9.248.700, sin scroll horizontal.

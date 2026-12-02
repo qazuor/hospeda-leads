@@ -16,6 +16,8 @@ import {normalizeWhatsappPhones} from '../helpers/userAdmin';
 import {canChangeUserRole,canDeactivateUser} from '../helpers/userAdmin';
 import {generatePasswordHash} from '../helpers/generatePasswordHash';
 import {createAndSendRecoveryEmail} from './auth/passwordRecoveryEmail';
+import {loadUserDeleteBlockers} from '../helpers/userDeletionBlockers';
+import {userDeleteBlockedReason} from '../helpers/userDeletion';
 
 const INVITE_PREFIX="user_invitation:";
 const INVITE_TTL_MS=7*24*60*60*1000;
@@ -364,6 +366,37 @@ export async function handle(request:Request){
         if(invitationKeys.length)await trx.deleteFrom("appSettings").where("key","in",invitationKeys).execute();
         return null;
       });
+      if(result)return new Response(superjson.stringify({error:result.error}),{status:result.status});
+    }
+
+    if(input.action==="deleteUser"){
+      // Permanent delete of a deactivated user, only when no SET NULL / RESTRICT reference would be lost or refused. Cascading rows (password, sessions, tokens, reads, presence) go with the user.
+      const conflict=(error:string)=>({error,status:409});
+      let result:{error:string;status:number}|null;
+      try{
+        result=await db.transaction().execute(async trx=>{
+          await sql`SELECT pg_advisory_xact_lock(706241901)`.execute(trx);
+          await setWorkActor(trx,user);
+          const target=await trx.selectFrom('users').select(['id','email','role','deactivatedAt']).where('id','=',input.userId).forUpdate().executeTakeFirst();
+          if(!target)return {error:'El usuario no existe o ya fue borrado.',status:404};
+          if(target.id===user.id)return conflict('No podés borrar tu propio usuario.');
+          if(!target.deactivatedAt)return conflict('Solo se pueden borrar usuarios inactivos. Desactivalo primero.');
+          const blockers=(await loadUserDeleteBlockers(trx,[target.id])).get(target.id);
+          const reason=blockers&&userDeleteBlockedReason(blockers);
+          if(reason)return conflict(reason);
+          const inviteRows=await trx.selectFrom("appSettings").select(["key","value"]).where("key","like",INVITE_PREFIX+"%").execute();
+          const invitationKeys=inviteRows.flatMap(row=>{try{return (JSON.parse(row.value) as {userId?:number}).userId===target.id?[row.key]:[]}catch{return []}});
+          if(invitationKeys.length)await trx.deleteFrom("appSettings").where("key","in",invitationKeys).execute();
+          await trx.deleteFrom('users').where('id','=',target.id).execute();
+          // No user journal table exists: record the deletion in the server log with minimal data (no secrets).
+          console.info(JSON.stringify({event:'user_deleted',userId:target.id,role:target.role,actorEmail:user.email}));
+          return null;
+        });
+      }catch(error){
+        // A reference added after this check (SQLSTATE 23503) is a conflict, not a server error.
+        if((error as {code?:string})?.code==='23503')result=conflict('El usuario todavía tiene registros asociados y no se puede borrar.');
+        else throw error;
+      }
       if(result)return new Response(superjson.stringify({error:result.error}),{status:result.status});
     }
 
