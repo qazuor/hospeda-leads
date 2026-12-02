@@ -22,7 +22,13 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 
-describe('ContactTemplateDialog · «Sin gestión» (spec 96 D5)',()=>{
+describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
+ it('speaks only of the business: no management wording in the header or the scope line (spec 111)',async()=>{
+  show({initialContactId:'21'});
+  await screen.findByRole('button',{name:/Presentación/});
+  expect(document.body.textContent).not.toMatch(/gesti[oó]n/i);
+  expect(screen.getByText(/Perfil: sin definir · se muestran todos\./)).toBeTruthy();
+ });
  it('uses the same template list, filtered by the purpose, and prepares a general draft with it',async()=>{
   vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
   show({initialContactId:'21',pickers:<p>pickers here</p>});

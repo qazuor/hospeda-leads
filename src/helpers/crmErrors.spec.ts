@@ -7,6 +7,7 @@ const pgError=(code:string,message:string,extra:Record<string,unknown>={})=>Obje
 afterEach(()=>vi.restoreAllMocks());
 describe('crmError',()=>{
  it('keeps ZodError mapping',()=>{const r=z.object({nombre:z.string().min(3)}).safeParse({nombre:'a'});expect(r.success).toBe(false);if(!r.success)expect(crmError(r.error)).toBe('Completá el nombre del negocio con al menos 3 caracteres.')});
+ it('names no retired management field (spec 111): a pre-111 key falls back to the generic form label',()=>{const r=z.object({leadId:z.string().min(1),stage:z.string().min(1)}).safeParse({leadId:'',stage:''});expect(r.success).toBe(false);if(!r.success)expect(crmError(r.error)).toBe('Completá los datos del formulario.')});
  it('preserves deliberate plain Error messages',()=>{expect(crmError(new Error('Elegí el motivo de cierre'))).toBe('Elegí el motivo de cierre')});
  it('preserves trigger RAISE EXCEPTION messages (P0001)',()=>{expect(crmError(pgError('P0001','Revisá el negocio antes de iniciar una gestión'))).toBe('Revisá el negocio antes de iniciar una gestión')});
  it('preserves the 23502 trigger guard without table info but not a real NOT NULL violation',()=>{expect(crmError(pgError('23502','Creá primero el negocio'))).toBe('Creá primero el negocio');vi.spyOn(console,'error').mockImplementation(()=>{});expect(crmError(pgError('23502','null value in column "x" violates not-null constraint',{table_name:'leads',column_name:'x'}))).toBe(generic)});

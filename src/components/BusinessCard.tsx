@@ -16,8 +16,7 @@ const metadata=new Set(['assignedUserEmail','ciudad','tipo','subtipo','commercia
 const contactFields=new Set(['telefono','email','contactPhone','contactEmail','whatsapp','sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios']);
 const icons:Record<string,typeof Tag>={assignedUserEmail:UserRound,ciudad:MapPin,tipo:Tag,subtipo:Tag,commercialProfile:Tag,medioContactoPreferido:Phone,telefono:Phone,contactPhone:Phone,email:AtSign,contactEmail:AtSign,whatsapp:Phone,urlGmap:MapPin,fechaProximaAccion:ArrowRight,fechaCreacion:CalendarDays,fechaUltimoContacto:CalendarDays,createdAt:CalendarDays,updatedAt:CalendarDays};
 /** Fields a seller needs at a glance on a phone; the rest sit behind "Ver más datos". */
-const primary=new Set(['ciudad','businessStatus','estado','fechaProximaAccion','telefono','whatsapp']);
-/** "1 gestión · 1 persona · Cliente"; `always` keeps zero counts (table cell), otherwise zero parts are omitted (card). */
+const primary=new Set(['ciudad','businessStatus','fechaProximaAccion','telefono','whatsapp']);
 /** Card summary under the name: business code (H{id}) and city (spec 111: the code identifies the business everywhere). */
 export function businessCardSummary(row:{code?:string|null;ciudad?:string|null}):string{
  return [row.code,row.ciudad].filter(Boolean).join(' · ');

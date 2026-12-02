@@ -12,7 +12,7 @@ import guide from '../content/user-guide.json';
 const BANNED_TERMS=['Mi día','Gestión comercial inicial','Gestiones comerciales','Registrar qué pasó','Registrar actividad','Planificar','Dar de baja','Relación del negocio','Seguimiento general','Contacto general','Agregar contacto','AHORA CORRESPONDE','Sin seguimiento programado','Completá los campos obligatorios','Not authenticated','negocios u gestiones','Editar / reprogramar','Más opciones',
  'alcance','Estado del pipeline','Pipeline, actividad','Cargando pipeline','"Pipeline"',"'Pipeline'",'||"Sistema"',"||'Sistema'",'uditoría','Journal de','del journal','Contactos participantes','Definí una acción con fecha','Negocio / contacto','Confirmar baja','dado de baja',
  // Spec 111 (§Búsqueda, estadísticas, importador, vocabulario y guía): the management model and its words are gone.
- 'Gestión','Gestiones','Etapa','Anotar contacto','Anotar qué pasó','Anotar lo que pasó','¿Cómo salió?','¿Cómo sigue?','Revisado','En gestión','Sin tarea agendada','Recontactar','Filtrado'] as const;
+ 'Gestión','Gestiones','gestión','gestiones','Oportunidad','oportunidad','Etapa','Anotar contacto','Anotar qué pasó','Anotar lo que pasó','¿Cómo salió?','¿Cómo sigue?','Revisado','En gestión','Sin tarea agendada','Recontactar','Filtrado'] as const;
 
 /** Extra terms retired from the in-app guide only: old navigation names that some UI strings may still use. */
 const GUIDE_RETIRED_PATTERNS=[/\bMi día\b/,/\bAgenda\b/,/\bReactivación\b/,/Gestiones? comerciales?/,/\bPipeline\b/i,/\bSeguimiento programado\b/,/gesti[oó]n/i,/\betapas?\b/i,/\bLeandro\b/] as const;
@@ -20,6 +20,8 @@ const GUIDE_RETIRED_PATTERNS=[/\bMi día\b/,/\bAgenda\b/,/\bReactivación\b/,/Ge
 const BASELINE:Readonly<Record<string,number>>={
  // «Etapa de Hospeda» names the company's startup stage in two message-catalog variables, not the retired management stage (spec 111).
  'content/messageCatalogVariables.ts::Etapa':2,
+ // Audit lines of journal rows written before spec 111 (`cause='management_change'`) still say where the automatic change came from.
+ 'helpers/auditChanges.ts::gestión':1,
 };
 
 const srcRoot=fileURLToPath(new URL('..',import.meta.url));

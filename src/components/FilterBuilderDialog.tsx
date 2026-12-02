@@ -82,7 +82,7 @@ export const FilterBuilderDialog=({
 
         <section className={styles.group}>
           <div className={styles.groupHeader}><div><strong>Texto libre</strong><span>Se combina con los demás filtros con «y».</span></div><Button variant="ghost" size="sm" onClick={()=>setDraftSearch("")} disabled={!draftSearch.trim()} disabledReason={"Elegí un valor antes de aplicar el cambio."}><Trash2 size={14} aria-hidden="true"/>Quitar búsqueda</Button></div>
-          <label className={styles.searchField}><span>Texto libre de búsqueda</span><Input value={draftSearch} onChange={e=>setDraftSearch(e.target.value)} placeholder="Buscar negocios, gestiones y notas…"/></label>
+          <label className={styles.searchField}><span>Texto libre de búsqueda</span><Input value={draftSearch} onChange={e=>setDraftSearch(e.target.value)} placeholder="Buscar negocios, personas y notas…"/></label>
         </section>
         {draft.length===0&&!draftSearch.trim()&&(!additionalFilters.length||clearAdditional)&&<div className={styles.empty}>
           <Filter size={24}/>

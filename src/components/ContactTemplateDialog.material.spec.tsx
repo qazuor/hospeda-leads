@@ -12,7 +12,7 @@ vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated'
 // The composer has its own specs; here it only shows which draft is open and with which material.
 vi.mock('./MessageComposer',()=>({MessageComposer:({initial,initialMaterialId}:{initial:{id:string};initialMaterialId?:string})=><p>Borrador {initial.id} con {initialMaterialId??'nada'}</p>}));
 
-const templates=[{id:'7',channel:'whatsapp',name:'Presentación',subject:null,body:'Hola {{name}}',vertical:null,managementType:null,commercialProfile:null,active:true}];
+const templates=[{id:'7',channel:'whatsapp',name:'Presentación',subject:null,body:'Hola {{name}}',vertical:null,commercialProfile:null,active:true}];
 const setup=(initialMaterialId?:string)=>render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ContactTemplateDialog open presentation="floating" channel="whatsapp" general={{accountId:'1',purpose:'first_contact',otherPurpose:''}} templates={templates} initialMaterialId={initialMaterialId} onOpenChange={vi.fn()}/></QueryClientProvider></MantineProvider>);
 
 describe('ContactTemplateDialog with «Enviar material» (owner review of spec 96)',()=>{

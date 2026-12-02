@@ -34,7 +34,7 @@ export async function reviewRows(database:Kysely<DB>,values:Record<string,string
   if(!row.nombre?.trim())errors.push('Nombre obligatorio');
   if(mode==='business'){
    const unsupported=Object.keys(row).filter(f=>row[f].trim()&&!(businessImportFields as readonly string[]).includes(f));
-   if(unsupported.length)errors.push('Solo negocios: quitá los campos de gestión '+unsupported.join(', '));
+   if(unsupported.length)errors.push('Solo negocios: quitá las columnas que no son del negocio: '+unsupported.join(', '));
    if(row.tipo?.trim()&&row.verticales?.trim())errors.push('No combines tipo y verticales en la misma fila.');
    const pairs=normalizeClassifications({pairs:parseClassificationImport(row.verticales,row.tipo,row.subtipo)});
    if(pairs.length>8)errors.push('Un negocio puede tener como máximo 8 verticales.');else for(const pair of pairs)errors.push(...await classificationErrors(database,pair.tipo,pair.subtipo));
@@ -98,7 +98,7 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
  return database.transaction().execute(async trx=>{
   await setWorkActor(trx,user);
   if(input.action==='import_preview'){
-   if(input.mode!=='business')throw new QualityConflict('La importación con gestión inicial está deshabilitada. Importá solo negocios e iniciá cada gestión explícitamente.');
+   if(input.mode!=='business')throw new QualityConflict('La importación solo crea negocios. Volvé a importar el archivo en modo Solo negocios.');
    if(input.obtainedAt&&new Date(input.obtainedAt)>new Date())throw new QualityValidation('Fecha de obtención futura.');
    const config=await qualityConfig(trx);if(input.rows.length>config.maxRows||Buffer.byteLength(JSON.stringify(input.rows))>config.maxFileBytes)throw new QualityValidation('El lote supera los límites configurados.');
    if(user.role!=='admin'&&input.rows.some(r=>r.asignadoA?.trim()))throw new QualityForbidden('Solo admin importa responsables.');
@@ -115,7 +115,7 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    if(policy&&(batch.mode!=='business'||batch.ownerEmail!==user.email))throw new QualityForbidden('Lote no autorizado para esta clave.');
    if(batch.ownerEmail!==user.email&&user.role!=='admin')throw new QualityForbidden('Lote de otro usuario.');
    if(batch.status==='completed')return batch.result;
-   if(batch.mode!=='business')throw new QualityConflict('Este lote histórico crearía gestiones automáticamente. Volvé a importar el archivo en modo Solo negocios.');
+   if(batch.mode!=='business')throw new QualityConflict('Este lote histórico usa un modo de importación que ya no existe. Volvé a importar el archivo en modo Solo negocios.');
    // Bounded manual imports serialize against writers to recheck duplicates and previews safely: duplicate detection must also block
    // concurrent INSERTs into crm_accounts, which row locks cannot do, so this path keeps the table lock.
    await sql`LOCK TABLE crm_accounts IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
