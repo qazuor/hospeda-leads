@@ -1,4 +1,4 @@
-import { type Match, type ContextResponse, type RegisterResult } from "./api";
+import { registerCommunicationUrl, type Match, type ContextResponse, type RegisterResult } from "./api";
 import type { ChatMessage } from "./selectors";
 import { filterCached, RegisterController, summarizeResults } from "./register";
 import { sentMatchesPrepared } from "./textMatch";
@@ -8,6 +8,7 @@ import { compareSemver } from "./parse";
 import { UPDATE_PROMPT_ID } from "./updatePrompt";
 import { openCompose, type ComposeMode } from "./compose";
 import { openAutoList } from "./autoList";
+import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
@@ -23,6 +24,8 @@ const UNREADABLE = "No pude leer este chat. Registrá a mano desde el CRM y copi
 const GROUP = "Los chats grupales no se registran en el CRM.";
 const DO_NOT_CONTACT = "Este negocio pidió no ser contactado. Los mensajes enviados no se van a registrar.";
 const NEW_STATUS = "En estado Nuevo solo se registran los mensajes recibidos. Revisá el negocio en el CRM para registrar los enviados.";
+const NOT_YOURS = "Solo el responsable del negocio o un administrador pueden escribirle.";
+
 
 export type UiOptions = {
   context: ContextResponse | null; selected: Match | null; onSelect: (match: Match) => void; register: RegisterController | null;
@@ -194,8 +197,10 @@ function business(options: UiOptions, selected: Match, body: HTMLElement, card: 
   if(options.autoStatus) { const line=el("div","meta");const label=options.autoStatus.startsWith("Registro automático activo")?`${options.autoStatus} · ${options.autoTodayCount??0} registrados hoy`:options.autoStatus;line.append(el("span","muted",label));if(options.autoStatus.startsWith("Registro automático activo")){const see=el("button","btn small","Ver");see.type="button";see.addEventListener("click",()=>{view="autoList";options.onPreviewChange?.(true);openAutoList(card,options,selected,()=>{view="chat";options.onPreviewChange?.(false);},title=>bar(options,{main:title,sub:selected.name}));});line.append(see);}body.append(line); }
   const chips = el("div", "chips"); chips.append(el("span", "chip", `Responsable: ${selected.assignedUserName || "Sin responsable"}`));
   if (selected.statusLabel) chips.append(el("span", "chip", selected.statusLabel));
-  chips.append(el("span", "chip", selected.leads.length ? plural(selected.leads.length, "gestión abierta", "gestiones abiertas") : "Sin gestiones abiertas")); body.append(chips);
-  if (selected.leads.length) { const box = el("div", "box"); box.append(el("span", "label", selected.leads.length === 1 ? "Gestión abierta" : "Gestiones abiertas")); for (const lead of selected.leads.slice(0, 3)) box.append(el("span", undefined, `${lead.name} · ${lead.stage}`)); body.append(box); }
+  if (selected.verified !== undefined) chips.append(el("span", "chip", selected.verified ? "Verificado" : "Sin verificar"));
+  body.append(chips);
+  // Spec 111 contract v2: the business's next task replaces the open managements.
+  const task = el("div", "box"); task.append(el("span", "label", "Próxima tarea"), el("span", undefined, selected.nextTask ? `${selected.nextTask.title} · ${taskDay(selected.nextTask.dueDate)}` : "Sin tareas pendientes")); body.append(task);
   if (selected.doNotContact || selected.restrictionActive) body.append(el("p", "note danger", DO_NOT_CONTACT));
   if (selected.status === "new") body.append(el("p", "note warn", NEW_STATUS));
   const fresh = freshMessages(options).length, meta = el("div", "meta");
@@ -220,10 +225,11 @@ function business(options: UiOptions, selected: Match, body: HTMLElement, card: 
     actions.append(button);
   }
   const link = el("a", "btn", "Abrir en CRM"); link.href = selected.url; link.target = "_blank"; link.rel = "noopener noreferrer"; actions.append(link);
-  // Spec 84: the same rules as «Contactar» in the CRM; the server checks them again when preparing.
-  // Spec 84: the same rules as «Contactar» in the CRM; the server checks them again when preparing. Since spec 98 decision 4 a business without
-  // open managements (or in Nuevo, for its verification) can be contacted «Sin gestión»: the compose view shows the CRM's reason when it cannot.
-  const blockedReason = !options.crmBase || !hasToken() ? "Conectá el script para usar los modelos." : selected.doNotContact || selected.restrictionActive ? DO_NOT_CONTACT : "";
+  // Spec 111: the result of the conversation is registered in the CRM; the business page opens «Registrar comunicación» with WhatsApp chosen.
+  if (!selected.doNotContact && !selected.archived && selected.canContact !== false) { const record = el("a", "btn", "Registrar comunicación"); record.href = registerCommunicationUrl(selected); record.target = "_blank"; record.rel = "noopener noreferrer"; record.title = "Anotá en el CRM cómo fue la conversación"; actions.append(record); }
+  // Spec 84: the same rules as «Contactar» in the CRM; the server checks them again when preparing. Spec 111: every draft is a contact of the
+  // business with a purpose; the compose view shows the CRM's reason when it cannot prepare one.
+  const blockedReason = !options.crmBase || !hasToken() ? "Conectá el script para usar los modelos." : selected.doNotContact || selected.restrictionActive ? DO_NOT_CONTACT : selected.canContact === false ? NOT_YOURS : "";
   const compose = (mode: ComposeMode) => () => { view = "compose"; options.onPreviewChange?.(true); openCompose(card, options, selected, () => { view = "chat"; options.onPreviewChange?.(false); }, title => bar(options, { main: title, sub: `${selected.name} · ${selected.code}` }), mode); };
   const send = el("button", "btn", "Mandar un mensaje"); send.type = "button"; send.disabled = !!blockedReason; send.title = blockedReason || "Elegí un modelo del CRM y pegalo en el chat";
   send.addEventListener("click", compose("template"));
@@ -252,7 +258,7 @@ function settings(options: UiOptions): HTMLElement {
   theme.addEventListener("change", () => { GM_setValue(THEME_KEY, theme.value); applyTheme(); }); themeField.append(theme);
   const update = updateNotice(options), installed = el("span", undefined, `Versión ${options.version || "—"}${update ? "" : options.context ? " · al día" : ""}`);
   const autoSection=el("div","section"),autoToggle=el("label","toggle","Registrar solo los chats seguros"),autoInput=el("input"),autoError=el("p","note warn");autoInput.type="checkbox";autoInput.checked=options.autoPreference??false;autoInput.disabled=options.autoDisabled??false;autoInput.title=autoInput.disabled?"Desactivado por un administrador":"";autoToggle.append(autoInput);autoInput.addEventListener("change",()=>{const before=!!options.autoPreference,next=autoInput.checked;autoInput.disabled=true;autoError.textContent="";void Promise.resolve(options.onAutoPreference?.(next)).catch(error=>{autoInput.checked=before;autoError.textContent=error instanceof Error?error.message:"No se pudo guardar la preferencia.";}).finally(()=>{autoInput.disabled=options.autoDisabled??false;});});autoSection.append(autoToggle);if(autoInput.disabled)autoSection.append(el("span","muted","Desactivado por un administrador"));autoSection.append(autoError);
-  const reasons=el("span","muted",["Registrados solos","Era de otro negocio","No era de esta gestión","Mensaje personal","Otro"].join(" · "));
+  const reasons=el("span","muted",["Registrados solos","Era de otro negocio","Mensaje personal","Otro"].join(" · "));
   const badgeToggle=el("label","toggle","Mostrar insignias en la lista de chats"),badgeInput=el("input");badgeInput.type="checkbox";badgeInput.checked=options.badgePreference??true;badgeInput.addEventListener("change",()=>options.onBadgePreference?.(badgeInput.checked));badgeToggle.append(badgeInput);
   script.append(el("h3", undefined, "SCRIPT"), installed); if (update) script.append(update); script.append(themeField, toggle,autoSection,badgeToggle);if(options.badgeError)script.append(el("p","note warn",options.badgeError));script.append(reasons);
   const help = el("div", "section"), copy = el("button", "btn small", "Copiar diagnóstico del chat"); copy.type = "button"; copy.addEventListener("click", () => options.onCopyDiagnostic?.());

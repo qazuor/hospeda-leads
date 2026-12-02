@@ -37,29 +37,26 @@ export type ComposeContext = {
   /** «Mandar un mensaje» (default) or «Enviar material» (spec 98 §4.1). */
   readonly mode?: "template" | "material";
 };
-/** The scope of a draft: a management, or «Sin gestión» (empty `leadId`) with its purpose (decision 12.6). */
-type Choice = { leadId: string; purpose: ScriptPurpose | null; otherPurpose: string; templateId: string };
+/** The choice of a draft (contract v2): the purpose of the contact (with the aclaración of «Otro») and the template. */
+type Choice = { purpose: ScriptPurpose | null; otherPurpose: string; templateId: string };
 /** Spec 98: the chosen materials follow every new draft (D2); `inDraft` are the ones the current draft holds. */
 type Materials = { picker: boolean; listing: MaterialListing; refreshMaterials: boolean; added: AddedMaterial[]; inDraft: string[]; removeFailed: string | null; chosen: boolean };
 type State = Choice & Materials & { busy: boolean; prepared: PreparedTemplate | null; error: string; dispatched: boolean; done: "pasted" | "copied" | null; pasteFailed: boolean };
-const GENERAL = "";
 
-/** First open management and its recommended template; without managements, «Sin gestión» with the CRM's default purpose. */
+/** The CRM's default purpose and its recommended template. */
 export function initialInstagramChoice(data: InstagramTemplatesResponse): Choice {
-  const lead = data.leads[0];
-  if (lead) return { leadId: lead.id, purpose: null, otherPurpose: "", templateId: lead.templates.find(t => t.recommended)?.id ?? lead.templates[0]?.id ?? "" };
-  const purpose = data.general?.purposes.find(p => p.value === data.general?.defaultPurpose) ?? data.general?.purposes[0];
-  return { leadId: GENERAL, purpose: purpose?.value ?? null, otherPurpose: "", templateId: purpose?.templates.find(t => t.recommended)?.id ?? purpose?.templates[0]?.id ?? "" };
+  const purpose = data.purposes.find(p => p.value === data.defaultPurpose) ?? data.purposes[0];
+  return { purpose: purpose?.value ?? null, otherPurpose: "", templateId: purpose?.templates.find(t => t.recommended)?.id ?? purpose?.templates[0]?.id ?? "" };
 }
-/** The templates of the chosen scope. */
-export function templatesFor(data: InstagramTemplatesResponse, choice: Pick<Choice, "leadId" | "purpose">): InstagramTemplate[] {
-  return choice.leadId ? data.leads.find(lead => lead.id === choice.leadId)?.templates ?? [] : data.general?.purposes.find(p => p.value === choice.purpose)?.templates ?? [];
+/** The templates of the chosen purpose. */
+export function templatesFor(data: InstagramTemplatesResponse, choice: Pick<Choice, "purpose">): InstagramTemplate[] {
+  return data.purposes.find(p => p.value === choice.purpose)?.templates ?? [];
 }
 
 export function openInstagramCompose(card: HTMLElement, ctx: ComposeContext): void {
   const { doc, api, match } = ctx, settle = ctx.settle ?? (() => new Promise<void>(resolve => setTimeout(resolve, 60))), newId = ctx.newId ?? (() => crypto.randomUUID());
   const mode = ctx.mode ?? "template", title = mode === "material" ? "Enviar material" : "Mandar un mensaje";
-  const state: State = { leadId: "", purpose: null, otherPurpose: "", templateId: "", busy: false, prepared: null, error: "", dispatched: false, done: null, pasteFailed: false, picker: mode === "material", listing: emptyMaterialListing(), refreshMaterials: mode === "material", added: [], inDraft: [], removeFailed: null, chosen: false };
+  const state: State = { purpose: null, otherPurpose: "", templateId: "", busy: false, prepared: null, error: "", dispatched: false, done: null, pasteFailed: false, picker: mode === "material", listing: emptyMaterialListing(), refreshMaterials: mode === "material", added: [], inDraft: [], removeFailed: null, chosen: false };
   let data: InstagramTemplatesResponse | null = null;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => { const node = doc.createElement(tag); if (className) node.className = className; if (text) node.textContent = text; return node; };
   const button = (text: string, className: string, run: () => void, disabled = false) => { const node = el("button", className, text); node.type = "button"; node.disabled = disabled; node.addEventListener("click", event => { if (ctx.trusted(event)) run(); }); return node; };
@@ -102,17 +99,10 @@ export function openInstagramCompose(card: HTMLElement, ctx: ComposeContext): vo
       if (!canAddMaterial) footer.append(backButton());
       card.replaceChildren(ctx.header(title), body, footer); return;
     }
-    const scopes = [...data.leads.map(lead => ({ id: lead.id, label: `${lead.name} · ${lead.stage}` })), ...(data.general ? [{ id: GENERAL, label: "Sin gestión" }] : [])];
-    if (scopes.length > 1) {
-      const field = el("label", "field", "Gestión"), select = el("select"); select.disabled = state.busy;
-      for (const scope of scopes) { const option = el("option", undefined, scope.label); option.value = scope.id; option.selected = scope.id === state.leadId; select.append(option); }
-      select.addEventListener("change", event => { if (!ctx.trusted(event)) return; const lead = data!.leads.find(item => item.id === select.value); const next = lead ? { leadId: lead.id, purpose: null, otherPurpose: "", templateId: lead.templates.find(t => t.recommended)?.id ?? lead.templates[0]?.id ?? "" } : initialInstagramChoice({ ...data!, leads: [] }); choose(mode === "material" ? { ...next, templateId: "" } : next); });
-      field.append(select); body.append(field);
-    }
-    if (!state.leadId && data.general) {
+    if (!data.blocked && data.purposes.length) {
       const field = el("label", "field", "Propósito"), select = el("select"); select.disabled = state.busy;
-      for (const purpose of data.general.purposes) { const option = el("option", undefined, purpose.label); option.value = purpose.value; option.selected = purpose.value === state.purpose; select.append(option); }
-      select.addEventListener("change", event => { if (!ctx.trusted(event)) return; const purpose = data!.general!.purposes.find(p => p.value === select.value); if (purpose) choose({ leadId: GENERAL, purpose: purpose.value, otherPurpose: "", templateId: mode === "material" ? "" : purpose.templates.find(t => t.recommended)?.id ?? purpose.templates[0]?.id ?? "" }); });
+      for (const purpose of data.purposes) { const option = el("option", undefined, purpose.label); option.value = purpose.value; option.selected = purpose.value === state.purpose; select.append(option); }
+      select.addEventListener("change", event => { if (!ctx.trusted(event)) return; const purpose = data!.purposes.find(p => p.value === select.value); if (purpose) choose({ purpose: purpose.value, otherPurpose: "", templateId: mode === "material" ? "" : purpose.templates.find(t => t.recommended)?.id ?? purpose.templates[0]?.id ?? "" }); });
       field.append(select); body.append(field);
       if (state.purpose === "other") {
         const other = el("label", "field", "Aclaración del propósito"), input = el("input"); input.value = state.otherPurpose; input.maxLength = 300; input.disabled = state.busy;
@@ -128,13 +118,13 @@ export function openInstagramCompose(card: HTMLElement, ctx: ComposeContext): vo
       select.addEventListener("change", event => { if (ctx.trusted(event)) choose({ ...state, templateId: select.value }); });
       field.append(select); body.append(field);
     }
-    const section = el("div", "section"); section.append(el("h3", undefined, "MODELOS PARA ESTA GESTIÓN"));
-    if (!templates.length) section.append(el("p", "muted", "No hay modelos de Instagram compatibles con esta gestión."));
+    const section = el("div", "section"); section.append(el("h3", undefined, "MODELOS"));
+    if (!templates.length) section.append(el("p", "muted", "No hay modelos de Instagram para este propósito."));
     for (const template of templates) {
       const row = el("label", "row"), radio = el("input"), content = el("span", "content");
       radio.type = "radio"; radio.name = "hospeda-instagram-template"; radio.checked = template.id === state.templateId; radio.disabled = state.busy;
       radio.addEventListener("change", event => { if (ctx.trusted(event)) choose({ ...state, templateId: template.id }); });
-      content.append(el("strong", undefined, template.name)); if (template.recommended) content.append(el("span", "muted", "Recomendado para la etapa actual"));
+      content.append(el("strong", undefined, template.name)); if (template.recommended) content.append(el("span", "muted", "Recomendado"));
       row.append(radio, content); section.append(row);
       let pop: HTMLElement | null = null; const hide = () => { pop?.remove(); pop = null; };
       if (template.body) { row.addEventListener("mouseenter", () => { hide(); pop = popover(row, template); card.after(pop); }); row.addEventListener("mouseleave", hide); }
@@ -171,8 +161,8 @@ export function openInstagramCompose(card: HTMLElement, ctx: ComposeContext): vo
     footer.append(actions, backButton()); card.replaceChildren(ctx.header(title), body, footer);
   }
 
-  /** A new template, management or purpose is a new draft: it has not been opened in Instagram yet. The chosen materials follow it (D2). */
-  function choose(next: Choice): void { state.leadId = next.leadId; state.purpose = next.purpose; state.otherPurpose = next.otherPurpose; state.templateId = next.templateId; state.prepared = null; state.inDraft = []; state.removeFailed = null; state.dispatched = false; state.pasteFailed = false; state.picker = false; state.error = ""; void prepare(); }
+  /** A new template or purpose is a new draft: it has not been opened in Instagram yet. The chosen materials follow it (D2). */
+  function choose(next: Choice): void { state.purpose = next.purpose; state.otherPurpose = next.otherPurpose; state.templateId = next.templateId; state.prepared = null; state.inDraft = []; state.removeFailed = null; state.dispatched = false; state.pasteFailed = false; state.picker = false; state.error = ""; void prepare(); }
   async function run(work: () => Promise<void>, fallback: string): Promise<void> {
     if (state.busy) return; state.busy = true; state.error = ""; render();
     try { await work(); } catch (cause) { state.error = failure(cause, fallback); } finally { state.busy = false; render(); }
@@ -183,10 +173,10 @@ export function openInstagramCompose(card: HTMLElement, ctx: ComposeContext): vo
     const result = await addMissingMaterials({ prepared: state.prepared, added: state.added, inDraft: state.inDraft, add: payload => api.addMaterial(payload), refresh: refreshDraft });
     state.prepared = result.prepared; state.inDraft = result.inDraft; if (result.error) state.error = result.error;
   }
-  /** The prepare request of the chosen scope, or null while it is incomplete: «Mandar un mensaje» needs a template, «Enviar material» a material chosen once (the template is optional; «Quitar» may leave none), «Sin gestión» its purpose (and the aclaración of «Otro»). */
+  /** The prepare request, or null while it is incomplete: «Mandar un mensaje» needs a template, «Enviar material» a material chosen once (the template is optional; «Quitar» may leave none), and always a purpose (and the aclaración of «Otro»). */
   function request(): InstagramPrepare | null {
-    if ((mode === "template" ? !state.templateId : !state.chosen) || (!state.leadId && (!state.purpose || (state.purpose === "other" && !state.otherPurpose.trim())))) return null;
-    return { id: newId(), accountId: match.accountId, leadId: state.leadId || null, templateId: state.templateId || null, ...(state.leadId ? {} : { purpose: state.purpose, otherPurpose: state.purpose === "other" ? state.otherPurpose.trim() : null }) };
+    if (!data || data.blocked || (mode === "template" ? !state.templateId : !state.chosen) || !state.purpose || (state.purpose === "other" && !state.otherPurpose.trim())) return null;
+    return { id: newId(), accountId: match.accountId, templateId: state.templateId || null, purpose: state.purpose, otherPurpose: state.purpose === "other" ? state.otherPurpose.trim() : null };
   }
   /** The same prepare again: the CRM reuses the draft with its current revision and materials (a revision conflict, review item 6). */
   function refreshDraft(): Promise<PreparedTemplate> { const payload = request(); return payload ? api.prepare(payload) : Promise.reject(new Error(MATERIAL_ADD_FAILED)); }
@@ -249,7 +239,7 @@ export function openInstagramCompose(card: HTMLElement, ctx: ComposeContext): vo
 
   render();
   void (async () => {
-    try { data = await api.fetchTemplates(match.accountId); const initial = initialInstagramChoice(data), first = mode === "material" ? { ...initial, templateId: "" } : initial; if (data.blocked) { state.leadId = first.leadId; render(); } else choose(first); }
+    try { data = await api.fetchTemplates(match.accountId); const initial = initialInstagramChoice(data), first = mode === "material" ? { ...initial, templateId: "" } : initial; if (data.blocked) render(); else choose(first); }
     catch (cause) { state.error = failure(cause, "No se pudieron cargar los modelos. Volvé al negocio y probá de nuevo."); render(); }
   })();
 }

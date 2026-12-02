@@ -1,5 +1,5 @@
 import type { InstagramInboxBadge, InstagramInboxThread } from "../api";
-import { BADGE_CSS, badgeTone, buildBadgeCard, buildPill, placeCard, type BadgeCardData } from "../badgeCard";
+import { BADGE_CSS, badgeTone, buildBadgeCard, buildPill, placeCard, taskDay, type BadgeCardData } from "../badgeCard";
 import { INBOX_BADGE_ATTRIBUTE, conversationList, inboxChatRows, normalizeDisplayName, uniqueByName } from "../instagram/inbox";
 
 /**
@@ -48,12 +48,12 @@ export function inboxBadgeText(badge: InstagramInboxBadge): string {
 /** The accessible label: spec 86's side card as plain text. */
 export function inboxBadgeDetail(badge: InstagramInboxBadge): string {
   if (badge.kind === "multiple") return ["Varios negocios del CRM tienen este Instagram:", ...badge.businesses.map(b => `${b.code} · ${b.name} · ${b.statusLabel || "Sin estado"}`)].join("\n");
-  return [`${badge.code} · ${badge.city || "Sin ciudad"}`, badge.name, ...(badge.doNotContact || badge.restricted ? ["No contactar"] : []), `${badge.statusLabel || "Sin estado"} · ${badge.assignedUserName || "Sin responsable"}`, badge.openManagement ? `${badge.openManagement.stageLabel}${badge.openManagement.typeLabel ? ` · ${badge.openManagement.typeLabel}` : ""}` : "Sin gestión abierta"].join("\n");
+  return [`${badge.code} · ${badge.city || "Sin ciudad"}`, badge.name, ...(badge.doNotContact || badge.restricted ? ["No contactar"] : []), `${badge.statusLabel || "Sin estado"} · ${badge.assignedUserName || "Sin responsable"}`, badge.nextTask ? `Próxima tarea: ${badge.nextTask.title} · ${taskDay(badge.nextTask.dueDate)}` : "Sin tareas pendientes"].join("\n");
 }
 /** The shared hover card's data for an Instagram badge. */
 export function inboxCardData(badge: InstagramInboxBadge): BadgeCardData {
   if (badge.kind === "multiple") return { kind: "multiple", businesses: badge.businesses };
-  return { kind: "single", accountId: badge.accountId, code: badge.code, name: badge.name, city: badge.city, statusLabel: badge.statusLabel, assignedUserName: badge.assignedUserName, blocked: badge.doNotContact || badge.restricted, openManagement: badge.openManagement };
+  return { kind: "single", accountId: badge.accountId, code: badge.code, name: badge.name, city: badge.city, statusLabel: badge.statusLabel, assignedUserName: badge.assignedUserName, blocked: badge.doNotContact || badge.restricted, nextTask: badge.nextTask ?? null };
 }
 
 /** The single card layer per document and the pill it currently belongs to. */

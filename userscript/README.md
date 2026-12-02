@@ -1,5 +1,12 @@
 # Hospeda CRM para WhatsApp Web e Instagram
 
+## Novedades 2.0.0
+
+- Versión obligatoria para el CRM sin gestiones (spec 111). Las versiones anteriores reciben «Actualizá el script desde el CRM.».
+- El panel muestra el estado del negocio, si está verificado y su próxima tarea.
+- Todo mensaje se prepara para el negocio con un propósito; el botón «Registrar comunicación» abre la ficha en el CRM con WhatsApp elegido.
+- Las insignias de WhatsApp e Instagram muestran la próxima tarea del negocio.
+
 ## Novedades 1.8.6
 
 - La presencia del equipo también se actualiza mientras WhatsApp Web o Instagram están abiertos.

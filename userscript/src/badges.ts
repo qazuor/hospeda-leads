@@ -3,7 +3,7 @@ import {readChatRow,listRows,type ChatRow} from './badgeRows';
 import {drawBadge,badgeText,repositionBadges} from './badgeView';
 export type {ChatRow} from './badgeRows';
 export {readChatRow,isArchivedView} from './badgeRows';
-export type Badge={key:string;kind:'single'|'multiple'|'none'|'hidden';accountId?:string;code?:string;name?:string;city?:string|null;statusLabel?:string|null;assignedUserName?:string|null;doNotContact?:boolean;restricted?:boolean;openManagement?:{stageLabel:string;typeLabel:string|null}|null;lastWhatsappAt?:string|null;lastWhatsappAutomatic?:boolean;businesses?:{accountId:string;code:string;name:string;statusLabel:string|null}[]};
+export type Badge={key:string;kind:'single'|'multiple'|'none'|'hidden';accountId?:string;code?:string;name?:string;city?:string|null;statusLabel?:string|null;assignedUserName?:string|null;doNotContact?:boolean;restricted?:boolean;nextTask?:{title:string;dueDate:string}|null;lastWhatsappAt?:string|null;lastWhatsappAutomatic?:boolean;businesses?:{accountId:string;code:string;name:string;statusLabel:string|null}[]};
 const storageKey='hospeda-userscript-chat-badges';
 export {badgeText};
 export class ChatBadges{

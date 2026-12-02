@@ -2,7 +2,10 @@ import { USERSCRIPT_VERSION } from "./version";
 
 export type AttachMetadata={eligible:boolean;reason:string|null;fileName:string|null;mimeType:string|null;byteSize:number|null;kind:"document"|"image"|null};
 export type Media="document"|"image"|"video"|"audio"|null;
-export type Match = { accountId: string; code: string; name: string; city: string | null; status?: string | null; statusLabel?: string | null; assignedUserName: string | null; doNotContact: boolean; restrictionActive: boolean; archived: boolean; leads: { id: string; name: string; stage: string }[]; url: string; openWhatsapp?: { messageId:string; openedAt: string; body?: string | null; materials?:HeldMaterial[] }[]; autoRegister?: {enabled:boolean;reason?:"global_disabled"|"auto_disabled"|"not_eligible"|string;since:string} };
+/** Spec 111 contract v2: the first pending task of the business (any assignee), as the panel and the badges show it. */
+export type NextTask = { title: string; dueDate: string };
+/** A business of the chat (contract v2): status key and label, «Verificado», whether the user can contact it and its next task. No managements. */
+export type Match = { accountId: string; code: string; name: string; city: string | null; status?: string | null; statusLabel?: string | null; verified?: boolean; canContact?: boolean; nextTask?: NextTask | null; assignedUserName: string | null; doNotContact: boolean; restrictionActive: boolean; archived: boolean; url: string; openWhatsapp?: { messageId:string; openedAt: string; body?: string | null; materials?:HeldMaterial[] }[]; autoRegister?: {enabled:boolean;reason?:"global_disabled"|"auto_disabled"|"not_eligible"|string;since:string} };
 export type ContextResponse = { minVersion: string; latestVersion?: string; user: { email: string; displayName: string }; autoRegister?:boolean; hiddenMatches?: number; matches: Match[] };
 export type RegisterResult = { externalId: string; status: "created" | "duplicate" | "rejected"; kind?: "message" | "inbound"; id?: string; reason?: string };
 export type RegisterResponse = { results: RegisterResult[] };
@@ -45,12 +48,15 @@ export const fetchAutoRegistrations=(base:string,token:string,accountId:string)=
 export const voidAutoRegistration=(base:string,token:string,payload:{id:string;reason:string})=>request<{voided:boolean;skipped:string[]}>(`${base}/_api/userscript/void`,token,"POST",payload);
 export const saveAutoRegisterPreference=(base:string,token:string,autoRegister:boolean)=>request<{autoRegister:boolean}>(`${base}/_api/userscript/preferences`,token,"POST",{autoRegister});
 
-export type TemplateLead={id:string;name:string;type:string|null;stage:string;templates:{id:string;name:string;recommended:boolean;body:string}[];contacts:{id:string;name:string;phone:string;default:boolean}[]};
+export type ScriptTemplate={id:string;name:string;recommended:boolean;body:string};
+export type ScriptPerson={id:string;name:string;phone:string;default:boolean};
 export type ScriptPurpose="verification"|"first_contact"|"resume"|"relationship"|"care"|"operations"|"other";
-/** Spec 98 decision 4: «Sin gestión» on WhatsApp. When a person of the business has a phone one must be chosen; else `businessPhone`. */
-export type WhatsappGeneral={defaultPurpose:ScriptPurpose;purposes:{value:ScriptPurpose;label:string;templates:TemplateLead["templates"]}[];contacts:TemplateLead["contacts"];businessPhone:string|null};
-/** `general` is absent on a CRM older than spec 98. */
-export type TemplatesResponse={leads:TemplateLead[];general?:WhatsappGeneral|null;blocked:string|null};
+export type ScriptPurposeOption={value:ScriptPurpose;label:string;templates:ScriptTemplate[]};
+/**
+ * Contract v2 of `templates?channel=whatsapp`: every draft is a contact of the business with a purpose. When a person of the business has a
+ * phone one must be chosen; else `businessPhone`. `templates` are the models of `defaultPurpose`; `blocked` explains why nothing can be prepared.
+ */
+export type TemplatesResponse={templates:ScriptTemplate[];contacts:ScriptPerson[];businessPhone:string|null;purposes:ScriptPurposeOption[];defaultPurpose:ScriptPurpose|null;blocked:string|null};
 /**
  * `materialWarnings`: sales material of the model the CRM left out of this message, with the reason (spec 89 §9). `materials` (spec 98): the
  * live material links the draft already holds (a reused draft), so the panel does not add them again.
@@ -75,8 +81,8 @@ export function fetchMaterialFile(base:string,token:string,messageId:string,shar
 /** The CRM's answer to `material_add` and `material_remove`: the new text and revision, and (since spec 98) the materials the draft holds. */
 export type MaterialChange={revision:number;body:string;materials?:HeldMaterial[]};
 export const fetchTemplates=(base:string,token:string,accountId:string)=>request<TemplatesResponse>(`${base}/_api/userscript/templates?accountId=${encodeURIComponent(accountId)}`,token);
-/** A WhatsApp draft: of a management, or «Sin gestión» (`leadId: null`, with the purpose and the business). `templateId: null` is a free draft. */
-export type WhatsappPrepare={id:string;leadId:string;contactId:string|null;templateId:string|null}|{id:string;accountId:string;leadId:null;contactId:string|null;templateId:string|null;purpose:ScriptPurpose;otherPurpose:string|null};
+/** A WhatsApp draft of the business (contract v2) with its purpose and person (null = the business phone). `templateId: null` is a free draft. */
+export type WhatsappPrepare={id:string;accountId:string;contactId:string|null;templateId:string|null;purpose:ScriptPurpose;otherPurpose:string|null};
 export const prepareTemplate=(base:string,token:string,payload:WhatsappPrepare)=>request<PreparedTemplate>(`${base}/_api/userscript/prepare`,token,"POST",payload);
 export const dispatchTemplate=(base:string,token:string,payload:{id:string;revision:number})=>request(`${base}/_api/userscript/dispatch`,token,"POST",payload);
 export const markTemplateNotSent=(base:string,token:string,id:string)=>request(`${base}/_api/userscript/outcome`,token,"POST",{id,event:"manual_not_sent"});
@@ -91,20 +97,23 @@ export const addMaterial=(base:string,token:string,payload:{messageId:string;rev
 export const removeMaterial=(base:string,token:string,payload:{messageId:string;revision:number;shareId:string})=>request<MaterialChange>(`${base}/_api/userscript/material_remove`,token,"POST",payload);
 
 /** Spec 97 §5.2: a business as the Instagram panel sees it (WhatsApp's `Match` without WhatsApp fields, plus whether the user can contact it). */
-export type InstagramMatch={accountId:string;code:string;name:string;city:string|null;status:string|null;statusLabel:string|null;assignedUserName:string|null;doNotContact:boolean;restrictionActive:boolean;archived:boolean;canContact:boolean;leads:{id:string;name:string;stage:string}[];url:string};
+export type InstagramMatch={accountId:string;code:string;name:string;city:string|null;status:string|null;statusLabel:string|null;verified?:boolean;assignedUserName:string|null;doNotContact:boolean;restrictionActive:boolean;archived:boolean;canContact:boolean;nextTask?:NextTask|null;url:string};
 export type InstagramContextResponse=Omit<ContextResponse,"matches">&{instagramAccount:string|null;matches:InstagramMatch[];instagram:{username:string;threadId:string|null;displayName?:string|null}};
 export const fetchInstagramContext=(base:string,token:string,username:string)=>request<InstagramContextResponse>(`${base}/_api/userscript/context?${new URLSearchParams({instagram:username})}`,token);
 export type InstagramThreadReport={username:string;threadId:string;proof:"header"|"seller";displayName?:string};
 export const reportInstagramThread=(base:string,token:string,payload:InstagramThreadReport)=>request<{threadId:string}>(`${base}/_api/userscript/instagram/thread`,token,"POST",payload);
 export const reportInstagramThreadStale=(base:string,token:string,payload:{username:string;threadId:string})=>request<{deleted:boolean}>(`${base}/_api/userscript/instagram/thread/stale`,token,"POST",payload);
 /** Spec 97 §15: a learned chat with its header display name and the spec 86 badge data (Instagram restriction channels). */
-export type InstagramInboxBusiness={accountId:string;code:string;name:string;city:string|null;statusLabel:string|null;assignedUserName:string|null;doNotContact:boolean;restricted:boolean;openManagement:{stageLabel:string;typeLabel:string|null}|null};
+export type InstagramInboxBusiness={accountId:string;code:string;name:string;city:string|null;statusLabel:string|null;assignedUserName:string|null;doNotContact:boolean;restricted:boolean;nextTask?:NextTask|null};
 export type InstagramInboxBadge=({kind:"single"}&InstagramInboxBusiness)|{kind:"multiple";businesses:{accountId:string;code:string;name:string;statusLabel:string|null}[]};
 export type InstagramInboxThread={username:string;displayName:string;badge:InstagramInboxBadge};
 export const fetchInstagramThreads=(base:string,token:string)=>request<{threads:InstagramInboxThread[]}>(`${base}/_api/userscript/instagram/threads`,token);
-export type InstagramTemplate={id:string;name:string;recommended:boolean;body:string};
-export type InstagramTemplatesResponse={leads:{id:string;name:string;type:string|null;stage:string;templates:InstagramTemplate[]}[];general:{defaultPurpose:ScriptPurpose;purposes:{value:ScriptPurpose;label:string;templates:InstagramTemplate[]}[]}|null;blocked:string|null;username:string|null};
+export type InstagramTemplate=ScriptTemplate;
+/** Contract v2 of `templates?channel=instagram`: always to the business username, with a purpose. */
+export type InstagramTemplatesResponse={templates:InstagramTemplate[];purposes:ScriptPurposeOption[];defaultPurpose:ScriptPurpose|null;blocked:string|null;username:string|null};
 export const fetchInstagramTemplates=(base:string,token:string,accountId:string)=>request<InstagramTemplatesResponse>(`${base}/_api/userscript/templates?${new URLSearchParams({accountId,channel:"instagram"})}`,token);
-export type InstagramPrepare={id:string;accountId:string;leadId:string|null;templateId:string|null;purpose?:ScriptPurpose|null;otherPurpose?:string|null};
+export type InstagramPrepare={id:string;accountId:string;templateId:string|null;purpose:ScriptPurpose;otherPurpose:string|null};
 export const prepareInstagramTemplate=(base:string,token:string,payload:InstagramPrepare)=>request<PreparedTemplate>(`${base}/_api/userscript/prepare`,token,"POST",{...payload,channel:"instagram"});
 export type DispatchResult={messageId:string;status:string;alreadyConfirmed?:boolean};
+/** «Registrar comunicación» (spec 111): the business page in the CRM opens the dialog with WhatsApp already chosen. */
+export const registerCommunicationUrl=(match:{url:string}):string=>{const url=new URL(match.url);url.searchParams.set("register","whatsapp");return url.toString();};

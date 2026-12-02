@@ -5,7 +5,7 @@ import { ALREADY_CONFIRMED, CHAT_CHANGED, RECIPIENT_MISMATCH, COMPOSER_BUSY, NOT
 import type { InstagramApi } from "./client";
 
 const status: StatusResponse = { minVersion: "1.5.0", latestVersion: "1.6.0", user: { email: "ana@hospeda.test", displayName: "Ana" }, instagramAccount: "hospeda.com.ar" };
-const matchOf = (over: Partial<InstagramMatch> = {}): InstagramMatch => ({ accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restrictionActive: false, archived: false, canContact: true, leads: [{ id: "1", name: "Alojamiento", stage: "Contactado" }], url: "https://crm.test/accounts/7", ...over });
+const matchOf = (over: Partial<InstagramMatch> = {}): InstagramMatch => ({ accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restrictionActive: false, archived: false, canContact: true, verified: true, nextTask: { title: "Llamar", dueDate: "2026-12-03" }, url: "https://crm.test/accounts/7", ...over });
 const ready = (over: Partial<AppState> = {}, matches = [matchOf()], hiddenMatches = 0): AppState => ({ ...initialState({ token: true }), status: { kind: "ok", value: status }, loggedIn: "hospeda.com.ar", threadId: "1", proof: { ok: true, threadId: "1", username: "cabanas_del_rio" }, context: { username: "cabanas_del_rio", kind: "ok", value: { ...status, instagramAccount: "hospeda.com.ar", hiddenMatches, matches, instagram: { username: "cabanas_del_rio", threadId: null } } }, ...over });
 const actionsOf = (over: Partial<PanelActions> = {}): PanelActions => ({ trusted: () => true, toggle: vi.fn(), view: vi.fn(), select: vi.fn(), retry: vi.fn(), confirmChat: vi.fn(), rejectChat: vi.fn(), compose: vi.fn(), setTheme: vi.fn(), setBadges: vi.fn(), ...over });
 const render = (state: AppState, actions = actionsOf(), open = true) => renderPanel({ doc: document, state, open, dark: false, theme: "auto", base: "https://crm.test", version: "1.6.0", actions });
@@ -19,7 +19,7 @@ describe("Instagram panel views (spec 97 §4.3)", () => {
   it("shows the recognized business: code, city, name, chips, verified chat and the two actions", () => {
     render(ready());
     expect(root().querySelector(".launcher")!.textContent).toContain("H7");
-    for (const part of ["H7 · Colón", "Cabañas del Río", "Responsable: Ana", "Contactado", "1 gestión abierta", "@cabanas_del_rio · chat verificado", "Mandar un mensaje", "Abrir en CRM"]) expect(text()).toContain(part);
+    for (const part of ["H7 · Colón", "Cabañas del Río", "Responsable: Ana", "Contactado", "Verificado", "Próxima tarea: Llamar · 03/12", "@cabanas_del_rio · chat verificado", "Mandar un mensaje", "Abrir en CRM"]) expect(text()).toContain(part);
     expect(buttonNamed("Mandar un mensaje").disabled).toBe(false);
   });
   it("uses the shared missing-owner copy", () => {
@@ -86,7 +86,7 @@ describe("Instagram panel views (spec 97 §4.3)", () => {
 
 const folleto = { id: "11111111-1111-4111-8111-111111111111", title: "Folleto", categories: [], format: "pdf", formatLabel: "PDF" };
 const prepared: PreparedTemplate = { messageId: "m-1", revision: 2, body: "Hola Cabañas", recipient: "@cabanas_del_rio", recipientName: "Cabañas del Río", unresolved: [] };
-const templates = (over: Partial<InstagramTemplatesResponse> = {}): InstagramTemplatesResponse => ({ leads: [{ id: "1", name: "Alojamiento", type: "main", stage: "Contactado", templates: [{ id: "t1", name: "Presentación", recommended: true, body: "Hola {{nombre}}" }] }], general: { defaultPurpose: "first_contact", purposes: [{ value: "first_contact", label: "Presentación / primer contacto", templates: [{ id: "g1", name: "General", recommended: true, body: "Hola" }] }, { value: "other", label: "Otro", templates: [{ id: "g2", name: "Otro", recommended: true, body: "Hola" }] }] }, blocked: null, username: "cabanas_del_rio", ...over });
+const templates = (over: Partial<InstagramTemplatesResponse> = {}): InstagramTemplatesResponse => ({ defaultPurpose: "first_contact", templates: [{ id: "t1", name: "Presentación", recommended: true, body: "Hola {{nombre}}" }], purposes: [{ value: "first_contact", label: "Presentación / primer contacto", templates: [{ id: "t1", name: "Presentación", recommended: true, body: "Hola {{nombre}}" }] }, { value: "other", label: "Otro", templates: [{ id: "g2", name: "Otro", recommended: true, body: "Hola" }] }], blocked: null, username: "cabanas_del_rio", ...over });
 
 describe("«Buscar o crear en el CRM» (spec 98 §17)", () => {
   it("searches the username without @ and carries it as the creation prefill, encoded by URLSearchParams", () => {
@@ -118,11 +118,11 @@ describe("Instagram «Mandar un mensaje» (spec 97 §4.3)", () => {
     const named = (name: string) => [...card.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === name)!;
     return { api, card, composer, order, checkChat, back, named };
   }
-  it("starts on the first management with its recommended template and prepares it for the business username", async () => {
+  it("starts on the default purpose with its recommended template and prepares it for the business username", async () => {
     const { api, card } = setup();
     await vi.waitFor(() => expect(card.textContent).toContain("Para @cabanas_del_rio"));
-    expect(api.prepare).toHaveBeenCalledWith({ id: "00000000-0000-4000-8000-000000000001", accountId: "7", leadId: "1", templateId: "t1" });
-    expect(card.textContent).toContain(NOT_SENT_NOTE); expect(card.textContent).toContain("MODELOS PARA ESTA GESTIÓN");
+    expect(api.prepare).toHaveBeenCalledWith({ id: "00000000-0000-4000-8000-000000000001", accountId: "7", templateId: "t1", purpose: "first_contact", otherPurpose: null });
+    expect(card.textContent).toContain(NOT_SENT_NOTE); expect(card.textContent).toContain("MODELOS"); expect(card.textContent).not.toMatch(/gesti[oó]n/i);
   });
   it("pastes in order: re-prove, dispatch once, re-prove, then the composer; never sends", async () => {
     const { api, card, composer, order, named } = setup();
@@ -172,18 +172,18 @@ describe("Instagram «Mandar un mensaje» (spec 97 §4.3)", () => {
     ctx.named("Pegar en el chat").click();
     await vi.waitFor(() => expect(ctx.card.textContent).toContain(ALREADY_CONFIRMED)); expect(ctx.composer.textContent).toBe("");
   });
-  it("without managements uses «Sin gestión» with the default purpose (decision 12.6); «Otro» waits for its aclaración", async () => {
-    const data = templates({ leads: [] });
-    expect(initialInstagramChoice(data)).toEqual({ leadId: "", purpose: "first_contact", otherPurpose: "", templateId: "g1" });
+  it("uses the default purpose (contract v2); «Otro» waits for its aclaración", async () => {
+    const data = templates();
+    expect(initialInstagramChoice(data)).toEqual({ purpose: "first_contact", otherPurpose: "", templateId: "t1" });
     const ctx = setup({}, data);
-    await vi.waitFor(() => expect(ctx.api.prepare).toHaveBeenCalledWith({ id: "00000000-0000-4000-8000-000000000001", accountId: "7", leadId: null, templateId: "g1", purpose: "first_contact", otherPurpose: null }));
+    await vi.waitFor(() => expect(ctx.api.prepare).toHaveBeenCalledWith({ id: "00000000-0000-4000-8000-000000000001", accountId: "7", templateId: "t1", purpose: "first_contact", otherPurpose: null }));
     const purpose = [...ctx.card.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "other"))!;
     purpose.value = "other"; purpose.dispatchEvent(new Event("change"));
     await vi.waitFor(() => expect(ctx.card.textContent).toContain("Aclaración del propósito"));
     expect(ctx.api.prepare).toHaveBeenCalledTimes(1);
   });
   it("shows the CRM's block reason and prepares nothing", async () => {
-    const ctx = setup({}, templates({ leads: [], general: null, blocked: "El negocio tiene No contactar activo." }));
+    const ctx = setup({}, templates({ purposes: [], templates: [], defaultPurpose: null, blocked: "El negocio tiene No contactar activo." }));
     await vi.waitFor(() => expect(ctx.card.textContent).toContain("El negocio tiene No contactar activo."));
     expect(ctx.api.prepare).not.toHaveBeenCalled();
   });
@@ -214,9 +214,9 @@ describe("Instagram «Mandar un mensaje» (spec 97 §4.3)", () => {
       (ctx.api.prepare as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...prepared, body: "" });
       await pickFolleto(ctx.card);
       await vi.waitFor(() => expect(ctx.card.querySelector(".box")?.textContent).toBe(link)); expect(ctx.api.addMaterial).toHaveBeenCalledOnce();
-      expect(ctx.api.prepare).toHaveBeenCalledWith({ id: "00000000-0000-4000-8000-000000000001", accountId: "7", leadId: "1", templateId: null });
+      expect(ctx.api.prepare).toHaveBeenCalledWith({ id: "00000000-0000-4000-8000-000000000001", accountId: "7", templateId: null, purpose: "first_contact", otherPurpose: null });
       const model = [...ctx.card.querySelectorAll("select")].find(select => [...select.options].some(option => option.text === "Mensaje libre"))!;
-      expect([...model.options].map(option => option.text)).toEqual(["Mensaje libre", "Presentación"]); expect(ctx.card.textContent).not.toContain("MODELOS PARA ESTA GESTIÓN");
+      expect([...model.options].map(option => option.text)).toEqual(["Mensaje libre", "Presentación"]); expect(ctx.card.textContent).not.toContain("MODELOS");
       model.value = "t1"; model.dispatchEvent(new Event("change"));
       await vi.waitFor(() => expect(ctx.api.addMaterial).toHaveBeenCalledTimes(2));
       expect(ctx.api.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: "t1" }));
@@ -303,8 +303,8 @@ describe("Instagram «Mandar un mensaje» (spec 97 §4.3)", () => {
       ctx.named("Reintentar").click();
       await vi.waitFor(() => expect(ctx.card.querySelector(".box")?.textContent).toBe(link)); expect(ctx.api.addMaterial).toHaveBeenCalledOnce();
     });
-    it("«Sin gestión» + «Otro» in material mode shows the aclaración and prepares once it is typed (review item 2A)", async () => {
-      const ctx = setup({ mode: "material" }, templates({ leads: [] }));
+    it("«Otro» in material mode shows the aclaración and prepares once it is typed (review item 2A)", async () => {
+      const ctx = setup({ mode: "material" }, templates());
       fn(ctx.api.prepare).mockResolvedValueOnce({ ...prepared, body: "" });
       await pickFolleto(ctx.card); await vi.waitFor(() => expect(heldTitles(ctx.card)).toEqual(["Folleto"]));
       const purpose = [...ctx.card.querySelectorAll("select")].find(select => [...select.options].some(option => option.value === "other"))!;
@@ -313,7 +313,7 @@ describe("Instagram «Mandar un mensaje» (spec 97 §4.3)", () => {
       const input = [...ctx.card.querySelectorAll<HTMLLabelElement>("label")].find(label => label.textContent?.startsWith("Aclaración del propósito"))!.querySelector("input")!;
       expect(input.disabled).toBe(false); expect(ctx.api.prepare).toHaveBeenCalledTimes(1);
       input.value = "Pedir fotos"; input.dispatchEvent(new Event("change"));
-      await vi.waitFor(() => expect(ctx.api.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ leadId: null, purpose: "other", otherPurpose: "Pedir fotos", templateId: null })));
+      await vi.waitFor(() => expect(ctx.api.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: "7", purpose: "other", otherPurpose: "Pedir fotos", templateId: null })));
     });
   });
 });
