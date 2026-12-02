@@ -43,6 +43,26 @@ try{
  assert.equal(expectStatus(await save(other,{action:'account_save',nombre:`Otro nombre ${word}`,rubro:'Gastronomía',telefono:'+54 3447 40-0100'}),409,'duplicate phone').code,'DUPLICATE_BLOCKED');
  expectStatus(await save(other,{action:'account_save',nombre:`Posada ${word} del Monte`,rubro:'Alojamiento',ciudad:'Colón',confirmDuplicate:true}),409,'seller cannot confirm');
  expectStatus(await save(admin,{action:'account_save',nombre:`Posada ${word} del Monte`,rubro:'Alojamiento',ciudad:'Colón',confirmDuplicate:true}),200,'admin confirms');
+ // Owner decision 2026-12-02: a «casi igual» name (word by word: typos, abbreviations, order) blocks in the same city whatever its trigram
+ // score, with a message that says which business and what matched; an email shared with another business blocks in any city.
+ const rio=expectStatus(await save(seller,{action:'account_save',nombre:`Cabañas del Río ${word}`,rubro:'Alojamiento',ciudad:'Colón',email:`rio.${word.toLowerCase()}@example.com`}),200,'rio').id;
+ for(const nombre of [`cabanios del rio ${word}`,`Cab. del Río ${word}`,`Rio Cabañas ${word}`]){
+  const blocked=expectStatus(await save(other,{action:'account_save',nombre,rubro:'Alojamiento',ciudad:'colon'}),409,nombre);
+  assert.equal(blocked.code,'DUPLICATE_BLOCKED');assert.equal(blocked.error,`No podés crearlo: “Cabañas del Río ${word}” (H${rio}, Colón) tiene un nombre casi igual en la misma ciudad. Si es el mismo, pedí que te lo pasen.`);
+  assert.ok(!JSON.stringify(blocked).includes('Vendedora Comercial'),'the other seller is never named');
+ }
+ expectStatus(await save(other,{action:'account_save',nombre:`Cabañas del Sol ${word}`,rubro:'Alojamiento',ciudad:'Colón'}),200,'del Sol only warns');
+ expectStatus(await save(other,{action:'account_save',nombre:`cabanios del rio ${word}`,rubro:'Alojamiento',ciudad:'Federación'}),200,'another city only warns');
+ // Review fix (cut-offs): 11 identical names in other cities and one low-trigram same-city «casi igual» name; the same-city one must block.
+ const drow=[...word].reverse().join('');
+ for(const city of ['Federación','Concordia','Paraná','Gualeguaychú','Victoria','Diamante','La Paz','Chajarí','Villaguay','Nogoyá','Rosario del Tala'])
+  await makeAccount({nombre:`Cabañas del Río ${drow}`,ciudad:city});
+ const localCab=await makeAccount({nombre:`Cab. del Río ${drow}`,assignedUserEmail:seller.email,ciudad:'Colón'});
+ const cut=expectStatus(await save(other,{action:'account_save',nombre:`Cabañas del Río ${drow}`,rubro:'Alojamiento',ciudad:'Colón'}),409,'same-city blocker beyond 10 similar');
+ assert.equal(cut.code,'DUPLICATE_BLOCKED');assert.equal(cut.error,`No podés crearlo: “Cab. del Río ${drow}” (H${localCab}, Colón) tiene un nombre casi igual en la misma ciudad. Si es el mismo, pedí que te lo pasen.`);
+ assert.ok(Array.isArray(cut.candidates)&&(cut.candidates as {id:string}[]).length===10&&(cut.candidates as {id:string}[]).some(c=>c.id===localCab),'the blocker is in the returned list');
+ const byEmail=expectStatus(await save(other,{action:'account_save',nombre:`Kiosco ${word}`,rubro:'Gastronomía',ciudad:'Paraná',email:`RIO.${word.toLowerCase()}@example.com`}),409,'same email');
+ assert.equal(byEmail.code,'DUPLICATE_BLOCKED');assert.match(byEmail.error,/tiene el mismo email/);
 
  // --- Ficha detail ---
  const ficha=expectStatus(await open(seller,created.id),200,'detail');

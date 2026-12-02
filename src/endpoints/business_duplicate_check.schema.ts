@@ -1,17 +1,20 @@
 import {z} from 'zod';
 import {apiJson} from '../helpers/apiClient';
-import type {DuplicateCandidate as SimilarCandidate} from '../helpers/businessDuplicates';
+import type {DuplicateCandidate as SimilarCandidate} from '../helpers/businessDuplicateMatch';
 /** Shared with the server (409) and the creation dialog (owner decisions 1C and 13). */
 export const DNC_DUPLICATE_MESSAGE='Ese negocio pidió no ser contactado. Consultá con un administrador.';
 
-/** GET /_api/business/similar (spec 111 §API): what the user typed in «Agregar negocio» (name, phone or Instagram) and the city if known. */
+/** GET /_api/business/similar (spec 111 §API): what the user typed in «Agregar negocio» (name, phone, Instagram or email) and the city if known. */
 export const schema=z.object({q:z.string().trim().min(3).max(120),city:z.string().trim().max(200).optional()}).strict();
 /** Query as the screen sends it. */
 export type InputType=z.input<typeof schema>;
 /** A similar business. `ownerName` only for admins. */
 export type {SimilarCandidate};
-/** Response: at most 10 candidates (score desc) and whether creating would be blocked (only the admin may create anyway). */
-export type OutputType={candidates:SimilarCandidate[];blocked:boolean;blockReason:string|null};
+/**
+ * Response: at most 10 candidates (strong matches first, then score) and whether creating would be blocked (only the admin may create
+ * anyway). `requestable`: the block can be answered with a request or «Es otro negocio, pedirle al admin» (false for No contactar phones).
+ */
+export type OutputType={candidates:SimilarCandidate[];blocked:boolean;blockReason:string|null;requestable:boolean};
 
 /** Searches similar businesses for «Agregar negocio». */
 export const findSimilarBusinesses=(input:InputType,init:RequestInit={}):Promise<OutputType>=>{

@@ -3,144 +3,68 @@ import type {DB} from './schema';
 import {normalizeSearchSql,phoneSearchSql,instagramSearchSql} from './searchSql';
 import {samePhone} from './phoneIdentity';
 import {normalizeInstagramUsername} from './instagramChat';
-import {DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check.schema';
+import {classifyDuplicateQuery,NAME_BLOCK_SCORE,nameSimilarityScore,duplicateNameWords,duplicateRelation,DUPLICATE_SIMILARITY_THRESHOLD,similarBusinessesResult,type DuplicateBlock,type DuplicateCandidate,type DuplicateReason} from './businessDuplicateMatch';
+
+export * from './businessDuplicateMatch';
 
 /**
- * Spec 111 (D13, §Algoritmo de parecido): similar-business search for «Agregar negocio». A query is classified as a phone, an Instagram
- * profile or a name; phones and Instagram match exactly (score 100), names by pg_trgm similarity over the ñ-preserving normalization.
- * The pure part (classification, normalization, trigram mirror, relation and block decision) is shared with the client; the SQL part runs
- * on the server, over live businesses (not trashed, not merged; archived included).
+ * Spec 111 (D13, §Algoritmo de parecido): similar-business search for «Agregar negocio», server side. A query is classified as a phone,
+ * an email, an Instagram profile or a name; phones, emails and Instagram match exactly (score 100), names are prefiltered by pg_trgm
+ * similarity over the ñ-preserving normalization or by their normalized words, and `nameSimilarityScore` scores them. The pure
+ * part lives in `businessDuplicateMatch.ts` (shared with the client) and is re-exported here. Runs over live businesses (not trashed,
+ * not merged; archived included).
  */
-
-/** Name similarity (0–100) from which a candidate blocks creation. */
-export const DUPLICATE_BLOCK_SCORE=85;
-/**
- * Provisional answer to open question 2 of spec 111: a similar name blocks only in the same (normalized) city. Phone or Instagram
- * matches always block. Set to false for «solo nombre».
- */
-export const DUPLICATE_BLOCK_REQUIRES_SAME_CITY=true;
-/** Maximum candidates returned. */
-export const DUPLICATE_CANDIDATE_LIMIT=10;
-/** pg_trgm threshold used to prefilter names with the `%` operator (the trigram GIN index of 032). */
-export const DUPLICATE_SIMILARITY_THRESHOLD=0.3;
-
-/** How the typed text is searched. */
-export type DuplicateQuery={mode:'phone';phone:string}|{mode:'instagram';username:string}|{mode:'name';name:string};
-
-const PHONE_TEXT=/^\+?[\d\s().-]+$/u;
-const INSTAGRAM_BARE=/^[a-z0-9._]{3,30}$/i;
-
-/**
- * Step 1 of the algorithm. Phone: 6+ digits in a text made only of phone characters (the same rule as `phoneSearchSql`, so «Hotel 1234567»
- * stays a name). Instagram: starts with `@`, contains `instagram.com/`, or is a bare `a-z0-9._` word of 3–30 characters with a dot or an
- * underscore, and normalizes to a valid username. Anything else is a name.
- */
-export function classifyDuplicateQuery({q}:{q:string}):DuplicateQuery {
- const text=q.trim();
- if(PHONE_TEXT.test(text)&&text.replace(/\D/g,'').length>=6)return {mode:'phone',phone:text};
- const looksInstagram=text.startsWith('@')||/instagram\.com\//i.test(text)||(INSTAGRAM_BARE.test(text)&&/[._]/.test(text));
- const username=looksInstagram?normalizeInstagramUsername(text):null;
- return username?{mode:'instagram',username}:{mode:'name',name:text};
-}
-
-// Same accent rule as normalizeSearchSql: strip Latin combining marks except U+0303, so ñ stays distinct from n.
-const ACCENTS=/[̀-̂̄-ͯ]/gu;
-/** JS mirror of `n(x)`: lowercase, accents removed (ñ kept), spaces collapsed and trimmed. */
-export function normalizeDuplicateName({value}:{value:string|null|undefined}):string {
- return (value??'').toLowerCase().normalize('NFD').replace(ACCENTS,'').normalize('NFC').replace(/\s+/gu,' ').trim();
-}
-
-const trigrams=(text:string):Set<string>=>{
- const set=new Set<string>();
- for(const word of text.split(/[^\p{L}\p{N}]+/u).filter(Boolean)){const padded=`  ${word} `;for(let i=0;i+3<=padded.length;i++)set.add(padded.slice(i,i+3));}
- return set;
-};
-/** JS mirror of pg_trgm `similarity` (words padded with two leading and one trailing space; shared / distinct trigrams). */
-export function trigramSimilarity({a,b}:{a:string;b:string}):number {
- const x=trigrams(a),y=trigrams(b);
- if(!x.size||!y.size)return 0;
- let shared=0;for(const t of x)if(y.has(t))shared++;
- return shared/(x.size+y.size-shared);
-}
-/** Name score (0–100) of two business names: `round(100 * similarity(n(a), n(b)))`. */
-export const nameScore=({a,b}:{a:string;b:string}):number=>Math.round(100*trigramSimilarity({a:normalizeDuplicateName({value:a}),b:normalizeDuplicateName({value:b})}));
-
-/** Relation of a candidate to the actor: ya es tuyo, a cargo de otro vendedor, sin responsable, archivado. */
-export type DuplicateRelation='mine'|'other'|'unassigned'|'archived';
-/** Archived first (it is requested with «Pedir que me lo asignen» even when it keeps an owner), then by responsible. */
-export function duplicateRelation({assignedUserEmail,archived,actorEmail}:{assignedUserEmail:string|null;archived:boolean;actorEmail:string}):DuplicateRelation {
- if(archived)return 'archived';
- if(!assignedUserEmail)return 'unassigned';
- return assignedUserEmail===actorEmail?'mine':'other';
-}
-
-/** A similar business as the API returns it. `ownerName` only for admins. */
-export type DuplicateCandidate={id:string;code:string;name:string;city:string|null;relation:DuplicateRelation;score:number;reason:'name'|'phone'|'instagram';ownerName?:string;doNotContact:boolean};
-
-/** Whether two cities are the same after `n(x)`; an empty city never matches. */
-export const sameDuplicateCity=({a,b}:{a:string|null|undefined;b:string|null|undefined}):boolean=>{const x=normalizeDuplicateName({value:a});return !!x&&x===normalizeDuplicateName({value:b});};
-
-/** A candidate blocks on a phone or Instagram match, or with score ≥ 85 (and, while provisional, in the same city as the new business). */
-export function isBlockingDuplicate({candidate,city}:{candidate:Pick<DuplicateCandidate,'reason'|'score'|'city'>;city:string|null|undefined}):boolean {
- if(candidate.reason!=='name')return true;
- if(candidate.score<DUPLICATE_BLOCK_SCORE)return false;
- return !DUPLICATE_BLOCK_REQUIRES_SAME_CITY||sameDuplicateCity({a:candidate.city,b:city});
-}
-
-/** Message below a disabled «Crear» button. Phone/Instagram name the field; names show the percentage. */
-export function duplicateBlockMessage({candidate}:{candidate:Pick<DuplicateCandidate,'name'|'score'|'reason'|'relation'|'doNotContact'>}):string {
- if(candidate.doNotContact&&candidate.reason==='phone')return DNC_DUPLICATE_MESSAGE;
- const ask=candidate.relation==='mine'?'Ya es tuyo: abrilo.':candidate.relation==='other'?'Pedí que te lo pasen.':'Pedí que te lo asignen.';
- const what=candidate.reason==='phone'?'tiene el mismo teléfono':candidate.reason==='instagram'?'tiene el mismo Instagram':`es casi igual (${candidate.score}%)`;
- return `No podés crearlo: “${candidate.name}” ${what}. ${ask}`;
-}
-
-/**
- * Block decision over the candidates. `requestable` is false when the blocker is a No contactar business with the same phone (no request
- * button). Admins see the same result but may create anyway (`confirmDuplicate`); the endpoint enforces that.
- */
-export function duplicateBlock({candidates,city}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined}):{blocked:boolean;blockReason:string|null;requestable:boolean} {
- const blockers=candidates.filter(candidate=>isBlockingDuplicate({candidate,city}));
- const first=blockers.find(c=>c.doNotContact&&c.reason==='phone')??blockers[0];
- if(!first)return {blocked:false,blockReason:null,requestable:false};
- return {blocked:true,blockReason:duplicateBlockMessage({candidate:first}),requestable:!(first.doNotContact&&first.reason==='phone')};
-}
-
-const reasonRank={phone:0,instagram:1,name:2} as const;
-/** Union of the three modes: one entry per business (exact matches win over names), by score then id, at most 10. */
-export function mergeDuplicateCandidates({candidates}:{candidates:readonly DuplicateCandidate[]}):DuplicateCandidate[] {
- const byId=new Map<string,DuplicateCandidate>();
- for(const c of candidates){const prev=byId.get(c.id);if(!prev||c.score>prev.score||(c.score===prev.score&&reasonRank[c.reason]<reasonRank[prev.reason]))byId.set(c.id,c);}
- return [...byId.values()].sort((a,b)=>b.score-a.score||Number(a.id)-Number(b.id)).slice(0,DUPLICATE_CANDIDATE_LIMIT);
-}
 
 type Executor=Kysely<DB>|Transaction<DB>;
-type Row={id:string;nombre:string;ciudad:string|null;assignedUserEmail:string|null;archivedAt:Date|null;doNotContact:boolean;ownerName:string|null;telefono:string|null;whatsapp:string|null;perfilInstagram:string|null;contactPhones:(string|null)[]|null;score:number|null};
+type Row={id:string;nombre:string;ciudad:string|null;assignedUserEmail:string|null;archivedAt:Date|null;doNotContact:boolean;ownerName:string|null;telefono:string|null;whatsapp:string|null;perfilInstagram:string|null;email:string|null;contactPhones:(string|null)[]|null;score:number|null};
 const collapsed=(value:RawBuilder<string>)=>sql<string>`regexp_replace(btrim(${normalizeSearchSql(value)}),'\\s+',' ','g')`;
 
-async function candidateRows(executor:Executor,where:RawBuilder<boolean>,score:RawBuilder<number>):Promise<Row[]> {
- return (await sql<Row>`SELECT a.id,a.nombre,a.ciudad,a.assigned_user_email,a.archived_at,a.do_not_contact,u.display_name AS owner_name,a.telefono,a.whatsapp,a.perfil_instagram,
+/** Up to 50 rows, by `rank` (same city, matching words) then `score`: the SQL cut never drops a same-city name before a similar one. */
+async function candidateRows(executor:Executor,where:RawBuilder<boolean>,score:RawBuilder<number>,rank:RawBuilder<number>=sql<number>`0::int`):Promise<Row[]> {
+ return (await sql<Row>`SELECT a.id,a.nombre,a.ciudad,a.assigned_user_email,a.archived_at,a.do_not_contact,u.display_name AS owner_name,a.telefono,a.whatsapp,a.perfil_instagram,a.email,
   (SELECT array_agg(c.phone) FROM crm_contacts c WHERE c.account_id=a.id AND c.deleted_at IS NULL AND c.phone IS NOT NULL) AS contact_phones,${score} AS score
   FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email
   WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND ${where}
-  ORDER BY score DESC NULLS LAST,a.id LIMIT 50`.execute(executor)).rows;
+  ORDER BY ${rank} DESC,score DESC NULLS LAST,a.id LIMIT 50`.execute(executor)).rows;
 }
 
-/** Name candidates: `n(nombre) % n(q)` (trigram index of 032), scored with `round(100*similarity(...))` over the space-collapsed names. */
-async function nameCandidates(executor:Executor,name:string):Promise<Row[]> {
+/** Leading letters of a typed word that the word prefilter looks for at the start of a stored word (the whole word when shorter). */
+const WORD_PREFIX=3;
+/** 1 when the business is in the same normalized city as the new one (`sameDuplicateCity` in SQL), else 0. No city: always 0. */
+const sameCitySql=(city:string|null|undefined):RawBuilder<number>=>city?.trim()?sql<number>`(${collapsed(sql<string>`a.ciudad`)}=${collapsed(sql<string>`${city}`)})::int`:sql<number>`0::int`;
+/**
+ * Name candidates, two prefilters merged: `n(nombre) % n(q)` (trigram index of 032) and, so typos, abbreviations and word order are not
+ * missed, any significant typed word's first 3 letters at the start of a word of the ñ ≈ n normalized name (the matcher only needs the
+ * words of the shorter name, so one shared prefix is enough to be a candidate). Same-city rows come first and the word prefilter ranks by
+ * how many prefixes match. The trigram `score` only orders rows here; `nameSimilarityScore` gives the candidate its score afterwards.
+ */
+async function nameCandidates(executor:Executor,name:string,city:string|null|undefined):Promise<Row[]> {
  await sql`SELECT set_config('pg_trgm.similarity_threshold',${String(DUPLICATE_SIMILARITY_THRESHOLD)},true)`.execute(executor);
  const typed=sql<string>`${name}`;
- return candidateRows(executor,sql<boolean>`${normalizeSearchSql(sql<string>`a.nombre`)} % ${normalizeSearchSql(typed)}`,
-  sql<number>`round(100*similarity(${collapsed(sql<string>`a.nombre`)},${collapsed(typed)}))::int`);
+ const score=sql<number>`round(100*similarity(${collapsed(sql<string>`a.nombre`)},${collapsed(typed)}))::int`;
+ const sameCity=sameCitySql(city);
+ const trigram=await candidateRows(executor,sql<boolean>`${normalizeSearchSql(sql<string>`a.nombre`)} % ${normalizeSearchSql(typed)}`,score,sameCity);
+ const prefixes=[...new Set(duplicateNameWords({value:name}).map(w=>w.slice(0,WORD_PREFIX)))];
+ if(!prefixes.length)return trigram;
+ const folded=sql<string>`translate(${normalizeSearchSql(sql<string>`a.nombre`)},'ñ','n')`;
+ const hits=prefixes.map(prefix=>sql<boolean>`${folded} ~ ${'(^|[^[:alnum:]])'+prefix}`);
+ const byWords=await candidateRows(executor,sql<boolean>`(${sql.join(hits,sql` or `)})`,score,sql<number>`${sameCity}*100+(${sql.join(hits.map(hit=>sql`(${hit})::int`),sql` + `)})`);
+ const seen=new Set(trigram.map(r=>String(r.id)));
+ return [...trigram,...byWords.filter(r=>!seen.has(String(r.id)))];
 }
 
 /** Phone candidates by digits (`phoneSearchSql`) on the business phones and its persons, confirmed with `samePhone`. */
-async function phoneCandidates(executor:Executor,phone:string):Promise<Row[]> {
+async function phoneCandidates(executor:Executor,phone:string):Promise<{row:Row;reason:DuplicateReason}[]> {
  const parts=[phoneSearchSql('a.telefono',phone),phoneSearchSql('a.whatsapp',phone)].filter((p):p is RawBuilder<boolean>=>p!==null);
  const person=phoneSearchSql('c.phone',phone);
  if(!parts.length||!person)return [];
  const rows=await candidateRows(executor,sql<boolean>`(${sql.join(parts,sql` or `)} or exists(SELECT 1 FROM crm_contacts c WHERE c.account_id=a.id AND c.deleted_at IS NULL AND ${person}))`,sql<number>`100`);
- return rows.filter(r=>[r.telefono,r.whatsapp,...(r.contactPhones??[])].some(stored=>samePhone({a:stored,b:phone})));
+ // «Mismo WhatsApp» only when the business WhatsApp is the only stored line that matches; the business phone and persons say «teléfono».
+ return rows.flatMap((row):{row:Row;reason:DuplicateReason}[]=>{
+  const same=(stored:string|null)=>samePhone({a:stored,b:phone});
+  if(same(row.telefono)||(row.contactPhones??[]).some(same))return [{row,reason:'phone'}];
+  return same(row.whatsapp)?[{row,reason:'whatsapp'}]:[];
+ });
 }
 
 /** Instagram candidates: the stored profile normalizes to exactly the same username. */
@@ -150,29 +74,48 @@ async function instagramCandidates(executor:Executor,username:string):Promise<Ro
  return (await candidateRows(executor,match,sql<number>`100`)).filter(r=>normalizeInstagramUsername(r.perfilInstagram)===username);
 }
 
-const toCandidate=(row:Row,reason:DuplicateCandidate['reason'],actor:{email:string;role:'admin'|'user'}):DuplicateCandidate=>({
- id:String(row.id),code:`H${row.id}`,name:row.nombre,city:row.ciudad,
- relation:duplicateRelation({assignedUserEmail:row.assignedUserEmail,archived:!!row.archivedAt,actorEmail:actor.email}),
- score:reason==='name'?Number(row.score??0):100,reason,doNotContact:row.doNotContact,
- ...(actor.role==='admin'&&row.ownerName?{ownerName:row.ownerName}:{}),
-});
-
-/**
- * Similar businesses for the given search pieces (any of name, phones, Instagram): one query per mode, merged with
- * `mergeDuplicateCandidates`. The «Agregar negocio» search passes the classified query; creation passes the final name, phone, WhatsApp
- * and Instagram (step 7). Must run inside a transaction for the trigram threshold to stay local.
- */
-export async function findSimilarBusinesses(executor:Executor,{name,phones=[],instagram,actor}:{name?:string|null;phones?:readonly (string|null|undefined)[];instagram?:string|null;actor:{email:string;role:'admin'|'user'}}):Promise<DuplicateCandidate[]> {
- const out:DuplicateCandidate[]=[];
- if(name?.trim())out.push(...(await nameCandidates(executor,name.trim())).map(r=>toCandidate(r,'name',actor)));
- for(const phone of new Set(phones.map(p=>p?.trim()).filter((p):p is string=>!!p)))out.push(...(await phoneCandidates(executor,phone)).map(r=>toCandidate(r,'phone',actor)));
- const username=normalizeInstagramUsername(instagram);
- if(username)out.push(...(await instagramCandidates(executor,username)).map(r=>toCandidate(r,'instagram',actor)));
- return mergeDuplicateCandidates({candidates:out});
+/** Email candidates: the business email or one of its persons' emails is the same address (trimmed, case-insensitive). */
+async function emailCandidates(executor:Executor,email:string):Promise<Row[]> {
+ const address=email.trim().toLowerCase();
+ if(!address)return [];
+ return candidateRows(executor,sql<boolean>`(lower(btrim(a.email))=${address} or exists(SELECT 1 FROM crm_contacts c WHERE c.account_id=a.id AND c.deleted_at IS NULL AND lower(btrim(c.email))=${address}))`,sql<number>`100`);
 }
 
-/** Search entry for the «Agregar negocio» box: classifies `q` and searches only that mode. */
-export async function searchSimilarBusinesses(executor:Executor,{q,actor}:{q:string;actor:{email:string;role:'admin'|'user'}}):Promise<DuplicateCandidate[]> {
+type Actor={email:string;role:'admin'|'user'};
+const toCandidate=(row:Row,reason:DuplicateReason,actor:Actor,name:string|null|undefined):DuplicateCandidate=>{
+ const nameScore=name?nameSimilarityScore({a:row.nombre,b:name}):0;
+ return {
+  id:String(row.id),code:`H${row.id}`,name:row.nombre,city:row.ciudad,
+  relation:duplicateRelation({assignedUserEmail:row.assignedUserEmail,archived:!!row.archivedAt,actorEmail:actor.email}),
+  score:reason==='name'?nameScore:100,reason,nameMatch:nameScore>=NAME_BLOCK_SCORE,doNotContact:row.doNotContact,
+  ...(actor.role==='admin'&&row.ownerName?{ownerName:row.ownerName}:{}),
+ };
+};
+
+/** Similar businesses and the block decision for the city of the new business (`similarBusinessesResult`). */
+export type SimilarBusinesses={candidates:DuplicateCandidate[];block:DuplicateBlock};
+
+/**
+ * Similar businesses for the given search pieces (any of name, phones, Instagram, email) and the city of the new business: one query per
+ * mode; the block is decided over everything found, then the list is cut to 10 with the blocker in it. The «Agregar negocio» search passes
+ * the classified query; creation passes the final name, phone, WhatsApp, Instagram, email and city (step 7). Must run inside a
+ * transaction for the trigram threshold to stay local.
+ */
+export async function findSimilarBusinesses(executor:Executor,{name,phones=[],instagram,email,city,actor}:{name?:string|null;phones?:readonly (string|null|undefined)[];instagram?:string|null;email?:string|null;city?:string|null;actor:Actor}):Promise<SimilarBusinesses> {
+ const out:DuplicateCandidate[]=[];
+ const typedName=name?.trim()||null;
+ // A row the SQL prefilter found but whose name scores 0 (no word in common, or a one-word name against a longer one) is not similar.
+ if(typedName)out.push(...(await nameCandidates(executor,typedName,city)).map(r=>toCandidate(r,'name',actor,typedName)).filter(c=>c.score>0));
+ for(const phone of new Set(phones.map(p=>p?.trim()).filter((p):p is string=>!!p)))out.push(...(await phoneCandidates(executor,phone)).map(({row,reason})=>toCandidate(row,reason,actor,typedName)));
+ const username=normalizeInstagramUsername(instagram);
+ if(username)out.push(...(await instagramCandidates(executor,username)).map(r=>toCandidate(r,'instagram',actor,typedName)));
+ if(email?.trim())out.push(...(await emailCandidates(executor,email)).map(r=>toCandidate(r,'email',actor,typedName)));
+ return similarBusinessesResult({candidates:out,city});
+}
+
+/** Search entry for the «Agregar negocio» box: classifies `q` and searches only that mode, for `city` when known. */
+export async function searchSimilarBusinesses(executor:Executor,{q,city,actor}:{q:string;city?:string|null;actor:Actor}):Promise<SimilarBusinesses> {
  const query=classifyDuplicateQuery({q});
- return findSimilarBusinesses(executor,query.mode==='phone'?{phones:[query.phone],actor}:query.mode==='instagram'?{instagram:query.username,actor}:{name:query.name,actor});
+ const pieces=query.mode==='phone'?{phones:[query.phone]}:query.mode==='instagram'?{instagram:query.username}:query.mode==='email'?{email:query.email}:{name:query.name};
+ return findSimilarBusinesses(executor,{...pieces,city,actor});
 }

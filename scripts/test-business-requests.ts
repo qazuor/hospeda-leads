@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import {sql} from 'kysely';
 import {get as listRequests,post as mutateRequests} from '../src/endpoints/business_requests';
 import type {MutationOutput,OutputType} from '../src/endpoints/business_requests.schema';
 import {post as review} from '../src/endpoints/admin_review';
 import {post as commercial} from '../src/endpoints/commercial';
-import {REQUEST_NOT_APPLICABLE} from '../src/helpers/businessRequests';
-import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
+import {NEW_BUSINESS_NOT_BLOCKED,REQUEST_NOT_APPLICABLE} from '../src/helpers/businessRequests';
+import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-208: «Pedir que me lo pasen / asignen» (HU-08, D13) and its admin decision. */
 const request=(user:TestUser,body:Record<string,unknown>)=>call<MutationOutput&ApiError>(mutateRequests,{user,path:'/_api/business_requests',body});
@@ -77,5 +78,53 @@ try{
  const dnc=await makeAccount({assignedUserEmail:holder.email,doNotContact:true});
  assert.equal(expectStatus(await request(seller,{action:'create',accountId:dnc,kind:'transfer',requestKey:randomUUID()}),409,'dnc').code,'DO_NOT_CONTACT');
  expectStatus(await request(seller,{action:'create',accountId:free,kind:'assign',requestKey:randomUUID()}),404,'trashed');
+ // «Es otro negocio, pedirle al admin» (owner decision 2026-12-02): only when the duplicate check blocks; idempotent; the admin creates it
+ // for the seller (responsible, verified, with its person) or answers that it is the same one. The seller never sees the holder's name.
+ const word=`Rq${stamp.replace(/[0-9]/g,d=>'abcdefghij'[Number(d)]!)}`;
+ const blocker=await makeAccount({nombre:`Cabañas del Río ${word}`,assignedUserEmail:holder.email,ciudad:'Colón'});
+ const draft={nombre:`Cabanios del Rio ${word}`,ciudad:'Colón',rubro:'Alojamiento',telefono:'3447 700 123',personName:'Rosa',personRole:'Dueña'};
+ assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,nombre:`Posada Distinta ${word}`}}),409,'not blocked').error,NEW_BUSINESS_NOT_BLOCKED);
+ assert.equal(expectStatus(await request(admin,{action:'create_new',requestKey:randomUUID(),business:draft}),400,'admin creates anyway').code,'ADMIN_REQUEST');
+ expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,rubro:'Otro'}}),400,'rubro validated');
+ const newKey=randomUUID();
+ const asked=expectStatus(await request(seller,{action:'create_new',requestKey:newKey,business:draft}),200,'create_new');
+ assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:newKey,business:draft}),200,'create_new retry').id,asked.id);
+ assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:draft}),409,'create_new twice').code,'REQUEST_PENDING');
+ const stored=await db.selectFrom('crmBusinessRequests').select(['accountId','kind','newBusiness','ownerAtRequest']).where('id','=',asked.id).executeTakeFirstOrThrow();
+ assert.deepEqual([String(stored.accountId),stored.kind,stored.ownerAtRequest],[blocker,'new_business',holder.email]);assert.equal((stored.newBusiness as {nombre:string}).nombre,draft.nombre);
+ // A «pasámelo» on the same business does not collide with the pending «es otro negocio».
+ const transferToo=expectStatus(await request(seller,{action:'create',accountId:blocker,kind:'transfer',requestKey:randomUUID()}),200,'transfer alongside');
+ expectStatus(await request(seller,{action:'cancel',requestId:transferToo.id}),200,'cancel transfer');
+ const mineList=expectStatus(await requests(seller),200,'list with new_business').requests.find(r=>r.id===asked.id)!;
+ assert.deepEqual([mineList.kind,mineList.newBusinessName,mineList.accountId],['new_business',draft.nombre,blocker]);
+ assert.ok(!JSON.stringify(mineList).includes(holder.email));
+ expectStatus(await decide(admin,{action:'approve_request',requestId:asked.id}),200,'approve new_business');
+ const createdRow=await db.selectFrom('crmAccounts').selectAll().where('nombre','=',draft.nombre).executeTakeFirstOrThrow();
+ assert.deepEqual([createdRow.assignedUserEmail,createdRow.ciudad,createdRow.telefono,!!createdRow.verifiedAt],[seller.email,'Colón','3447 700 123',true]);
+ assert.equal((await db.selectFrom('crmContacts').select('name').where('accountId','=',String(createdRow.id)).executeTakeFirstOrThrow()).name,'Rosa');
+ assert.equal((await owner(blocker)).assignedUserEmail,holder.email,'the blocking business does not move');
+ assert.equal((await db.selectFrom('crmBusinessRequests').select('status').where('id','=',asked.id).executeTakeFirstOrThrow()).status,'approved');
+ const createdNotice=await db.selectFrom('crmNotices').select(['title','link']).where('userEmail','=',seller.email).where('kind','=','request_decided').orderBy('id','desc').executeTakeFirstOrThrow();
+ assert.deepEqual([createdNotice.title,createdNotice.link],[`Se creó ${draft.nombre}`,`/accounts/${createdRow.id}`]);
+ // Rejected: «es el mismo»; nothing is created and the seller is told which business it is.
+ const sameDraft={...draft,nombre:`Cab. Rio ${word}`,telefono:null};
+ const sameOne=expectStatus(await request(third,{action:'create_new',requestKey:randomUUID(),business:sameDraft}),200,'create_new third');
+ expectStatus(await decide(admin,{action:'reject_request',requestId:sameOne.id}),200,'reject new_business');
+ assert.equal((await db.selectFrom('crmAccounts').select('id').where('nombre','=',sameDraft.nombre).execute()).length,0,'nothing created');
+ const sameNotice=await db.selectFrom('crmNotices').select(['title','body']).where('userEmail','=',third.email).where('kind','=','request_decided').orderBy('id','desc').executeTakeFirstOrThrow();
+ assert.equal(sameNotice.title,`No se creó ${sameDraft.nombre}`);assert.equal(sameNotice.body,`Un admin revisó el pedido: es el mismo negocio que Cabañas del Río ${word} (H${blocker}).`);
+ // A No contactar business with the same phone: no escape.
+ const dncLine='3447 700 '+String(Date.now()).slice(-3);
+ await makeAccount({nombre:`Silencio ${word}`,telefono:dncLine,doNotContact:true});
+ assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,nombre:`Otro ${word}`,telefono:dncLine}}),409,'dnc escape').code,'DO_NOT_CONTACT');
+ // Migration 073 edge cases: the payload CHECK and the pending index still guard transfer/assign.
+ const rejectsWith=async(code:string,run:()=>Promise<unknown>,label:string)=>{await assert.rejects(run,(error:{code?:string})=>error.code===code,label);};
+ const insertRequest=(kind:string,payload:string|null,requester=seller.email)=>sql`INSERT INTO crm_business_requests(account_id,requester_email,kind,new_business) VALUES(${blocker},${requester},${kind},${payload}::text::jsonb) RETURNING id`.execute(db);
+ await rejectsWith('23514',()=>insertRequest('new_business',null),'new_business without a draft');
+ await rejectsWith('23514',()=>insertRequest('transfer','{"nombre":"X"}'),'transfer with a draft');
+ await rejectsWith('23514',()=>insertRequest('new_business','"texto"'),'a draft must be an object');
+ const pendingTransfer=(await insertRequest('transfer',null,third.email)).rows[0] as {id:string};
+ await rejectsWith('23505',()=>insertRequest('assign',null,third.email),'a second pending transfer/assign of the same requester');
+ await db.deleteFrom('crmBusinessRequests').where('id','=',String(pendingTransfer.id)).execute();
  console.log('business requests tests passed');
 }finally{await finish();}

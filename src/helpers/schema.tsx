@@ -316,9 +316,9 @@ export interface CrmAccountSales {
 export interface CrmAccountNotes {
  id:Generated<Int8>; accountId:Int8; authorEmail:string; body:string; deletedAt:Timestamp|null; createdAt:Generated<Timestamp>;
 }
-/** «Pedir que me lo pasen» (transfer) / «Pedir que me lo asignen» (assign). */
+/** «Pedir que me lo pasen» (transfer) / «Pedir que me lo asignen» (assign) / «Es otro negocio, pedirle al admin» (new_business, 073). */
 export interface CrmBusinessRequests {
- id:Generated<Int8>; accountId:Int8; requesterEmail:string; kind:"transfer"|"assign"; ownerAtRequest:string|null;
+ id:Generated<Int8>; accountId:Int8; requesterEmail:string; kind:"transfer"|"assign"|"new_business"; ownerAtRequest:string|null; newBusiness:Json|null;
  status:Generated<"pending"|"approved"|"rejected"|"cancelled">; decidedByEmail:string|null; decidedAt:Timestamp|null;
  decisionReason:string|null; requestKey:string|null; createdAt:Generated<Timestamp>;
 }

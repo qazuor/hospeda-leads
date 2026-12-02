@@ -15,7 +15,7 @@ import {loadSellerGroups,groupSellerState,linkAccounts,unlinkAccount} from '../h
 import {accountFamily,resolveAccount} from '../helpers/accountIdentity';
 import {cancelPendingTasksForDnc} from '../helpers/recontactTask';
 import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,reassignAutomaticTasks,setStateChangeOrigin,type AccountRow} from '../helpers/businessWorkflow';
-import {duplicateBlock,findSimilarBusinesses} from '../helpers/businessDuplicates';
+import {findSimilarBusinesses} from '../helpers/businessDuplicates';
 import {localDay} from '../helpers/workDates';
 import {WorkflowError,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 import {findNewDncBlocker,findDncPhoneBusinessesForPeople,DNC_DUPLICATE_MESSAGE} from './business_duplicate_check';
@@ -90,8 +90,12 @@ const sentFields=(input:AccountSave):Record<string,string|null>=>{
   return Object.fromEntries(keys.filter(k=>record[k]!==undefined).map(k=>[k,nullable(record[k])]));
 };
 
-/** «Agregar negocio» (spec 111 HU-02): rubro required, responsible = actor, verified, similarity check repeated on the server, idempotent by `requestKey`. */
-async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promise<CommercialResult> {
+/**
+ * «Agregar negocio» (spec 111 HU-02): rubro required, responsible = actor, verified, similarity check repeated on the server, idempotent by
+ * `requestKey`. Also used by the admin approval of a «Es otro negocio» request (`businessRequests.ts`), with `confirmDuplicate` and the
+ * requester as responsible.
+ */
+export async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promise<CommercialResult> {
   if(input.requestKey){
     const previous=(await sql<{accountId:string;actorEmail:string|null}>`SELECT account_id,actor_email FROM crm_commercial_journal WHERE action='account_created' AND metadata->>'requestKey'=${input.requestKey} ORDER BY id LIMIT 1`.execute(trx)).rows[0];
     if(previous){if(previous.actorEmail!==user.email)throw new WorkflowError('Ese intento ya se usó para otro negocio.',409,'REQUEST_KEY_REUSED');return {id:String(previous.accountId),created:false};}
@@ -104,8 +108,7 @@ async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promise<Comme
   const fields=sentFields(input);
   checkEmail(fields.email);
   if(fields.perfilInstagram){const profile=canonicalInstagramProfile(fields.perfilInstagram);if(!profile)throw new WorkflowError(INSTAGRAM_PROFILE_INVALID,400);fields.perfilInstagram=profile;}
-  const candidates=await findSimilarBusinesses(trx,{name:input.nombre,phones:[fields.telefono,fields.whatsapp],instagram:fields.perfilInstagram,actor:user});
-  const block=duplicateBlock({candidates,city:fields.ciudad});
+  const {candidates,block}=await findSimilarBusinesses(trx,{name:input.nombre,phones:[fields.telefono,fields.whatsapp],instagram:fields.perfilInstagram,email:fields.email,city:fields.ciudad,actor:user});
   if(block.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(block.blockReason??'Ya existe un negocio parecido.',409,'DUPLICATE_BLOCKED',{candidates,requestable:block.requestable});
   if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:fields.ciudad??null,telefono:fields.telefono??null,email:fields.email??null,whatsapp:fields.whatsapp??null,perfilInstagram:fields.perfilInstagram??null}}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
   const row=await trx.insertInto("crmAccounts").values({...fields,nombre:input.nombre,assignedUserEmail:requested,verifiedAt:sql<Date>`now()`,verifiedByEmail:user.email,updatedAt:new Date()}).returning('id').executeTakeFirstOrThrow();

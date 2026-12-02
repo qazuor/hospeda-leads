@@ -6,6 +6,7 @@ import {lockAccounts} from '../helpers/crmPermissions';
 import {setWorkActor} from '../helpers/workAudit';
 import {businessCode,decideSale,effectiveOwnerEmail} from '../helpers/businessWorkflow';
 import {approveBusinessRequest,rejectBusinessRequest} from '../helpers/businessRequests';
+import {newBusinessDraftSchema} from './business_requests.schema';
 import {loadSellerGroups} from '../helpers/accountSellerGroups';
 import {lastContactLateral} from '../helpers/businessContactSummary';
 import {WorkflowError,assertAdmin,errorJson,jsonResponse} from '../helpers/workflowHttp';
@@ -21,7 +22,7 @@ export async function get(request:Request):Promise<Response> {
   assertAdmin({user,message:ADMIN_ONLY});
   const [sales,requests,reports]=await Promise.all([
    db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','a.nombre','a.ciudad','a.tipo','u.displayName']).where('s.status','=','pending').execute(),
-   sql<{id:string;accountId:string;createdAt:Date;nombre:string;ciudad:string|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;requesterName:string|null;lastAt:Date|null}>`SELECT r.id,r.account_id,r.created_at,a.nombre,a.ciudad,a.assigned_user_email,a.referred_to_leandro,a.referred_original_owner_email,u.display_name AS requester_name,lc.at AS last_at
+   sql<{id:string;accountId:string;createdAt:Date;nombre:string;ciudad:string|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;requesterName:string|null;lastAt:Date|null;kind:'transfer'|'assign'|'new_business';newBusiness:unknown}>`SELECT r.id,r.account_id,r.created_at,r.kind,r.new_business,a.nombre,a.ciudad,a.assigned_user_email,a.referred_to_leandro,a.referred_original_owner_email,u.display_name AS requester_name,lc.at AS last_at
     FROM crm_business_requests r JOIN crm_accounts a ON a.id=r.account_id LEFT JOIN users u ON u.email=r.requester_email ${lastContactLateral({accountId:sql`a.id`,alias:'lc'})}
     WHERE r.status='pending'`.execute(db),
    db.selectFrom('crmAccountReports as r').innerJoin('crmAccounts as a','a.id','r.accountId').leftJoin('users as u','u.email','r.reporterEmail').select(['r.id','r.accountId','r.createdAt','r.note','a.nombre','a.ciudad','u.displayName']).where('r.status','=','pending').execute(),
@@ -37,7 +38,8 @@ export async function get(request:Request):Promise<Response> {
   const items:{at:Date;item:ReviewItem}[]=[
    ...sales.map(row=>({at:row.soldAt,item:{kind:'sale' as const,saleId:String(row.id),account:account(row),sellerName:row.displayName??'',soldAt:row.soldAt,rubro:row.tipo}})),
    ...requests.rows.map(row=>{const owner=effectiveOwnerEmail(row),group=groupOf(String(row.accountId));return {at:row.createdAt,item:{kind:'request' as const,requestId:String(row.id),account:account(row),requesterName:row.requesterName??'',ownerName:owner?nameOf.get(owner)??owner:null,
-    lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt}};}),
+    lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt,
+    requestKind:row.kind,newBusiness:row.kind==='new_business'?newBusinessDraftSchema.safeParse(row.newBusiness).data??null:null}};}),
    ...reports.map(row=>({at:row.createdAt,item:{kind:'not_exists' as const,reportId:String(row.id),account:account(row),reporterName:row.displayName??'',note:row.note,createdAt:row.createdAt}})),
   ];
   items.sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());

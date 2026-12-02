@@ -4,7 +4,7 @@ import {db} from '../helpers/db';
 import type {DB} from '../helpers/schema';
 import {getServerUserSession} from '../helpers/getServerUserSession';
 import {errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
-import {duplicateBlock,searchSimilarBusinesses} from '../helpers/businessDuplicates';
+import {searchSimilarBusinesses} from '../helpers/businessDuplicates';
 import {normalizeSearchSql} from '../helpers/searchSql';
 import {matchAccounts,phoneSignificantKeys,strictComparisonName} from '../helpers/dataNormalization';
 import {instagramProfilePattern,normalizeInstagramUsername} from '../helpers/instagramChat';
@@ -111,7 +111,7 @@ export async function findDncPhoneBusinessesForPeople(executor:Executor,people:r
 }
 
 /**
- * GET /_api/business/similar (spec 111 §API, §Algoritmo de parecido). Auth: session, any role. Classifies `q` (phone, Instagram or name),
+ * GET /_api/business/similar (spec 111 §API, §Algoritmo de parecido). Auth: session, any role. Classifies `q` (phone, email, Instagram or name),
  * returns up to 10 live businesses (archived included) with relation, score and reason, and the block decision for the typed city.
  * Never exposes contact data; `ownerName` only for admins. Runs in a read-only transaction so the trigram threshold stays local.
  */
@@ -119,8 +119,7 @@ export async function handle(request:Request):Promise<Response>{
  try{
   const {user}=await getServerUserSession(request);
   const input=similarSchema.parse(queryParams(request));
-  const candidates=await db.transaction().execute(trx=>searchSimilarBusinesses(trx,{q:input.q,actor:user}));
-  const block=duplicateBlock({candidates,city:input.city});
-  return jsonResponse({candidates,blocked:block.blocked,blockReason:block.blockReason} satisfies SimilarOutput);
+  const {candidates,block}=await db.transaction().execute(trx=>searchSimilarBusinesses(trx,{q:input.q,city:input.city,actor:user}));
+  return jsonResponse({candidates,blocked:block.blocked,blockReason:block.blockReason,requestable:block.requestable} satisfies SimilarOutput);
  }catch(error){return errorJson(error);}
 }

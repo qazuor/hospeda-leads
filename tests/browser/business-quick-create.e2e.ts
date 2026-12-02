@@ -11,23 +11,24 @@ const DNC_MESSAGE='Ese negocio pidió no ser contactado. Consultá con un admini
 test('a seller is blocked by similar and No contactar businesses and creates a new one with its primary person',async({page,browser})=>{
  await login({page});
  const stamp=Date.now(),taken='Cabañas Alta Rápida '+stamp,dncPhone='3448'+String(stamp).slice(-6),fresh='Posada Nueva '+stamp,freshPhone='3445'+String(stamp).slice(-6);
- await createBusiness({page,nombre:taken,ciudad:'Colón'});
+ const takenId=await createBusiness({page,nombre:taken,ciudad:'Colón'});
  const dncId=await createBusiness({page,nombre:'Hostería Silenciosa '+stamp,ciudad:'Colón',telefono:dncPhone});
  await post({page,path:'commercial',body:{action:'dnc_record',accountId:dncId,reason:'Pidió que no lo contactemos'}});
  const seller=await browser.newPage();
  try{
   await login({page:seller,user:SELLER});await seller.goto('/accounts/new');
   const search=seller.getByRole('textbox',{name:'Nombre, teléfono o Instagram',exact:true}),createNew=seller.getByRole('button',{name:/^Crear /});
-  // Same name as a business of another seller: listed with «Pedir que me lo pasen». The name block also needs the same city (provisional
-  // rule, spec 111 open question 2), so the server blocks it when the form names Colón and the seller is sent back to the search.
+  // Same name as a business of another seller: listed with «Pedir que me lo pasen». A «casi igual» name blocks only in the same city
+  // (owner decision, spec 111 open question 2), so the server blocks it when the form names Colón and the seller is sent back to the search.
   await search.fill(taken);
   const candidate=seller.getByRole('listitem').filter({hasText:taken});await expect(candidate).toContainText('a cargo de otro vendedor');await expect(candidate).toContainText('100% parecido');await expect(candidate.getByRole('button',{name:'Pedir que me lo pasen',exact:true})).toBeVisible();
   await createNew.click();await seller.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await seller.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Alojamiento');await seller.getByRole('button',{name:'Crear negocio',exact:true}).click();
-  await expect(seller.getByRole('alert').filter({hasText:'No podés crearlo'})).toContainText(`“${taken}” es casi igual (100%). Pedí que te lo pasen.`);
+  await expect(seller.getByRole('alert').filter({hasText:'No podés crearlo'})).toContainText(`“${taken}” (H${takenId}, Colón) tiene un nombre casi igual en la misma ciudad. Si es el mismo, pedí que te lo pasen.`);
+  await expect(seller.getByRole('button',{name:'Es otro negocio, pedirle al admin',exact:true})).toBeVisible();
   await expect(seller.getByText('Al pedirlo, un admin decide. Te avisamos en Inicio cuando responda.',{exact:true})).toBeVisible();await expect(createNew).toBeDisabled();
   // Same phone as a No contactar business: blocked with the existing message and nothing to request.
   await search.fill(dncPhone);
-  await expect(seller.getByRole('alert').filter({hasText:DNC_MESSAGE})).toBeVisible();await expect(seller.getByText('Al pedirlo, un admin decide.',{exact:false})).toHaveCount(0);await expect(createNew).toBeDisabled();
+  await expect(seller.getByRole('alert').filter({hasText:DNC_MESSAGE})).toBeVisible();await expect(seller.getByText('Al pedirlo, un admin decide.',{exact:false})).toHaveCount(0);await expect(seller.getByRole('button',{name:'Es otro negocio, pedirle al admin',exact:true})).toHaveCount(0);await expect(createNew).toBeDisabled();
   await seller.screenshot({path:'test-results/business-quick-create-dnc.png',fullPage:true});
   // Nothing similar: step 2 keeps the name and creates the business with its person as Principal.
   await search.fill(fresh);await expect(seller.getByRole('alert')).toHaveCount(0);await expect(createNew).toBeEnabled();await createNew.click();

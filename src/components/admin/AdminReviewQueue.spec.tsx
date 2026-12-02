@@ -12,7 +12,8 @@ import {AdminReviewQueue,reasonBlocked,reviewCardText} from './AdminReviewQueue'
 
 const account={id:'12',code:'H12',name:'Café de la Plaza',city:'Concepción del Uruguay'};
 const sale:ReviewItem={kind:'sale',saleId:'3',account,sellerName:'Morena',soldAt:new Date('2026-11-27T15:00:00Z'),rubro:'Comer y salir'};
-const request:ReviewItem={kind:'request',requestId:'4',account:{...account,id:'13',code:'H13',name:'Hostería del Río',city:'Colón'},requesterName:'Morena',ownerName:'Lucía',lastContactDays:40,groupCodes:[],createdAt:new Date()};
+const request:ReviewItem={kind:'request',requestId:'4',account:{...account,id:'13',code:'H13',name:'Hostería del Río',city:'Colón'},requesterName:'Morena',ownerName:'Lucía',lastContactDays:40,groupCodes:[],createdAt:new Date(),requestKind:'transfer',newBusiness:null};
+const newBusiness:ReviewItem={...request,requestId:'6',ownerName:'Lucía',requestKind:'new_business',newBusiness:{nombre:'Hostería del Río Norte',ciudad:'Colón',rubro:'Alojamiento',telefono:'3447 421180',perfilInstagram:null}};
 const report:ReviewItem={kind:'not_exists',reportId:'5',account:{...account,id:'14',code:'H14',name:'Bar Viejo',city:null},reporterName:'Lucía',note:'Cerró en 2025',createdAt:new Date()};
 beforeAll(()=>{window.matchMedia=window.matchMedia||((query:string)=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent:()=>false,onchange:null}) as MediaQueryList);globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};});
 beforeEach(()=>{mocks.get.mockReset();mocks.save.mockReset();mocks.get.mockResolvedValue({items:[sale,request,report],count:3});});
@@ -62,6 +63,35 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   await waitFor(()=>expect((screen.getByRole('button',{name:'Sí existe'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'Sí existe'}));
   await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));expect(mocks.save.mock.calls[1][0]).toEqual({action:'report_dismiss',reportId:'5'});
+ });
+ it('«Es otro negocio»: shows the business to create and creates it for the seller or answers that it is the same one',async()=>{
+  // Arrange
+  mocks.get.mockResolvedValue({items:[newBusiness],count:1});mocks.save.mockResolvedValue({ok:true,message:null});
+  expect(reviewCardText({item:newBusiness})).toEqual({title:'Pedido de alta',detail:'Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía)'});
+  mount();
+  // Act
+  fireEvent.click(await screen.findByRole('button',{name:'Crearlo para Morena'}));
+  // Assert
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(1));expect(mocks.save.mock.calls[0][0]).toEqual({action:'approve_request',requestId:'6'});
+  expect(screen.queryByRole('button',{name:'Pasárselo a Morena'})).toBeNull();
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Es el mismo'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'Es el mismo'}));
+  const dialog=await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button',{name:'No crearlo'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));expect(mocks.save.mock.calls[1][0]).toEqual({action:'reject_request',requestId:'6'});
+ });
+ it('an «Es otro negocio» request with an invalid draft is never shown as a transfer and only offers rejecting',async()=>{
+  // Arrange
+  const broken:ReviewItem={...request,requestId:'7',requestKind:'new_business',newBusiness:null};
+  mocks.get.mockResolvedValue({items:[broken],count:1});
+  // Act
+  mount();
+  // Assert
+  expect(await screen.findByText(/pero el pedido no tiene datos válidos/)).toBeTruthy();
+  expect(reviewCardText({item:broken}).title).toBe('Pedido de alta');
+  expect(screen.queryByRole('button',{name:'Pasárselo a Morena'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Crearlo para Morena'})).toBeNull();
+  expect(screen.getAllByRole('button').map(b=>b.textContent)).toEqual(['Rechazar']);
  });
  it('says when there is nothing to review',async()=>{
   mocks.get.mockResolvedValue({items:[],count:0});mount();

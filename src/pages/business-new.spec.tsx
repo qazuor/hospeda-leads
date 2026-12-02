@@ -16,7 +16,9 @@ vi.mock('../helpers/crmFeedback', () => ({ crmSuccess: vi.fn() }));
 vi.mock('../helpers/useAuth', () => ({ useAuth: () => ({ authState: { type: 'authenticated', user: { id: 3, email: 'seller@example.com', role: api.role, displayName: 'Ana' } } }) }));
 import BusinessNewPage from './business-new';
 
-const other = { id: '7', code: 'H7', name: 'Hostería del Río', city: 'Colón', relation: 'other', score: 92, reason: 'name', ownerName: 'Marta', doNotContact: false };
+const other = { id: '7', code: 'H7', name: 'Hostería del Río', city: 'Colón', relation: 'other', score: 92, reason: 'name', nameMatch: true, ownerName: 'Marta', doNotContact: false };
+const samePhone = { ...other, id: '8', code: 'H8', name: 'Cabañas del Río', score: 100, reason: 'phone', nameMatch: false };
+const NAME_BLOCK = 'No podés crearlo: “Hostería del Río” (H7, Colón) tiene un nombre casi igual en la misma ciudad. Si es el mismo, pedí que te lo pasen.';
 const show = (entry = '/accounts/new') => render(<MantineProvider><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
   <MemoryRouter initialEntries={[entry]}><Routes><Route path="/accounts/new" element={<BusinessNewPage/>}/><Route path="/accounts/:id" element={<p>Ficha abierta</p>}/></Routes></MemoryRouter></QueryClientProvider></MantineProvider>);
 const search = () => screen.getByLabelText('Nombre, teléfono o Instagram');
@@ -31,7 +33,7 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockImplementation(query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   api.role = 'user';
   api.settings.mockResolvedValue({ cities: [{ id: '1', name: 'Colón' }] });
-  api.similar.mockResolvedValue({ candidates: [], blocked: false, blockReason: null });
+  api.similar.mockResolvedValue({ candidates: [], blocked: false, blockReason: null, requestable: false });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -44,7 +46,7 @@ describe('Agregar negocio', () => {
 
   it('blocks a duplicate of another seller without naming her and asks for it with a requestKey', async () => {
     // Arrange
-    api.similar.mockResolvedValue({ candidates: [other], blocked: true, blockReason: 'Ya existe «Hostería del Río» en Colón.' });
+    api.similar.mockResolvedValue({ candidates: [other], blocked: true, blockReason: 'Ya existe «Hostería del Río» en Colón.', requestable: true });
     api.request.mockResolvedValue({ id: 'r1', status: 'pending' });
     show();
     // Act
@@ -90,6 +92,80 @@ describe('Agregar negocio', () => {
     expect(screen.getByRole('button', { name: 'Crear negocio' })).toBeTruthy();
   });
 
+  it('says why a create is blocked and lets the seller ask the admin to create it with the form she filled', async () => {
+    // Arrange
+    api.save.mockRejectedValue(new CrmApiError(NAME_BLOCK, 409, { code: 'DUPLICATE_BLOCKED', candidates: [other], requestable: true }));
+    api.request.mockResolvedValue({ id: 'r9', status: 'pending' });
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Nuevo' } });
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: /^Crear/ }));
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    // Assert: which business, its code and city, and what matched
+    expect(await screen.findByText(NAME_BLOCK)).toBeTruthy();
+    expect(screen.getByText('92% parecido')).toBeTruthy();
+    expect(screen.queryByText(/Marta/)).toBeNull();
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: 'Es otro negocio, pedirle al admin' }));
+    // Assert
+    await waitFor(() => expect(api.request).toHaveBeenCalledWith({ action: 'create_new', requestKey: expect.any(String), business: { nombre: 'Hotel Nuevo', ciudad: 'Colón', rubro: expect.any(String), telefono: null, perfilInstagram: null } }));
+    expect(api.request.mock.calls[0]![0].requestKey).not.toBe(api.save.mock.calls[0]![0].requestKey);
+    expect(await screen.findByText('Pedido enviado al admin. Te avisamos en Inicio cuando responda.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Es otro negocio, pedirle al admin' })).toBeNull();
+  });
+
+  it('blocked by the search: «Es otro negocio» opens the form first and sends it to the admin, keeping it on error', async () => {
+    // Arrange
+    api.similar.mockResolvedValue({ candidates: [samePhone], blocked: true, blockReason: 'No podés crearlo: “Cabañas del Río” (H8, Colón) tiene el mismo teléfono. Si es el mismo, pedí que te lo pasen.', requestable: true });
+    api.request.mockRejectedValueOnce(new Error('No se pudo guardar el pedido.')).mockResolvedValueOnce({ id: 'r10', status: 'pending' });
+    show('/accounts/new?telefono=3447421180');
+    expect(await screen.findByText(/tiene el mismo teléfono/)).toBeTruthy();
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: 'Es otro negocio, pedirle al admin' }));
+    // Assert: step 2 in «pedirle al admin» mode, with the phone of the search
+    expect(screen.getByRole('heading', { name: 'Pedirle al admin que lo cree' })).toBeTruthy();
+    expect((screen.getByLabelText('Teléfono / WhatsApp') as HTMLInputElement).value).toBe('3447421180');
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Pedirle al admin' }));
+    expect(await screen.findByText('No se pudo guardar el pedido.')).toBeTruthy();
+    expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Nuevo');
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2));
+    expect(api.request.mock.calls[1]![0]).toEqual(api.request.mock.calls[0]![0]);
+    expect(api.request.mock.calls[0]![0]).toMatchObject({ action: 'create_new', business: { nombre: 'Hotel Nuevo', telefono: '3447421180' } });
+    expect(await screen.findByText('Pedido enviado al admin. Te avisamos en Inicio cuando responda.')).toBeTruthy();
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it('opens the form instead of sending a stale draft when the search changed after filling it', async () => {
+    // Arrange: a draft filled for «Hotel Nuevo», then a new search that the server blocks by phone
+    api.save.mockRejectedValue(new CrmApiError(NAME_BLOCK, 409, { code: 'DUPLICATE_BLOCKED', candidates: [other], requestable: true }));
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Nuevo' } });
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: /^Crear/ }));
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    await screen.findByText(NAME_BLOCK);
+    api.similar.mockResolvedValue({ candidates: [samePhone], blocked: true, blockReason: 'No podés crearlo: “Cabañas del Río” (H8, Colón) tiene el mismo teléfono. Si es el mismo, pedí que te lo pasen.', requestable: true });
+    fireEvent.change(search(), { target: { value: '3447 421180' } });
+    // Act
+    fireEvent.click(await screen.findByRole('button', { name: 'Es otro negocio, pedirle al admin' }));
+    // Assert: nothing sent; the form opens in «pedirle al admin» mode with the new search
+    expect(screen.getByRole('heading', { name: 'Pedirle al admin que lo cree' })).toBeTruthy();
+    expect((screen.getByLabelText('Teléfono / WhatsApp') as HTMLInputElement).value).toBe('3447 421180');
+    expect(api.request).not.toHaveBeenCalled();
+  });
+
+  it('offers no escape for a No contactar business with the same WhatsApp', async () => {
+    api.similar.mockResolvedValue({ candidates: [{ ...samePhone, reason: 'whatsapp', doNotContact: true }], blocked: true, blockReason: 'Ese negocio pidió no ser contactado. Consultá con un administrador.', requestable: false });
+    show('/accounts/new?telefono=3447421180');
+    expect(await screen.findByText('Ese negocio pidió no ser contactado. Consultá con un administrador.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Es otro negocio, pedirle al admin' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pedir que me lo pasen' })).toBeNull();
+  });
+
   it('prefills the name from a new search after going back, but keeps edits when the search did not change', async () => {
     // Arrange
     show();
@@ -114,7 +190,7 @@ describe('Agregar negocio', () => {
 
   it('lets an admin create anyway with confirmDuplicate', async () => {
     api.role = 'admin';
-    api.similar.mockResolvedValue({ candidates: [other], blocked: true, blockReason: 'Ya existe «Hostería del Río» en Colón.' });
+    api.similar.mockResolvedValue({ candidates: [other], blocked: true, blockReason: 'Ya existe «Hostería del Río» en Colón.', requestable: true });
     api.save.mockRejectedValueOnce(new CrmApiError('Ya existe un negocio parecido.', 409, { code: 'DUPLICATE_BLOCKED', candidates: [other], requestable: false })).mockResolvedValueOnce({ id: '99', created: true });
     show();
     fireEvent.change(search(), { target: { value: 'Hosteria del Rio' } });

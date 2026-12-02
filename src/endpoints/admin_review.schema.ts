@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {apiJson,postJson} from '../helpers/apiClient';
+import type {NewBusinessDraft} from './business_requests.schema';
 
 const id=z.string().regex(/^[1-9]\d*$/);
 
@@ -20,7 +21,11 @@ export type ReviewAccount={id:string;code:string;name:string;city:string|null};
 /** One card of «Para revisar», oldest first. */
 export type ReviewItem=
  |{kind:'sale';saleId:string;account:ReviewAccount;sellerName:string;soldAt:Date;rubro:string|null}
- |{kind:'request';requestId:string;account:ReviewAccount;requesterName:string;ownerName:string|null;lastContactDays:number|null;groupCodes:string[];createdAt:Date}
+ |{kind:'request';requestId:string;account:ReviewAccount;requesterName:string;ownerName:string|null;lastContactDays:number|null;groupCodes:string[];createdAt:Date;
+   /** Kind of request: «pasámelo» (transfer), «asignámelo» (assign) or «Es otro negocio» (new_business). The card is chosen from it. */
+   requestKind:'transfer'|'assign'|'new_business';
+   /** `new_business`: the business to create (`account` is the one that blocked it); null for the other kinds or when the stored draft is invalid. */
+   newBusiness:NewBusinessDraft|null}
  |{kind:'not_exists';reportId:string;account:ReviewAccount;reporterName:string;note:string|null;createdAt:Date};
 /** GET response. */
 export type OutputType={items:ReviewItem[];count:number};

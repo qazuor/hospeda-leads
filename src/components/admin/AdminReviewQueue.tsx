@@ -27,6 +27,11 @@ export const reasonBlocked = ({ text, min }: { text: string; min: number }): str
 /** Kind title and detail line of a card. Sellers' names are fine here: only admins see this queue. */
 export function reviewCardText({ item }: { item: ReviewItem }): { title: string; detail: string } {
   if (item.kind === 'sale') return { title: 'Venta por confirmar', detail: `${item.sellerName} la marcó como vendida el ${shortDay({ day: localDay(new Date(item.soldAt)) }).toLowerCase()}${item.rubro ? ` · ${item.rubro}` : ''}` };
+  if (item.kind === 'request' && item.requestKind === 'new_business' && !item.newBusiness) return { title: 'Pedido de alta', detail: `${item.requesterName} pidió crear otro negocio, pero el pedido no tiene datos válidos. Rechazalo y pedile que lo vuelva a cargar.` };
+  if (item.kind === 'request' && item.newBusiness) {
+    const { nombre, ciudad, rubro, telefono, perfilInstagram } = item.newBusiness;
+    return { title: 'Pedido de alta', detail: `${item.requesterName} pide crear «${nombre}» (${[ciudad, rubro, telefono, perfilInstagram].filter(Boolean).join(' · ')}): dice que es otro negocio, distinto de este${item.ownerName ? ` (lo tiene ${item.ownerName})` : ''}` };
+  }
   if (item.kind === 'request') {
     const owner = item.ownerName ? `hoy lo tiene ${item.ownerName}${item.lastContactDays === null ? ', sin contactos' : ` (último contacto hace ${item.lastContactDays} ${pluralWord(item.lastContactDays, 'día', 'días')})`}` : 'hoy no tiene responsable';
     return { title: 'Pedido de negocio', detail: `${item.requesterName} lo pide · ${owner}` };
@@ -35,8 +40,8 @@ export function reviewCardText({ item }: { item: ReviewItem }): { title: string;
 }
 
 /**
- * «Para revisar» of Administración (spec 111 §Administración, tablero 17): sales to confirm, business requests and «no existe» reports,
- * oldest first. Each action saves once (double submit blocked), keeps the reason on error and offers «Reintentar».
+ * «Para revisar» of Administración (spec 111 §Administración, tablero 17): sales to confirm, business requests (including «Es otro
+ * negocio»: create it for the seller or answer that it is the same one) and «no existe» reports, oldest first. Each action saves once (double submit blocked), keeps the reason on error and offers «Reintentar».
  */
 export function AdminReviewQueue() {
   const qc = useQueryClient();
@@ -70,9 +75,14 @@ export function AdminReviewQueue() {
             {item.kind === 'sale' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_sale', title: 'Rechazar venta', label: 'Motivo (lo ve la vendedora)', min: 3, confirm: 'Rechazar venta' })}>Rechazar</Button>
               <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'confirm_sale', saleId: item.saleId })}>{busy ? 'Confirmando…' : 'Confirmar venta'}</Button></>}
-            {item.kind === 'request' && <>
+            {item.kind === 'request' && item.requestKind !== 'new_business' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_request', title: 'Rechazar pedido', label: 'Motivo (opcional, lo ve quien lo pidió)', min: 0, confirm: 'Rechazar pedido' })}>Rechazar</Button>
               <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'approve_request', requestId: item.requestId })}>{busy ? 'Guardando…' : `Pasárselo a ${item.requesterName}`}</Button></>}
+            {item.kind === 'request' && item.requestKind === 'new_business' && item.newBusiness && <>
+              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_request', title: 'Es el mismo negocio', label: 'Motivo (opcional, lo ve quien lo pidió)', min: 0, confirm: 'No crearlo' })}>Es el mismo</Button>
+              <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'approve_request', requestId: item.requestId })}>{busy ? 'Creando…' : `Crearlo para ${item.requesterName}`}</Button></>}
+            {item.kind === 'request' && item.requestKind === 'new_business' && !item.newBusiness &&
+              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_request', title: 'Rechazar pedido', label: 'Motivo (opcional, lo ve quien lo pidió)', min: 0, confirm: 'Rechazar pedido' })}>Rechazar</Button>}
             {item.kind === 'not_exists' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'report_dismiss', reportId: item.reportId })}>Sí existe</Button>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'report_trash', title: 'Mandar a la papelera', label: 'Motivo', min: 3, confirm: 'Mandar a la papelera' })}>Papelera</Button>

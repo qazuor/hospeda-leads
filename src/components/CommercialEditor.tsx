@@ -6,6 +6,7 @@ import { NativeSelect } from './NativeSelect';
 import { Checkbox } from './Checkbox';
 import {PersonPhoneDncWarning} from './PersonPhoneDncWarning';
 import {findSimilarBusinesses,type DuplicateCandidate as LegacyDuplicateCandidate} from '../endpoints/business_duplicate_check.schema';
+import {isDncPhoneMatch} from '../helpers/businessDuplicateMatch';
 import {useDebounce} from '../helpers/useDebounce';
 import {useUnsavedChanges} from "./UnsavedChanges";
 import React, { useId, useState, useRef } from "react";
@@ -63,7 +64,7 @@ function CommercialEditorForm({target,detail,onClose,onSaved}:EditorProps){
   const phoneQuery=useDebounce(wantedPhoneQuery,400);
   const phoneCheck=useQuery({queryKey:["business-duplicate-check",phoneQuery],queryFn:({signal})=>findSimilarBusinesses({q:phoneQuery},{signal}),enabled:phoneQuery!=="null",staleTime:30000});
   // Decision 13B: another No contactar business with this phone only warns (spec 111 similarity search, phone mode).
-  const personPhoneDnc:LegacyDuplicateCandidate[]=phoneQuery==="null"?[]:(phoneCheck.data?.candidates??[]).filter(c=>c.id!==String(detail?.account.id??"")&&c.doNotContact&&c.reason==="phone").map(c=>({id:c.id,nombre:c.name,ciudad:c.city,doNotContact:true,archived:c.relation==="archived",deleted:false,reasons:["person_phone"],canOpen:false,blocking:false}));
+  const personPhoneDnc:LegacyDuplicateCandidate[]=phoneQuery==="null"?[]:(phoneCheck.data?.candidates??[]).filter(c=>c.id!==String(detail?.account.id??"")&&isDncPhoneMatch({candidate:c})).map(c=>({id:c.id,nombre:c.name,ciudad:c.city,doNotContact:true,archived:c.relation==="archived",deleted:false,reasons:["person_phone"],canOpen:false,blocking:false}));
   const personKey=personPhoneDnc.map(c=>c.id).join(",");
   const [personAcknowledged,setPersonAcknowledged]=useState("");
   // Never save before the typed phone was checked (debounce lag or request in flight), nor before the warning was acknowledged.
