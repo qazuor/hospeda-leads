@@ -86,7 +86,13 @@ export default function BusinessNewPage() {
       if (error instanceof CrmApiError && error.code === 'DUPLICATE_BLOCKED') { const body = error.body as DuplicateBlockedError; setBlockedOnCreate({ message: error.message, candidates: body.candidates ?? [] }); if (!admin) setStep(1); }
     },
   });
-  const goToForm = () => { const prefill = prefillFromSearch({ q }); setDraft(d => ({ ...d, nombre: d.nombre || prefill.nombre, telefono: d.telefono || prefill.telefono, instagram: d.instagram || prefill.instagram })); setStep(2); };
+  // The search that last filled the form: going back and searching something else (e.g. after a blocked attempt) refills it, while «Volver»
+  // with the same search keeps what the seller edited.
+  const prefilledFrom = React.useRef<string | null>(null);
+  const goToForm = () => { const prefill = prefillFromSearch({ q }), fresh = prefilledFrom.current !== null && prefilledFrom.current !== q.trim(); prefilledFrom.current = q.trim();
+    setDraft(d => fresh ? { ...d, ...prefill } : { ...d, nombre: d.nombre || prefill.nombre, telefono: d.telefono || prefill.telefono, instagram: d.instagram || prefill.instagram }); setStep(2); };
+  // A duplicate block is answered on the search step, not retried: the form keeps offering «Crear negocio».
+  const duplicateBlocked = create.error instanceof CrmApiError && create.error.code === 'DUPLICATE_BLOCKED';
   const set = (key: keyof Draft) => (value: string) => setDraft(d => ({ ...d, [key]: value }));
   const formBlocked = !draft.nombre.trim() ? 'Escribí el nombre.' : !draft.ciudad.trim() ? 'Elegí la ciudad.' : !draft.rubro ? 'Elegí el rubro.' : '';
   const searchBlocked = !q.trim() ? 'Escribí el nombre, teléfono o Instagram.' : !current || similar.isFetching ? 'Estamos buscando si ya está cargado.' : similar.error ? 'No pudimos revisar si ya existe. Reintentá la búsqueda.' : blockMessage && !admin ? blockMessage : '';
@@ -127,10 +133,10 @@ export default function BusinessNewPage() {
         </div>
         <p className={styles.muted}>El resto (email, dirección, web) lo podés completar después en la ficha.</p>
         {blockedOnCreate && admin && <p className={`${styles.banner} ${styles.bannerDnc}`} role="alert"><Info size={18} aria-hidden="true"/><span>{blockedOnCreate.message} Como admin podés crearlo igual.</span></p>}
-        {create.error && !(create.error instanceof CrmApiError && create.error.code === 'DUPLICATE_BLOCKED') && <p role="alert" className={styles.error}>{create.error.message}</p>}
+        {create.error && !duplicateBlocked && <p role="alert" className={styles.error}>{create.error.message}</p>}
         <footer className={styles.foot}>
           <Button variant="outline" size="lg" onClick={() => setStep(1)} disabled={create.isPending} disabledReason="Estamos creando el negocio.">Volver</Button>
-          <Button type="submit" size="lg" disabled={!!formBlocked || create.isPending} disabledReason={create.isPending ? 'Estamos creando el negocio.' : formBlocked}>{create.isPending ? 'Creando…' : blockedOnCreate && admin ? 'Crear igual' : create.error ? 'Reintentar' : 'Crear negocio'}</Button>
+          <Button type="submit" size="lg" disabled={!!formBlocked || create.isPending} disabledReason={create.isPending ? 'Estamos creando el negocio.' : formBlocked}>{create.isPending ? 'Creando…' : blockedOnCreate && admin ? 'Crear igual' : create.error && !duplicateBlocked ? 'Reintentar' : 'Crear negocio'}</Button>
         </footer>
       </form>
     </section>}

@@ -83,6 +83,33 @@ describe('Agregar negocio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
     expect(await screen.findByRole('button', { name: 'Pedir que me lo pasen' })).toBeTruthy();
     expect(screen.getByText('Ya existe un negocio parecido.')).toBeTruthy();
+    // A different search starts a new attempt: the form offers «Crear negocio», not «Reintentar».
+    fireEvent.change(search(), { target: { value: 'Hotel Otro' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Crear “Hotel Otro” nuevo' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Otro” nuevo' }));
+    expect(screen.getByRole('button', { name: 'Crear negocio' })).toBeTruthy();
+  });
+
+  it('prefills the name from a new search after going back, but keeps edits when the search did not change', async () => {
+    // Arrange
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Uno' } });
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Uno” nuevo' }));
+    fireEvent.change(screen.getByLabelText('Nombre *'), { target: { value: 'Hotel Uno SRL' } });
+    // Act: back with the same search keeps the edit
+    fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear “Hotel Uno” nuevo' }));
+    // Assert
+    expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Uno SRL');
+    // Act: back and search another business (e.g. after a blocked attempt)
+    fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+    fireEvent.change(search(), { target: { value: 'Hotel Dos' } });
+    await waitFor(() => expect(api.similar).toHaveBeenCalledWith({ q: 'Hotel Dos' }, expect.anything()));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Crear “Hotel Dos” nuevo' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Dos” nuevo' }));
+    // Assert: the form follows the new search instead of the stale name
+    expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Dos');
   });
 
   it('lets an admin create anyway with confirmDuplicate', async () => {
