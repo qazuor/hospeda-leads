@@ -1,3 +1,4 @@
+import {plural} from '../content/vocabulary';
 import {sql} from 'kysely';
 import {db} from '../helpers/db';
 import {getServerUserSession} from '../helpers/getServerUserSession';
@@ -64,7 +65,7 @@ export async function post(request:Request):Promise<Response> {
    switch(input.action){
     case 'confirm_sale':await decideSale(trx,{saleId:input.saleId,action:'confirm',actor:user});return null;
     case 'reject_sale':await decideSale(trx,{saleId:input.saleId,action:'reject',reason:input.reason,retakeOn:input.retakeOn,actor:user});return null;
-    case 'cancel_sale_tasks':{const {cancelled}=await cancelSaleReviewTasks(trx,{saleId:input.saleId});return cancelled.length?`Se ${cancelled.length===1?'canceló 1 tarea':`cancelaron ${cancelled.length} tareas`}. La venta sigue por confirmar.`:'No había tareas pendientes. La venta sigue por confirmar.';}
+    case 'cancel_sale_tasks':{const {cancelled}=await cancelSaleReviewTasks(trx,{saleId:input.saleId});return cancelled.length?`Se ${cancelled.length===1?'canceló':'cancelaron'} ${plural(cancelled.length,'tarea','tareas')}. La venta sigue por confirmar.`:'No había tareas pendientes. La venta sigue por confirmar.';}
     case 'approve_request':return (await approveBusinessRequest(trx,{actor:user,requestId:input.requestId})).message;
     case 'reject_request':await rejectBusinessRequest(trx,{actor:user,requestId:input.requestId,reason:input.reason});return null;
     default:{
