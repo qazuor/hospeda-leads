@@ -73,6 +73,11 @@ jobs:
         run: npm run db:seed:test
         env:
           CRM_TEST_DATABASE: "1"
+      - name: Spec 111 migration and production data step tests
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:spec111
+        env:
+          CRM_TEST_DATABASE: "1"
       - name: Commercial migration and integration tests
         if: steps.filter.outputs.code == 'true'
         run: npm run test:commercial
