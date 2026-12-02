@@ -28,6 +28,12 @@ describe('RegisterCommunicationDialog', () => {
     expect(screen.getByText('Para guardar: elegí qué pasó.')).toBeTruthy();
   });
 
+  it('offers Instagram and starts with it on a business with Instagram and no phone (owner decision N16)', () => {
+    show({ phoneless: true, instagram: true });
+    expect(screen.getByRole('button', { name: 'Instagram', pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Otro', pressed: false })).toBeTruthy();
+  });
+
   it('preselects Llamada when opened from Llamar and needs an outcome before saving', () => {
     // Arrange + Act
     show({ openedFrom: 'call' });

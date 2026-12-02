@@ -88,6 +88,8 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const id = String(account.id);
   const dnc = account.doNotContact && !admin;
   const lockedReason = dnc ? DNC_ACTION_REASON : !detail.canModify ? (account.archivedAt ? ARCHIVED_ACTION_REASON : 'Solo su responsable o un admin puede registrar en este negocio.') : '';
+  // Owner decision N15: a note is not a contact, so No contactar does not lock «Agregar nota»; archived or someone else's still does.
+  const noteReason = detail.canAddNote ? '' : lockedReason || 'Solo su responsable o un admin puede agregar notas en este negocio.';
   const baseChannels = recordChannelState({ account, contacts: detail.contacts });
   const channelState = Object.fromEntries(Object.entries(baseChannels).map(([key, reason]) => [key, account.doNotContact ? DNC_ACTION_REASON : lockedReason || reason])) as Record<RecordChannel, string>;
   const findWork = (task: BusinessTask) => tasks.data?.tasks.find(t => t.id === task.id);
@@ -104,7 +106,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   };
   const model: RecordModel = {
     detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }),
-    channelState, registerReason: lockedReason, noteReason: lockedReason, menu, dncSince: dncDay, onTimelineLoaded,
+    channelState, registerReason: lockedReason, noteReason, menu, dncSince: dncDay, onTimelineLoaded,
     openChannel, openRegister: () => setDialog({ kind: 'register', openedFrom: 'general' }), openNote: () => setDialog({ kind: 'note' }),
     completeTask: task => void complete({ id: task.id, title: task.title, updatedAt: findWork(task)?.updatedAt }), completing: !!completing,
     postpone: task => { const work = findWork(task); if (work) setDialog({ kind: 'postpone', task: work }); },
@@ -118,7 +120,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const business = { id, code: account.code, name: account.nombre };
   const close = () => setDialog(null);
   const dialogs = <>
-    {dialog?.kind === 'register' && <RegisterCommunicationDialog target={{ ...business, person: model.person, status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={dialog.openedFrom} phoneless={!!baseChannels.whatsapp && !!baseChannels.call} fromTaskId={dialog.fromTaskId} onClose={close} onReload={() => void query.refetch()}/>}
+    {dialog?.kind === 'register' && <RegisterCommunicationDialog target={{ ...business, person: model.person, status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={dialog.openedFrom} phoneless={!!baseChannels.whatsapp && !!baseChannels.call} instagram={!baseChannels.instagram} fromTaskId={dialog.fromTaskId} onClose={close} onReload={() => void query.refetch()}/>}
     {dialog?.kind === 'note' && <BusinessNoteDialog target={business} onClose={close}/>}
     {dialog?.kind === 'call' && <CallDialog name={account.nombre} code={account.code} phones={callablePhones({ account, contacts: detail.contacts })} onClose={close} onRegister={() => setDialog({ kind: 'register', openedFrom: 'call' })}/>}
     {dialog?.kind === 'message' && <BusinessContactDialog detail={detail} initialChannel={dialog.channel} onClose={close}/>}

@@ -39,11 +39,11 @@ export type CommunicationOutcome=(typeof communicationOutcomes)[number];
 export const communicationOutcomeLabels:Readonly<Record<CommunicationOutcome,string>>={no_answer:'No atendió',talked:'Hablamos',interested:'Le interesa',not_interested:'No le interesa',sold:'Vendido'};
 
 /** Step 1 of «Registrar comunicación» («¿Cómo fue?»). */
-export const communicationHows=['in_person','call','whatsapp','other'] as const;
+export const communicationHows=['in_person','call','whatsapp','instagram','other'] as const;
 /** A «¿Cómo fue?» answer as stored in `crm_activities.how`. */
 export type CommunicationHow=(typeof communicationHows)[number];
 /** Screen label of each channel. */
-export const communicationHowLabels:Readonly<Record<CommunicationHow,string>>={in_person:'En persona',call:'Llamada',whatsapp:'WhatsApp',other:'Otro'};
+export const communicationHowLabels:Readonly<Record<CommunicationHow,string>>={in_person:'En persona',call:'Llamada',whatsapp:'WhatsApp',instagram:'Instagram',other:'Otro'};
 
 /** Narrows an unknown value to a stored business status. */
 export const isBusinessStatus=(value:unknown):value is BusinessStatus=>typeof value==='string'&&(businessStatuses as readonly string[]).includes(value);

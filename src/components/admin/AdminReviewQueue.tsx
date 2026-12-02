@@ -32,8 +32,8 @@ export function reviewCardText({ item }: { item: ReviewItem }): { title: string;
   if (item.kind === 'sale') return { title: 'Venta por confirmar', detail: `${item.sellerName} la marcó como vendida el ${shortDay({ day: localDay(new Date(item.soldAt)) }).toLowerCase()}${item.rubro ? ` · ${item.rubro}` : ''}` };
   if (item.kind === 'request' && item.requestKind === 'new_business' && !item.newBusiness) return { title: 'Pedido de alta', detail: `${item.requesterName} pidió crear otro negocio, pero el pedido no tiene datos válidos. Rechazalo y pedile que lo vuelva a cargar.` };
   if (item.kind === 'request' && item.newBusiness) {
-    const { nombre, ciudad, rubro, telefono, perfilInstagram } = item.newBusiness;
-    return { title: 'Pedido de alta', detail: `${item.requesterName} pide crear «${nombre}» (${[ciudad, rubro, telefono, perfilInstagram].filter(Boolean).join(' · ')}): dice que es otro negocio, distinto de este${item.ownerName ? ` (lo tiene ${item.ownerName})` : ''}` };
+    const { nombre, ciudad, rubro, telefono, perfilInstagram, reason } = item.newBusiness;
+    return { title: 'Pedido de alta', detail: `${item.requesterName} pide crear «${nombre}» (${[ciudad, rubro, telefono, perfilInstagram].filter(Boolean).join(' · ')}): dice que es otro negocio, distinto de este${item.ownerName ? ` (lo tiene ${item.ownerName})` : ''}${reason ? `. Por qué: «${reason}»` : ''}` };
   }
   if (item.kind === 'request') {
     const owner = item.ownerName ? `hoy lo tiene ${item.ownerName}${item.lastContactDays === null ? ', sin contactos' : ` (último contacto hace ${item.lastContactDays} ${pluralWord(item.lastContactDays, 'día', 'días')})`}` : 'hoy no tiene responsable';

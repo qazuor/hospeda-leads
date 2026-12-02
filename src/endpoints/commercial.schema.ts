@@ -62,6 +62,8 @@ export type CommercialDetail={
   /** Active users for the responsible picker and «Registrar la venta» (admins only; empty for sellers). */users:{email:string;displayName:string;role:'admin'|'user'}[];
   nextTasks:BusinessTask[];pendingSale:{id:string;soldAt:Date;sellerName:string|null;previousStatus:BusinessStatus}|null;
   pendingReport:{id:string;createdAt:Date;reporterName:string|null}|null;canEditContactData:boolean;canModify:boolean;
+  /** Owner decision N15: «Agregar nota» is open on No contactar too (a note is not a contact). */
+  canAddNote:boolean;
 };
 /** POST response. `duplicates` only with a 409 `DUPLICATE_BLOCKED`. */
 export type CommercialResult={id:string;created?:boolean};

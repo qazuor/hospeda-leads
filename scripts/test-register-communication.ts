@@ -32,6 +32,15 @@ try{
  const activity=await db.selectFrom('crmActivities').select(['how','outcome','notes','typeId','title']).where('accountId','=',fresh).orderBy('id','desc').executeTakeFirstOrThrow();
  assert.deepEqual([activity.how,activity.outcome,activity.notes,activity.typeId,activity.title],['whatsapp','talked','Le pasé precios','message','WhatsApp · Hablamos']);
 
+ // Owner decision N16: Instagram is a «¿Cómo fue?» answer (migration 076); it is a message activity on the `social` channel, like
+ // every other Instagram activity (review: one channel value).
+ const igAccount=await makeAccount({assignedUserEmail:seller.email,verified:false});
+ const ig=expectStatus(await register(seller,{accountId:igAccount,how:'instagram',outcome:'no_answer',next:{kind:'preset',choice:'tomorrow'}}),200,'instagram');
+ assert.equal(ig.status,'new');assert.equal(ig.verified,false,'«No atendió» by Instagram is not evidence of contact');assert.equal(ig.createdTask?.title,'Volver a escribir por Instagram');
+ const igActivity=await db.selectFrom('crmActivities').select(['how','channel','typeId','title']).where('accountId','=',igAccount).orderBy('id','desc').executeTakeFirstOrThrow();
+ assert.deepEqual([igActivity.how,igActivity.channel,igActivity.typeId,igActivity.title],['instagram','social','message','Instagram · No atendió']);
+ expectStatus(await register(seller,{accountId:igAccount,how:'telegram',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}),400,'unknown how');
+
  // Idempotency: the same requestKey returns the original result without writing again; another user reusing it gets 409.
  const key=randomUUID();
  const interested=expectStatus(await register(seller,{accountId:fresh,requestKey:key,how:'in_person',outcome:'interested',next:{kind:'preset',choice:'in_3_days'}}),200,'interested');

@@ -7,12 +7,16 @@ import { shortDay } from '../../helpers/businessRecord';
 import { groupTasks, taskDueLabel, taskGroupTitle } from '../../helpers/taskView';
 import styles from './Tasks.module.css';
 
-/** Labels of a task: «Del admin» (never the admin's name), «Automática» and, for an admin looking at someone else's, who has it. */
+/** Who has someone else's task, for a seller (the server never sends her other people's names). */
+export const otherAssigneeLabel = ({ task }: { task: Pick<WorkTask, 'mine' | 'assigneeKind'> }): string | null => task.mine ? null : task.assigneeKind === 'admin' ? 'La tiene el admin' : task.assigneeKind === 'seller' ? 'La tiene otro vendedor' : null;
+
+/** Labels of a task: «Del admin» (never the admin's name), «Automática» and who has someone else's task (the name only for an admin). */
 export function TaskLabels({ task, showAssignee }: { task: WorkTask; showAssignee: boolean }) {
   return <>
     {task.fromAdmin && <span className={styles.label} data-tone="admin">Del admin</span>}
     {task.automatic && <span className={styles.label} data-tone="auto">Automática</span>}
     {showAssignee && !task.mine && task.assigneeName && <span className={styles.label}>{task.assigneeName}</span>}
+    {!showAssignee && otherAssigneeLabel({ task }) && <span className={styles.label}>{otherAssigneeLabel({ task })}</span>}
   </>;
 }
 

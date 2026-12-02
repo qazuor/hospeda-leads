@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {apiJson,postJson} from '../helpers/apiClient';
-import type {NewBusinessDraft} from './business_requests.schema';
+import type {StoredNewBusiness} from './business_requests.schema';
 
 const id=z.string().regex(/^[1-9]\d*$/);
 
@@ -27,8 +27,11 @@ export type ReviewItem=
  |{kind:'request';requestId:string;account:ReviewAccount;requesterName:string;ownerName:string|null;lastContactDays:number|null;groupCodes:string[];createdAt:Date;
    /** Kind of request: «pasámelo» (transfer), «asignámelo» (assign) or «Es otro negocio» (new_business). The card is chosen from it. */
    requestKind:'transfer'|'assign'|'new_business';
-   /** `new_business`: the business to create (`account` is the one that blocked it); null for the other kinds or when the stored draft is invalid. */
-   newBusiness:NewBusinessDraft|null}
+   /**
+    * `new_business`: the business to create (`account` is the one that blocked it) and the seller's optional reason (owner decision N2);
+    * null for the other kinds or when the stored draft is invalid.
+    */
+   newBusiness:StoredNewBusiness|null}
  |{kind:'not_exists';reportId:string;account:ReviewAccount;reporterName:string;note:string|null;createdAt:Date}
  /** A business referred to the admin (role, not a person). Stays until an admin removes the referral from the record. */
  |{kind:'referral';account:ReviewAccount;sellerName:string|null;note:string|null;createdAt:Date};

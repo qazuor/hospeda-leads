@@ -36,7 +36,7 @@ export async function post(request:Request):Promise<Response> {
   const result=await db.transaction().execute(async trx=>{
    await setWorkActor(trx,user);
    if(input.action==='cancel'){await cancelBusinessRequest(trx,{actor:user,requestId:input.requestId});return {id:input.requestId,status:'cancelled'};}
-   if(input.action==='create_new'){const created=await createNewBusinessRequest(trx,{actor:user,business:input.business,requestKey:input.requestKey});return {id:created.id,status:created.status};}
+   if(input.action==='create_new'){const created=await createNewBusinessRequest(trx,{actor:user,business:input.business,reason:input.reason,requestKey:input.requestKey});return {id:created.id,status:created.status};}
    const created=await createBusinessRequest(trx,{actor:user,accountId:input.accountId,kind:input.kind,requestKey:input.requestKey});
    return {id:created.id,status:created.status};
   });

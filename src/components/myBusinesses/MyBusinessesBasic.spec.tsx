@@ -66,6 +66,9 @@ describe('MyBusinessesBasic (desktop)', () => {
     const blocked = screen.getByRole('group', { name: 'Contactar a Cabañas Sol' });
     expect(within(blocked).queryByRole('link')).toBeNull();
     expect(within(blocked).getByRole('button', { name: 'Instagram' }).hasAttribute('disabled') || within(blocked).getByRole('button', { name: 'Instagram' }).getAttribute('aria-disabled') === 'true').toBe(true);
+    // Owner decision N15: a note is not a contact, so «Nota» stays open on a No contactar business.
+    const note = within(blocked).getByRole('button', { name: 'Nota' });
+    expect(note.hasAttribute('disabled') || note.getAttribute('aria-disabled') === 'true').toBe(false);
   });
   it('gives admins the «Responsable» filter and sends it', async () => {
     setup({ admin: true });

@@ -22,7 +22,12 @@ export type RegisterCommunicationInput={accountId:string;requestKey:string;how:C
 export type RegisterCommunicationResult={status:BusinessStatus;previousStatus:BusinessStatus;verified:boolean;noAnswerStreak:number;createdTask:CreatedTask|null;closedTaskIds:string[];saleId:string|null};
 
 /** `crm_activities.type_id` per «¿Cómo fue?». */
-const activityTypeByHow:Readonly<Record<CommunicationHow,string>>={call:'call',whatsapp:'message',in_person:'visit',other:'other'};
+const activityTypeByHow:Readonly<Record<CommunicationHow,string>>={call:'call',whatsapp:'message',instagram:'message',in_person:'visit',other:'other'};
+/**
+ * `crm_activities.channel` of a registered communication: the «¿Cómo fue?» value, except Instagram, stored as `'social'` like every other
+ * Instagram activity and message (composer, user script, webhook echo), so channel readers see one value. `how` keeps `'instagram'`.
+ */
+export const activityChannelForHow=(how:CommunicationHow):string=>how==='instagram'?'social':how;
 
 /** Rebuilds the result of an already registered communication (same `requestKey`) from what it wrote. */
 async function replay(trx:Kysely<DB>,{activity,actorEmail,requestKey}:{activity:{id:string;accountId:string;actorEmail:string|null;createdAt:Date};actorEmail:string;requestKey:string}):Promise<RegisterCommunicationResult> {
@@ -60,7 +65,7 @@ export async function registerCommunication(database:Kysely<DB>,{actor,input,tod
    if(!task||String(task.accountId)!==String(account.id))throw new WorkflowError('La tarea no corresponde a este negocio.',400,'TASK_MISMATCH');
   }
   const activity=await trx.insertInto('crmActivities').values({accountId:String(account.id),taskId:input.fromTaskId??null,typeId:activityTypeByHow[input.how],
-   title:`${communicationHowLabels[input.how]} · ${communicationOutcomeLabels[input.outcome]}`,occurredAt:sql`now()`,channel:input.how,how:input.how,outcome:input.outcome,
+   title:`${communicationHowLabels[input.how]} · ${communicationOutcomeLabels[input.outcome]}`,occurredAt:sql`now()`,channel:activityChannelForHow(input.how),how:input.how,outcome:input.outcome,
    notes:input.note?.trim()||null,actorEmail:actor.email,requestKey:input.requestKey}).returning(['id']).executeTakeFirstOrThrow();
   const activityId=String(activity.id);
   await setStateChangeOrigin(trx,{origin:'communication',cause:`communication:${activityId}`});

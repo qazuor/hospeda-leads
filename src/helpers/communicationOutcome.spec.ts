@@ -23,6 +23,12 @@ describe('step 3 options and defaults',()=>{
   expect(defaultHow({openedFrom:'call'})).toBe('call');
   expect(defaultHow({openedFrom:'general'})).toBeNull();
  });
+ it('starts with Instagram on a business without phone that has Instagram, «Otro» without either (owner decision N16)',()=>{
+  expect(defaultHow({openedFrom:'general',phoneless:true,instagram:true})).toBe('instagram');
+  expect(defaultHow({openedFrom:'general',phoneless:true})).toBe('other');
+  expect(defaultHow({openedFrom:'general',instagram:true})).toBeNull();
+  expect(defaultHow({openedFrom:'whatsapp',phoneless:true,instagram:true})).toBe('whatsapp');
+ });
 });
 
 describe('dueDateForChoice (Argentine calendar days)',()=>{
@@ -37,7 +43,7 @@ describe('dueDateForChoice (Argentine calendar days)',()=>{
 
 describe('automatic task, verification and streak',()=>{
  it('titles «No atendió» by channel',()=>{
-  expect(communicationHows.map(how=>taskForOutcome({outcome:'no_answer',how}).title)).toEqual(['Volver a pasar','Volver a llamar','Volver a escribir','Volver a contactar']);
+  expect(communicationHows.map(how=>taskForOutcome({outcome:'no_answer',how}).title)).toEqual(['Volver a pasar','Volver a llamar','Volver a escribir','Volver a escribir por Instagram','Volver a contactar']);
  });
  it('maps every other outcome to its title and kind',()=>{
   expect(taskForOutcome({outcome:'talked',how:'call'})).toEqual({title:'Volver a contactar',kind:'next_contact'});

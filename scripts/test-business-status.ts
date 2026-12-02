@@ -104,7 +104,8 @@ try{
  const created=expectStatus(await note(seller,{accountId:noteAccount,body:'Prefiere que lo llamen a la tarde',requestKey:key}),200,'note');
  assert.equal(expectStatus(await note(seller,{accountId:noteAccount,body:'Prefiere que lo llamen a la tarde',requestKey:key}),200,'note retry').id,created.id,'a retry does not duplicate');
  expectStatus(await note(other,{accountId:noteAccount,body:'x',requestKey:randomUUID()}),403,'other cannot note');
- assert.equal(expectStatus(await note(seller,{accountId:dnc,body:'x',requestKey:randomUUID()}),403,'dnc note').code,'DO_NOT_CONTACT_READ_ONLY');
+ // Owner decision N15: a note is not a contact, so the owner can still add one on a No contactar business.
+ expectStatus(await note(seller,{accountId:dnc,body:'Pidió que no lo llamen más',requestKey:randomUUID()}),200,'dnc note');
  expectStatus(await note(other,{action:'delete',noteId:created.id}),403,'only author or admin deletes');
  expectStatus(await note(seller,{action:'delete',noteId:created.id}),200,'author deletes');
  assert.ok((await db.selectFrom('crmAccountNotes').select('deletedAt').where('id','=',created.id).executeTakeFirstOrThrow()).deletedAt);

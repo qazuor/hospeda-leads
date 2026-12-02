@@ -15,13 +15,22 @@ export const newBusinessDraftSchema=z.object({nombre:z.string().trim().min(1).ma
  telefono:optional(60),perfilInstagram:optional(120),personName:z.string().trim().min(1).max(300).optional(),personRole:z.string().trim().max(200).optional()}).strict();
 /** Draft of a `new_business` request. */
 export type NewBusinessDraft=z.infer<typeof newBusinessDraftSchema>;
+/** Owner decision N2: the optional «¿Por qué es otro negocio?» of a `new_business` request (same limit as other short reasons). */
+export const newBusinessReasonSchema=z.string().trim().max(500);
+/**
+ * What a `new_business` request stores in `crm_business_requests.new_business`: the draft plus, when the seller wrote one, her reason
+ * (owner decision N2). Approval only reads the draft fields; the reason is shown to the admin in «Para revisar».
+ */
+export const storedNewBusinessSchema=newBusinessDraftSchema.extend({reason:newBusinessReasonSchema.min(1).optional()}).strict();
+/** Stored `new_business` payload: the draft and the optional reason. */
+export type StoredNewBusiness=z.infer<typeof storedNewBusinessSchema>;
 /**
  * POST /_api/business_requests (spec 111 §API): a seller asks for a business, asks the admin to create a business that the duplicate check
  * blocked (`create_new`, owner decision 2026-12-02) or cancels her pending request.
  */
 export const mutationSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('create'),accountId:id,kind:z.enum(['transfer','assign']),requestKey:z.string().uuid()}).strict(),
- z.object({action:z.literal('create_new'),business:newBusinessDraftSchema,requestKey:z.string().uuid()}).strict(),
+ z.object({action:z.literal('create_new'),business:newBusinessDraftSchema,reason:newBusinessReasonSchema.optional(),requestKey:z.string().uuid()}).strict(),
  z.object({action:z.literal('cancel'),requestId:id}).strict(),
 ]);
 /** Validated mutation. */

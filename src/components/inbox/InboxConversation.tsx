@@ -30,6 +30,12 @@ export function conversationLockReason({ detail, admin }: { detail: CommercialDe
   return '';
 }
 
+/** Why «Nota» is off ('' = allowed). Owner decision N15: a note is not a contact, so No contactar does not lock it. */
+export function conversationNoteLockReason({ detail }: { detail: CommercialDetail }): string {
+  if (detail.canAddNote) return '';
+  return detail.account.archivedAt ? 'El negocio está archivado. Solo un admin puede registrar o editar.' : 'Solo su responsable o un admin puede agregar notas en este negocio.';
+}
+
 /** Person and address of a conversation header: the newest incoming message that names someone, else the main person of the business. */
 export function conversationPerson({ events, detail }: { events: readonly InboxEvent[]; detail?: CommercialDetail }): { person: string | null; address: string | null; channel: InboxEvent['channel'] | null } {
   const inbound = [...events].reverse().find(event => event.kind === 'in' && (event.fromName || event.fromAddress));
@@ -64,6 +70,7 @@ export function InboxConversation({ accountId, phone, onBack, onAction }: { acco
   const { person, address, channel } = conversationPerson({ events, detail: detail.data });
   const canWrite = canWriteInbound({ admin, userEmail, detail: detail.data });
   const lock = detail.data ? conversationLockReason({ detail: detail.data, admin }) : 'Estamos cargando el negocio.';
+  const noteLock = detail.data ? conversationNoteLockReason({ detail: detail.data }) : 'Estamos cargando el negocio.';
   const channelState = detail.data ? Object.fromEntries(Object.entries(recordChannelState({ account: detail.data.account, contacts: detail.data.contacts })).map(([key, reason]) => [key, detail.data.account.doNotContact ? DNC_ACTION_REASON : lock || reason])) as Record<RecordChannel, string> : { whatsapp: lock, call: lock, instagram: lock, email: lock };
   const replyStatus = (messageId: string) => loaded.find(event => event.kind === 'out' && event.id === messageId)?.status;
   const act = (action: ConversationAction) => { if (detail.data) onAction(action, detail.data); };
@@ -91,7 +98,7 @@ export function InboxConversation({ accountId, phone, onBack, onAction }: { acco
       <BusinessStatusChip status={detail.data.account.status}/>
       <div className={styles.grow}/>
       <Button size="sm" disabled={!!lock} disabledReason={lock} onClick={() => act({ kind: 'register', openedFrom: 'general' })}><PenLine size={15} aria-hidden="true"/>Registrar</Button>
-      <Button size="sm" variant="outline" disabled={!!lock} disabledReason={lock} onClick={() => act({ kind: 'note' })}><NotebookPen size={15} aria-hidden="true"/>Nota</Button>
+      <Button size="sm" variant="outline" disabled={!!noteLock} disabledReason={noteLock} onClick={() => act({ kind: 'note' })}><NotebookPen size={15} aria-hidden="true"/>Nota</Button>
       <Button size="sm" variant="outline" disabled={!!lock} disabledReason={lock} onClick={() => act({ kind: 'task' })}><Plus size={15} aria-hidden="true"/>Tarea</Button>
     </div>}
     {detail.error && <QueryErrorNotice error={detail.error} onRetry={() => void detail.refetch()} busy={detail.isFetching} label="Reintentar negocio"/>}

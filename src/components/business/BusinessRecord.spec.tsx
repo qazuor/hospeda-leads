@@ -19,7 +19,7 @@ import { BusinessRecord } from './BusinessRecord';
 const account = { id: '42', code: 'H42', nombre: 'Hotel Sol', ciudad: 'Colón', status: 'contacted', verified: false, doNotContact: false, archivedAt: null, deletedAt: null, referredToLeandro: false,
   telefono: '3447 421180', whatsapp: null, email: null, perfilInstagram: 'hotelsol', classifications: [{ tipo: 'Alojamiento', subtipo: 'Hotel' }], responsibleName: 'Ana', noAnswerStreak: 0 };
 const detail = (over: Record<string, unknown> = {}) => ({ account: { ...account, ...over }, contacts: [{ id: 'c1', name: 'Carlos', position: 'Dueño', isPrimary: true, phone: null, email: null }],
-  sellerGroup: null, users: [], nextTasks: [{ id: 't1', title: 'Volver a llamar', dueDate: '2020-01-01' }, { id: 't2', title: 'Mandar precios', dueDate: '2099-01-01' }], pendingSale: null, pendingReport: null, canEditContactData: true, canModify: true });
+  sellerGroup: null, users: [], nextTasks: [{ id: 't1', title: 'Volver a llamar', dueDate: '2020-01-01' }, { id: 't2', title: 'Mandar precios', dueDate: '2099-01-01' }], pendingSale: null, pendingReport: null, canEditContactData: true, canModify: true, canAddNote: true });
 const Where = () => <output aria-label="url">{useLocation().search}</output>;
 const show = (entry = '/accounts/42') => render(<MantineProvider><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
   <MemoryRouter initialEntries={[entry]}><BusinessRecord accountId="42"/><Where/></MemoryRouter></QueryClientProvider></MantineProvider>);
@@ -72,6 +72,22 @@ describe('BusinessRecord (desktop)', () => {
     expect((screen.getByRole('button', { name: 'Registrar comunicación' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText(/Mensaje por/)).toBeNull();
     expect(DNC_ACTION_REASON).toContain('admin');
+  });
+
+  it('keeps «Agregar nota» open on a No contactar business: a note is not a contact (owner decision N15)', async () => {
+    api.detail.mockResolvedValue({ ...detail({ doNotContact: true }), canModify: false, canEditContactData: false, canAddNote: true });
+    show();
+    expect(await screen.findByText(/Pidió que no lo contactemos más/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Registrar comunicación' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'WhatsApp' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Agregar nota' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('locks «Agregar nota» when the server says notes are off (archived or someone else\'s)', async () => {
+    api.detail.mockResolvedValue({ ...detail({ archivedAt: '2026-11-01T00:00:00Z' }), canModify: false, canEditContactData: false, canAddNote: false });
+    show();
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Agregar nota' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('never offers Quitar derivación to a seller', async () => {

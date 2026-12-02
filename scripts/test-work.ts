@@ -8,6 +8,7 @@ import type {WorkData,WorkResult} from '../src/endpoints/work.schema';
 import type {OutputType as LiveVersion} from '../src/endpoints/live_version_GET.schema';
 import {localDay} from '../src/helpers/workDates';
 import {addDaysTo} from '../src/helpers/businessWorkflow';
+import {BUSINESS_TASK_ALL_SELLERS_MESSAGE,BUSINESS_TASK_ASSIGNEE_MESSAGE} from '../src/helpers/businessPermissions';
 
 /**
  * Spec 111 T-210: «Mis tareas» (`/_api/work`). General tasks, admin multi-assignment («Todos los vendedores», shared batch, «Del admin»
@@ -62,13 +63,27 @@ try{
  const stored=await db.selectFrom('crmTasks').selectAll().where('id','in',[ownTask.id,general.id]).orderBy('id').execute();
  assert.deepEqual(stored.map(t=>[t.kind,t.origin,t.assignedUserEmail,t.createdByEmail,t.accountId==null]),[['manual','self',seller.email,seller.email,false],['manual','self',seller.email,seller.email,true]]);
 
- // Admin multi-assignment: several sellers or «Todos los vendedores» → one task per seller, same business, shared batch, «Del admin», notices.
+ // Admin multi-assignment: several sellers or «Todos los vendedores» → one task per seller, shared batch, «Del admin», notices.
  await write(admin,{action:'task_save',title:'Con inactiva',general:true,dueDate:today,assignees:[seller.email,inactive.email],requestKey:key()},400);
  await write(admin,{action:'task_save',title:'Inexistente',general:true,dueDate:today,assignees:['nadie-'+randomUUID()+'@example.com'],requestKey:key()},400);
- const multi=await write(admin,{action:'task_save',title:'Visitar la feria',accountId:own,dueDate:tomorrow,assignees:[seller.email,other.email],requestKey:key()});
+ // Owner decision N14: a task about a business goes only to its responsible seller (or the admin herself), never to several sellers,
+ // another seller or «Todos los vendedores»; nothing is created when it is refused.
+ const tasksOfOwn=async()=>Number((await db.selectFrom('crmTasks').select(eb=>eb.fn.countAll<string>().as('n')).where('accountId','=',own).executeTakeFirstOrThrow()).n);
+ const beforeRefused=await tasksOfOwn();
+ const notResponsible=await write(admin,{action:'task_save',title:'Para otra vendedora',accountId:own,dueDate:tomorrow,assignees:[other.email],requestKey:key()},400);
+ assert.deepEqual([notResponsible.error,notResponsible.code],[BUSINESS_TASK_ASSIGNEE_MESSAGE,'TASK_ASSIGNEE_NOT_RESPONSIBLE']);
+ assert.equal((await write(admin,{action:'task_save',title:'Para las dos',accountId:own,dueDate:tomorrow,assignees:[seller.email,other.email],requestKey:key()},400)).error,BUSINESS_TASK_ASSIGNEE_MESSAGE);
+ assert.equal((await write(admin,{action:'task_save',title:'Para todos',accountId:own,dueDate:tomorrow,assignees:'all_sellers',requestKey:key()},400)).error,BUSINESS_TASK_ALL_SELLERS_MESSAGE);
+ assert.equal(await tasksOfOwn(),beforeRefused,'A refused assignment creates nothing');
+ const forOwner=await write(admin,{action:'task_save',title:'Visitar la feria',accountId:own,dueDate:tomorrow,assignees:[seller.email],requestKey:key()});
+ assert.equal(forOwner.ids?.length,1);assert.equal(forOwner.batchId,null);
+ assert.deepEqual(await db.selectFrom('crmTasks').select(['assignedUserEmail','origin']).where('id','=',forOwner.id).executeTakeFirstOrThrow(),{assignedUserEmail:seller.email,origin:'admin'});
+ const adminOnBusiness=await write(admin,{action:'task_save',title:'Revisar la ficha',accountId:own,dueDate:tomorrow,assignees:[admin.email],requestKey:key()});
+ assert.equal((await db.selectFrom('crmTasks').select('origin').where('id','=',adminOnBusiness.id).executeTakeFirstOrThrow()).origin,'self','The admin keeps creating business tasks for herself');
+ const multi=await write(admin,{action:'task_save',title:'Visitar la feria',general:true,dueDate:tomorrow,assignees:[seller.email,other.email],requestKey:key()});
  assert.equal(multi.ids?.length,2);assert(multi.batchId);
  const multiRows=await db.selectFrom('crmTasks').selectAll().where('assignmentBatchId','=',multi.batchId!).orderBy('id').execute();
- assert.deepEqual(multiRows.map(t=>[String(t.accountId),t.origin,t.kind]),[[own,'admin','manual'],[own,'admin','manual']]);
+ assert.deepEqual(multiRows.map(t=>[t.accountId,t.origin,t.kind]),[[null,'admin','manual'],[null,'admin','manual']]);
  assert.deepEqual(new Set(multiRows.map(t=>t.assignedUserEmail)),new Set([seller.email,other.email]));
  const allSellers=await write(admin,{action:'task_save',title:'Leer la guía nueva',general:true,dueDate:today,assignees:'all_sellers',requestKey:key()});
  // Smoke N11: a pending invitation (no password yet) is not an active seller.
@@ -78,11 +93,18 @@ try{
  const selfAdmin=await write(admin,{action:'task_save',title:'Propia del admin',general:true,dueDate:today,requestKey:key()});
  assert.equal((await db.selectFrom('crmTasks').select('origin').where('id','=',selfAdmin.id).executeTakeFirstOrThrow()).origin,'self');
  const notices=await db.selectFrom('crmNotices').selectAll().where('userEmail','=',seller.email).where('kind','=','task_assigned').execute();
- assert.equal(notices.length,2,'One notice per admin task');
+ assert.equal(notices.length,3,'One notice per admin task');
  assert(notices.every(n=>!n.title.includes('Leandro')&&!n.body.includes('Leandro')),'The admin is never named');
  await db.updateTable('users').set({noticePreferences:sql`'{"task_assigned":false}'::jsonb`}).where('email','=',other.email).execute();
  await write(admin,{action:'task_save',title:'Silenciada',general:true,dueDate:today,assignees:[other.email],requestKey:key()});
  assert.equal((await db.selectFrom('crmNotices').select('id').where('userEmail','=',other.email).where('kind','=','task_assigned').execute()).length,2,'A switched-off notice is not created (the two earlier ones stay)');
+ // N14 while referred to the admin: the original owner still counts as responsible; any other seller is refused.
+ const referred=await makeAccount({assignedUserEmail:admin.email});
+ await db.updateTable('crmAccounts').set({referredToLeandro:true,referredOriginalOwnerEmail:other.email}).where('id','=',referred).execute();
+ await write(admin,{action:'task_save',title:'Llamar al dueño',accountId:referred,dueDate:tomorrow,assignees:[other.email],requestKey:key()});
+ assert.equal((await write(admin,{action:'task_save',title:'Llamar al dueño',accountId:referred,dueDate:tomorrow,assignees:[seller.email],requestKey:key()},400)).error,BUSINESS_TASK_ASSIGNEE_MESSAGE);
+ // A task assigned before N14 to another seller still shows in the business tab (legacy data is not rewritten).
+ await db.insertInto('crmTasks').values({accountId:own,title:'Tarea vieja de otra vendedora',typeId:'followup',assignedUserEmail:other.email,dueDate:addDaysTo(today,5),kind:'manual',origin:'admin'}).execute();
 
  // Automatic task with context; overdue task.
  await db.updateTable('crmAccounts').set({noAnswerStreak:2}).where('id','=',own).execute();
@@ -109,7 +131,18 @@ try{
  const team=await read(admin,{responsible:'all'});
  assert(team.assignableUsers.some(u=>u.email===seller.email));assert(!team.assignableUsers.some(u=>u.email===inactive.email));
  const ficha=await read(seller,{accountId:own});
- assert(ficha.tasks.some(t=>t.assignedUserEmail===other.email),'The business tab lists every pending task of the business');
+ // The business tab lists every pending task of the business, but a seller never reads other people's email or name.
+ const othersTask=ficha.tasks.find(t=>t.title==='Tarea vieja de otra vendedora');
+ assert.ok(othersTask,'The business tab lists every pending task of the business');
+ assert.deepEqual([othersTask.assignedUserEmail,othersTask.assigneeName,othersTask.mine,othersTask.assigneeKind],[null,null,false,'seller']);
+ const adminsTask=ficha.tasks.find(t=>t.id===adminOnBusiness.id);
+ assert.ok(adminsTask);assert.deepEqual([adminsTask.assignedUserEmail,adminsTask.assigneeName,adminsTask.assigneeKind],[null,null,'admin']);
+ assert(!JSON.stringify(ficha.tasks).includes(other.email)&&!JSON.stringify(ficha.tasks).includes(admin.email)&&!JSON.stringify(ficha.tasks).includes('Leandro Admin'),'No other email or name reaches the seller');
+ const ownInFicha=ficha.tasks.find(t=>t.id===forOwner.id)!;assert.deepEqual([ownInFicha.assignedUserEmail,ownInFicha.mine,ownInFicha.assigneeKind],[seller.email,true,'mine']);
+ // An admin reads every assignee.
+ const adminFicha=await read(admin,{accountId:own});
+ assert.equal(adminFicha.tasks.find(t=>t.id===othersTask.id)?.assignedUserEmail,other.email);
+ assert.deepEqual([adminFicha.tasks.find(t=>t.id===adminOnBusiness.id)?.assigneeName,adminFicha.tasks.find(t=>t.id===adminOnBusiness.id)?.assigneeKind],['Leandro Admin','mine']);
  await read(seller,{bogus:'1'},400);
 
  // Calendar: Monday–Sunday grid of the month.
@@ -125,8 +158,10 @@ try{
  await write(seller,{action:'task_save',id:ownTask.id,title:'Mandar fotos y precios',dueDate:today,expectedUpdatedAt:v1},200);
  await write(other,{action:'task_save',id:ownTask.id,title:'Ajena',dueDate:today,expectedUpdatedAt:await version(ownTask.id)},403);
  await write(seller,{action:'task_save',id:ownTask.id,title:'Para otra',dueDate:today,assignees:[other.email],expectedUpdatedAt:await version(ownTask.id)},403);
- await write(admin,{action:'task_save',id:ownTask.id,title:'Mandar fotos y precios',dueDate:today,assignees:[other.email],expectedUpdatedAt:await version(ownTask.id)});
- assert.deepEqual(await db.selectFrom('crmTasks').select(['assignedUserEmail','origin']).where('id','=',ownTask.id).executeTakeFirstOrThrow(),{assignedUserEmail:other.email,origin:'admin'});
+ // N14: reassigning a business task to a seller who is not its responsible is refused; to the admin herself it is allowed.
+ assert.equal((await write(admin,{action:'task_save',id:ownTask.id,title:'Mandar fotos y precios',dueDate:today,assignees:[other.email],expectedUpdatedAt:await version(ownTask.id)},400)).error,BUSINESS_TASK_ASSIGNEE_MESSAGE);
+ await write(admin,{action:'task_save',id:ownTask.id,title:'Mandar fotos y precios',dueDate:today,assignees:[admin.email],expectedUpdatedAt:await version(ownTask.id)});
+ assert.deepEqual(await db.selectFrom('crmTasks').select(['assignedUserEmail','origin']).where('id','=',ownTask.id).executeTakeFirstOrThrow(),{assignedUserEmail:admin.email,origin:'self'});
  await write(admin,{action:'task_save',id:ownTask.id,title:'Mandar fotos y precios',dueDate:today,assignees:[seller.email],expectedUpdatedAt:await version(ownTask.id)});
 
  // Posponer: reason required (text with «Otro», 3–300), later date, history, postponements table.
