@@ -12,7 +12,6 @@ import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/Dialog";
 import { Input } from "../components/Input";
-import { LeadDetailDialog } from "../components/LeadDetailDialog";
 import { Skeleton } from "../components/Skeleton";
 import { ValueBadge } from "../components/ValueBadge";
 import { getTrashLeads } from "../endpoints/leads_trash_GET.schema";
@@ -73,7 +72,6 @@ function ManagementTrashPanel(){
       </tbody></Table></div>}
       {!!data?.total&&<div className={styles.pagination}><Button variant="outline" disabled={page<=1} disabledReason={"Ya estás en la primera página."} onClick={()=>setPage(p=>Math.max(1,p-1))}>Anterior</Button><span>{page} / {Math.max(1,Math.ceil((data?.total??0)/50))}</span><Button variant="outline" disabled={page>=Math.ceil((data?.total??0)/50)} disabledReason={"Ya estás en la última página."} onClick={()=>setPage(p=>p+1)}>Siguiente</Button></div>}
     </section>
-    <LeadDetailDialog open={viewOpen} onOpenChange={setViewOpen} lead={selectedLead} users={settings.data?.users} readOnly/>
     <Dialog open={!!hardTarget} onOpenChange={open=>{if(!open&&!processing)setHardTarget(null)}}><DialogContent className={styles.confirmDialog}><DialogHeader><DialogTitle>Eliminar definitivamente</DialogTitle><DialogDescription>Vas a borrar físicamente <strong>{hardTarget?.nombre}</strong>.</DialogDescription></DialogHeader><div className={styles.warning}><AlertTriangle size={21}/><span>Esta acción no se puede deshacer. Se eliminarán la gestión y sus notas. El historial de cambios se conservará.</span></div><DialogFooter><Button variant="outline" onClick={()=>setHardTarget(null)} disabled={processing} disabledReason="La operación está en curso. Esperá a que termine para continuar.">Cancelar</Button><Button variant="destructive" onClick={deleteOne} disabled={processing} disabledReason="La operación está en curso. Esperá a que termine para continuar.">{processing?"Eliminando…":"Eliminar definitivamente"}</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={bulkDeleteOpen} onOpenChange={open=>{if(!processing)setBulkDeleteOpen(open)}}><DialogContent className={styles.confirmDialog}><DialogHeader><DialogTitle>Eliminar {plural(selectedIds.size,'gestión','gestiones')} definitivamente</DialogTitle><DialogDescription>Vas a borrar físicamente todas las gestiones seleccionadas.</DialogDescription></DialogHeader><div className={styles.warning}><AlertTriangle size={21}/><span>Esta acción no se puede deshacer. Los historiales de cambios se conservarán.</span></div><DialogFooter><Button variant="outline" onClick={()=>setBulkDeleteOpen(false)} disabled={processing} disabledReason="La operación está en curso. Esperá a que termine para continuar.">Cancelar</Button><Button variant="destructive" onClick={deleteSelected} disabled={processing} disabledReason="La operación está en curso. Esperá a que termine para continuar.">{processing?"Eliminando…":"Eliminar definitivamente"}</Button></DialogFooter></DialogContent></Dialog>
   </>;

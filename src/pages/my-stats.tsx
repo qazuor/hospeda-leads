@@ -57,7 +57,7 @@ export default function MyStatsPage(){
   </section>
   {rangeError&&<p className={styles.validation} role="alert">{rangeError}</p>}
   {query.isPending&&period.valid&&!rangeError&&<QueryLoadingNotice>{viewedId?'Cargando sus estadísticas…':'Cargando tus estadísticas…'}</QueryLoadingNotice>}
-  {query.error&&<QueryErrorNotice error={query.error} onRetry={query.refetch} busy={query.isFetching} backTo="/my-day"/>}
+  {query.error&&<QueryErrorNotice error={query.error} onRetry={query.refetch} busy={query.isFetching} backTo="/"/>}
   {data&&<>
    {empty&&<CrmEmptyState>Todavía no hay movimientos en este período</CrmEmptyState>}
    <section className={styles.grid}>

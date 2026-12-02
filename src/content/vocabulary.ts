@@ -20,7 +20,9 @@ export const VOCAB={
  // Removal
  deleteMistake:'Borrar (cargada por error)',noLongerNeeded:'Ya no hace falta',
  // Business status label (owner decision 6c; the stored value stays `no_follow_up_scheduled`)
- noTaskScheduled:'Sin tarea agendada'
+ noTaskScheduled:'Sin tarea agendada',
+ // Spec 111 navigation and actions
+ myBusinesses:'Mis negocios',myTasks:'Mis tareas',inbox:'Bandeja',addBusiness:'Agregar negocio',registerCommunication:'Registrar comunicación',note:'Nota',addNote:'Agregar nota'
 } as const;
 export type VocabKey=keyof typeof VOCAB;
 

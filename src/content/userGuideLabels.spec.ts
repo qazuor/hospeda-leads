@@ -3,7 +3,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe,expect,it} from 'vitest';
-import {mainNavigation,todayViews} from '../helpers/appNavigation';
+import {mainNavigation,taskViews} from '../helpers/appNavigation';
 import {businessStatusLabels} from '../helpers/businessStatus';
 import guide from './user-guide.json';
 import {VOCAB} from './vocabulary';
@@ -96,7 +96,7 @@ describe('user guide labels',()=>{
 
  it('cites the navigation, the Hoy views and the core actions with their current names',()=>{
   const cited=new Set(articles.flatMap(({article})=>article.uiLabels));
-  const required=[...mainNavigation.map(item=>item.label),...todayViews.map(item=>item.label),VOCAB.scheduleTask,VOCAB.logWhatHappened,VOCAB.logOutcome,VOCAB.contact,VOCAB.howDidItGo,VOCAB.whatsNext,VOCAB.noLongerNeeded,'Posponer','Primeros pasos'];
+  const required=[...mainNavigation.map(item=>item.label),...taskViews.map(item=>item.label),VOCAB.scheduleTask,VOCAB.logWhatHappened,VOCAB.logOutcome,VOCAB.contact,VOCAB.howDidItGo,VOCAB.whatsNext,VOCAB.noLongerNeeded,'Posponer','Primeros pasos'];
   expect(required.filter(label=>!cited.has(label))).toEqual([]);
  });
 
@@ -109,7 +109,7 @@ describe('user guide labels',()=>{
   const main=readFileSync(join(srcRoot,'main.tsx'),'utf8');
   const bad=articles.filter(({article})=>article.url).flatMap(({article})=>{
    const [path,query]=article.url.split('?'),view=new URLSearchParams(query).get('view');
-   return [...(main.includes('path="'+path+'"')?[]:[article.id+': no route '+path]),...(view&&!todayViews.some(item=>item.view===view)?[article.id+': unknown Hoy view '+view]:[]),...(article.linkLabel?[]:[article.id+': link without linkLabel'])];
+   return [...(main.includes('path="'+path+'"')?[]:[article.id+': no route '+path]),...(view&&!taskViews.some(item=>item.view===view)?[article.id+': unknown Hoy view '+view]:[]),...(article.linkLabel?[]:[article.id+': link without linkLabel'])];
   });
   expect(bad).toEqual([]);
  });

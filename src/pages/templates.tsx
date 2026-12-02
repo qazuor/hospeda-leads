@@ -271,5 +271,5 @@ export function TemplatesContent(){
 }
 
 export default function TemplatesPage(){
-  return <Navigate to="/settings?section=templates" replace/>;
+  return <Navigate to="/admin/settings?section=templates" replace/>;
 }

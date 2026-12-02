@@ -11,7 +11,6 @@ import {BusinessListDefaults} from '../components/BusinessListDefaults';
 import {ClassificationSettings} from "../components/ClassificationSettings";
 import {SectionTabs, SectionTabList, SectionTab, SectionTabPanel} from "../components/SectionTabs";
 import {SalesMaterialCategories} from "../components/SalesMaterialCategories";
-import {PipelineSettings} from "../components/PipelineSettings";
 import {WorkTypesSettings} from "../components/WorkTypesSettings";
 import {BusinessReassignment} from "../components/BusinessReassignment";
 import {MessageVariablesSettings} from "../components/MessageVariablesSettings";
@@ -155,9 +154,8 @@ export default function SettingsPage(){
 
       {section==="process"&&<section className={styles.processSection}>
         <header className={styles.processHeading}><h2>Proceso comercial</h2><p>Definí cómo avanzan las gestiones y cómo el equipo organiza sus próximos pasos.</p></header>
-        <SectionTabs defaultValue="stages">
-          <SectionTabList aria-label="Configuración del proceso comercial"><SectionTab value="stages">Etapas y resultados</SectionTab><SectionTab value="tasks">Tareas y seguimiento</SectionTab></SectionTabList>
-          <SectionTabPanel value="stages"><PipelineSettings/></SectionTabPanel>
+        <SectionTabs defaultValue="tasks">
+          <SectionTabList aria-label="Configuración del proceso comercial"><SectionTab value="tasks">Tareas y seguimiento</SectionTab></SectionTabList>
           <SectionTabPanel value="tasks"><WorkTypesSettings/></SectionTabPanel>
         </SectionTabs>
       </section>}
