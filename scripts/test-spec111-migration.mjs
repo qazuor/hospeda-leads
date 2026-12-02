@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import postgres from 'postgres';
 
-// Spec 111 migrations 067–072: replays 001–066 in an isolated schema with fixtures, checks the fail-closed guard, the drops, the status
+// Spec 111 migrations 067–074: replays 001–066 in an isolated schema with fixtures, checks the fail-closed guard, the drops, the status
 // conversion, the new CHECKs, triggers, partial uniques, the general-task guard and the new indexes. Everything rolls back.
 assert.equal(process.env.CRM_TEST_DATABASE,'1','Use a disposable database');
 const database=postgres(process.env.DATABASE_URL,{max:1,prepare:false,path:process.env.CRM_TEST_DATABASE_SOCKET});
 const rollback=new Error('intentional test rollback');
-const spec111=['067_spec111_drop_managements.sql','068_spec111_business_status.sql','069_spec111_tasks_activities.sql','070_spec111_business_workflow.sql','071_spec111_sales_material_social.sql','072_spec111_indexes.sql'];
+const spec111=['067_spec111_drop_managements.sql','068_spec111_business_status.sql','069_spec111_tasks_activities.sql','070_spec111_business_workflow.sql','071_spec111_sales_material_social.sql','072_spec111_indexes.sql','073_spec111_new_business_requests.sql','074_spec111_restore_carryover.sql'];
 try{
  const tracked=await database`SELECT name FROM schema_migrations WHERE name=ANY(${spec111})`;
- assert.equal(tracked.length,spec111.length,'The migration runner must have recorded 067–072 once each');
+ assert.equal(tracked.length,spec111.length,'The migration runner must have recorded 067–074 once each');
  const files=Object.fromEntries(await Promise.all(spec111.map(async name=>[name.slice(0,3),await readFile('migrations/'+name,'utf8')])));
  await database.begin(async tx=>{
   const schema='spec111_migration_'+Date.now();
@@ -192,6 +192,14 @@ try{
   await tx.unsafe(files['072']);
   const created=(await tx`SELECT indexname FROM pg_indexes WHERE schemaname=${schema} AND indexname IN ('crm_messages_account_sent','crm_tasks_kind_pending','crm_accounts_owner_status','crm_accounts_unverified','crm_tasks_account_pending_idx','crm_activities_account_occurred_idx') ORDER BY 1`).map(r=>r.indexname);
   assert.deepEqual(created,['crm_accounts_owner_status','crm_accounts_unverified','crm_activities_account_occurred_idx','crm_messages_account_sent','crm_tasks_account_pending_idx','crm_tasks_kind_pending']);
+
+  console.log('074: without a carry-over table (CI, new database) it changes nothing');
+  await tx.unsafe(files['073']);
+  const accountsBefore=await tx`SELECT id,status,deleted_at,merged_into_id FROM crm_accounts ORDER BY id`;
+  await tx.unsafe(files['074']);
+  assert.deepEqual(await tx`SELECT id,status,deleted_at,merged_into_id FROM crm_accounts ORDER BY id`,accountsBefore);
+  assert.equal(await inSchema('spec111_carryover'),false);
+  assert.equal(await inSchema('spec111_carryover_done'),false);
   throw rollback;
  }).catch(error=>{if(error!==rollback)throw error;});
  // EXPLAIN runs on the migrated public schema: an index built in the same transaction as HOT updates of its table (the isolated replay)
@@ -208,4 +216,4 @@ try{
   throw rollback;
  });
 }catch(error){if(error!==rollback)throw error;}finally{await database.end();}
-console.log('Spec 111 migrations: guard (activity, trash, restrictions), drops, status conversion, CHECKs, client sync, audit origin/actor_role, general tasks, postponements, communications, partial uniques, live triggers and indexes passed');
+console.log('Spec 111 migrations: guard (activity, trash, restrictions), drops, status conversion, CHECKs, client sync, audit origin/actor_role, general tasks, postponements, communications, partial uniques, live triggers, indexes and the 074 no-op passed');
