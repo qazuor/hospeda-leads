@@ -56,13 +56,17 @@ try {
   cookie = login.headers.get('set-cookie')?.split(';')[0];
   if (!cookie) throw new Error('Login no devolvió cookie de sesión.');
 
-  const basic = 'entity=business&page=1&pageSize=50&sortBy=nombre&sortDir=asc';
+  // Spec 111: businesses only (no managements). «Mis negocios» básico, the advanced list, Inicio and Tareas are the hot screens.
+  const basic = 'page=1&pageSize=50&sortBy=nombre&sortDir=asc';
+  const today = new Date().toISOString().slice(0, 10), monthStart = `${today.slice(0, 8)}01`;
   const scenarios = [
+    ['mis negocios', 'my_businesses?chip=all&sort=urgent&page=1'],
+    ['mis negocios hoy', 'my_businesses?chip=today&sort=urgent&page=1'],
     ['negocios base', `leads?${basic}`],
-    ['negocios filtrados', `leads?${basic}&filterGroups=${encodeURIComponent(JSON.stringify([{ rules: [{ field: 'assignedUserEmail', operator: 'eq', value: '__CURRENT_USER__' }] }]))}&q=hotel&page=3`],
-    ['oportunidades', 'leads?entity=opportunity&page=1&pageSize=50'],
-    ['estadísticas', 'leads_stats?entity=business'], ['mi día', 'work?mode=day'], ['versión', 'live_version'],
-    ['sesión', 'auth/session'], ['búsqueda', 'search?q=hot'], ['configuración', 'settings']
+    ['negocios filtrados', `leads?${basic}&filterGroups=${encodeURIComponent(JSON.stringify([{ rules: [{ field: 'assignedUserEmail', operator: 'eq', value: '__CURRENT_USER__' }] }, { rules: [{ field: 'businessStatus', operator: 'eq', value: 'interested' }, { field: 'businessStatus', operator: 'eq', value: 'contacted' }] }]))}&q=perf&page=3`],
+    ['inicio', 'home'], ['tareas', 'work?view=list&filter=pending&page=1'],
+    ['estadísticas', `my_stats?from=${monthStart}&to=${today}`], ['versión', 'live_version'],
+    ['sesión', 'auth/session'], ['búsqueda', 'search?q=perf'], ['configuración', 'settings']
   ];
   for (const [name, path] of scenarios) {
     try {

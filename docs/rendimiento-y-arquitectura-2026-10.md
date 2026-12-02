@@ -10,6 +10,8 @@ Alcance: API (consultas, sesiones, pool, errores), cliente (bundle, polling, re-
 
 Fuente del plan completo y de los reportes crudos: fuera del repo (carpeta de sesión de trabajo). Lo esencial está resumido acá.
 
+> **Desde la spec 111 (T-603, diciembre 2026) el harness es otro.** Ya no hay gestiones: `db:seed:perf` carga 8.000 negocios con estados de la spec 111 (2.000 por vendedor), 10.000 personas, 9.000 tareas, 50.000 actividades (70 % con «cómo» y «resultado», que alimentan «Último contacto») y 6.000 notas del negocio; `scripts/perf/hot-queries.sql` tiene las consultas actuales de «Mis negocios», el listado avanzado, Inicio, Tareas, estadísticas y búsqueda; `perf:api` mide `my_businesses`, `leads`, `home`, `work`, `my_stats`, `search` y el detalle. Los números de este documento son de octubre, sobre el modelo con gestiones, y no se comparan con los nuevos.
+
 ## Qué se hizo
 
 Estado al 20/10/2026: todo mergeado a `staging` salvo dos PRs abiertos (S-04 y P-12). Mergeado a `staging` no significa desplegado: el deploy lo hace Coolify y no se verificó.

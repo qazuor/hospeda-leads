@@ -20,7 +20,8 @@ if (!localHost && !unixSocketHost && !allowlistedHost) {
 }
 
 const sql = postgres(databaseUrl, { max: 1, ...(socketPath ? { path: socketPath } : {}) });
-const counts = { accounts: 3500, contacts: 4500, leads: 4000, tasks: 9000, activities: 50000, notes: 6000 };
+// Spec 111 (§Rendimiento): businesses only, no managements. 2,000 businesses per seller is the «Mis negocios» target scale.
+const counts = { accounts: 8000, contacts: 10000, tasks: 9000, activities: 50000, notes: 6000 };
 const batchSize = 1000;
 let state = 0x5eed1234;
 function random() {
@@ -46,14 +47,8 @@ async function insertJson(tx, table, columns, types, rows) {
 
 const cities = ["Concepción del Uruguay", "Colón", "Gualeguaychú", "Paraná", "Victoria", "Federación", "Concordia"];
 const verticals = ["Alojamiento", "Gastronomía", "Actividades", "Turismo rural"];
-const types = ["main", "partner", "provider", "editor", "accompaniment"];
-const stageByType = {
-  main: ["main:contact", "main:contacted", "main:interested", "main:evaluating_plan"],
-  partner: ["partner:contact", "partner:contacted", "partner:conversation", "partner:interest", "partner:proposal_preparing", "partner:proposal_sent", "partner:negotiation"],
-  provider: ["provider:contact", "provider:contacted", "provider:information_sent", "provider:interested", "provider:coordinating"],
-  editor: ["editor:contact", "editor:contacted", "editor:information_sent", "editor:interested", "editor:coordinating"],
-  accompaniment: ["accompaniment:pending", "accompaniment:contacted", "accompaniment:working"],
-};
+// Spec 111 business statuses, weighted towards the open ones a seller works every day.
+const statuses = ["new", "new", "new", "contacted", "contacted", "interested", "sold_pending", "client", "not_interested"];
 const names = ["La Ribera", "Los Aromos", "Casa del Río", "El Ceibo", "Las Acacias", "Puerto Viejo", "Brisa Norte"];
 const firstNames = ["Ana", "Carlos", "Lucía", "Mateo", "Sofía", "Julián", "Valentina", "Tomás", "Micaela", "Facundo"];
 const lastNames = ["Gómez", "Pérez", "Fernández", "López", "Martínez", "Díaz", "Acosta", "Benítez"];
@@ -62,6 +57,7 @@ const sellers = Array.from({ length: 4 }, (_, index) => ({
 }));
 const users = [{ email: "admin@example.com", name: "Admin Test", role: "admin" }, ...sellers];
 const passwordHash = await hash("test-password-123", 10);
+const day = offset => new Date(Date.UTC(2026, 9, 20 + offset)).toISOString().slice(0, 10);
 
 try {
   await sql.begin(async tx => {
@@ -77,136 +73,97 @@ try {
       ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name,role=EXCLUDED.role RETURNING id,email
     `;
     for (const user of userRows) await tx`INSERT INTO user_passwords(user_id,password_hash) VALUES(${user.id},${passwordHash}) ON CONFLICT(user_id) DO UPDATE SET password_hash=EXCLUDED.password_hash`;
-
     for (const [index, name] of verticals.entries()) await tx`INSERT INTO crm_verticals(name,sort_order,active) VALUES(${name},${index + 1},true) ON CONFLICT(name) DO NOTHING`;
     for (const name of cities) await tx`INSERT INTO crm_cities(name,active) VALUES(${name},true) ON CONFLICT(name) DO NOTHING`;
 
     const accountRows = Array.from({ length: counts.accounts }, (_, index) => ({
       nombre: `Perf synthetic #${String(index + 1).padStart(4, "0")} ${pick(names)}`,
       ciudad: pick(cities), tipo: pick(verticals), email: `business${index + 1}@example.test`,
-      assigned_user_email: pick(sellers).email, status: "reviewed",
+      telefono: `+54934${String(20000000 + Math.floor(random() * 79999999))}`,
+      assigned_user_email: sellers[index % sellers.length].email, status: pick(statuses),
+      no_answer_streak: Math.floor(random() * 4), do_not_contact: random() < 0.03,
+      verified_at: random() < 0.4 ? "2026-10-01T12:00:00.000Z" : null,
+      deleted_at: random() < 0.02 ? "2026-09-15T12:00:00.000Z" : null,
     }));
     const accounts = [];
     for (const batch of chunks(accountRows)) {
       const inserted = await tx`
-        INSERT INTO crm_accounts(nombre,ciudad,tipo,email,assigned_user_email,status)
-        SELECT nombre,ciudad,tipo,email,assigned_user_email,status
-        FROM ROWS FROM (jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS (nombre text,ciudad text,tipo text,email text,assigned_user_email text,status text)) WITH ORDINALITY AS a
+        INSERT INTO crm_accounts(nombre,ciudad,tipo,email,telefono,assigned_user_email,status,no_answer_streak,do_not_contact,verified_at,deleted_at)
+        SELECT nombre,ciudad,tipo,email,telefono,assigned_user_email,status,no_answer_streak,do_not_contact,verified_at,deleted_at
+        FROM ROWS FROM (jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS (nombre text,ciudad text,tipo text,email text,telefono text,assigned_user_email text,status text,no_answer_streak integer,do_not_contact boolean,verified_at timestamptz,deleted_at timestamptz)) WITH ORDINALITY AS a
         ORDER BY ordinality
         RETURNING id
       `;
       accounts.push(...inserted.map(row => row.id));
     }
+    await tx`INSERT INTO crm_account_classifications(account_id,tipo) SELECT a.id,a.tipo FROM crm_accounts a WHERE a.nombre LIKE 'Perf synthetic #%' AND a.deleted_at IS NULL ON CONFLICT DO NOTHING`;
+    // Trashed businesses accept no new children (crm_active_account_guard).
+    const live = accounts.filter((_, index) => !accountRows[index].deleted_at);
+    const ownerOf = new Map(accounts.map((id, index) => [id, accountRows[index].assigned_user_email]));
 
     const contactRows = Array.from({ length: counts.contacts }, (_, index) => {
-      const accountIndex = index < counts.accounts ? index : Math.floor(random() * counts.accounts);
-      const first = pick(firstNames);
+      const accountId = index < live.length ? live[index] : pick(live);
       return {
-        account_id: accounts[accountIndex], name: `${first} ${pick(lastNames)}`,
+        account_id: accountId, name: `${pick(firstNames)} ${pick(lastNames)}`,
         phone: `+54934${String(20000000 + Math.floor(random() * 79999999))}`,
-        email: `contact${index + 1}@example.test`, is_primary: index < counts.accounts,
+        email: `contact${index + 1}@example.test`, is_primary: index < live.length,
       };
     });
-    for (const batch of chunks(contactRows)) {
-      await tx`
-        INSERT INTO crm_contacts(account_id,name,phone,email,is_primary)
-        SELECT account_id,name,phone,email,is_primary
-        FROM jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS c(account_id bigint,name text,phone text,email text,is_primary boolean)
-      `;
-    }
-
-    const leadRows = Array.from({ length: counts.leads }, (_, index) => {
-      const accountIndex = index < counts.accounts ? index : Math.floor(random() * counts.accounts);
-      const managementType = pick(types);
-      const email = pick(sellers).email;
-      return {
-        account_id: accounts[accountIndex], nombre: accountRows[accountIndex].nombre,
-        opportunity_name: `${pick(["Plan anual", "Alianza", "Actualización", "Participación"])} ${index + 1}`,
-        tipo: accountRows[accountIndex].tipo, ciudad: accountRows[accountIndex].ciudad,
-        estado: pick(stageByType[managementType]), email: accountRows[accountIndex].email,
-        contact_name: null, commercial_profile: pick(["Independiente", "Cadena", "Otro"]),
-        assigned_user_email: email, management_type: managementType,
-        deleted_at: random() < 0.1 ? new Date(Date.UTC(2026, 0, 1 + Math.floor(random() * 290))).toISOString() : null,
-      };
-    });
-    const leadIds = [];
-    for (const batch of chunks(leadRows)) {
-      const inserted = await tx`
-        INSERT INTO leads(account_id,nombre,opportunity_name,tipo,ciudad,estado,email,contact_name,commercial_profile,assigned_user_email,management_type,deleted_at)
-        SELECT account_id,nombre,opportunity_name,tipo,ciudad,estado,email,contact_name,commercial_profile,assigned_user_email,management_type,deleted_at
-        FROM ROWS FROM (jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS (account_id bigint,nombre text,opportunity_name text,tipo text,ciudad text,estado text,email text,contact_name text,commercial_profile text,assigned_user_email text,management_type text,deleted_at timestamptz)) WITH ORDINALITY AS l
-        ORDER BY ordinality
-        RETURNING id
-      `;
-      leadIds.push(...inserted.map(row => row.id));
-    }
-    const leadIndexById = new Map(leadIds.map((id, index) => [id, index]));
+    await insertJson(tx, "crm_contacts", ["account_id", "name", "phone", "email", "is_primary"], ["bigint", "text", "text", "text", "boolean"], contactRows);
 
     const taskRows = Array.from({ length: counts.tasks }, (_, index) => {
-      const leadIndex = Math.floor(random() * leadIds.length);
-      const lead = leadRows[leadIndex];
+      const accountId = pick(live);
+      const pending = random() < 0.3;
       return {
-        account_id: lead.account_id, lead_id: leadIds[leadIndex],
-        title: `${pick(["Llamar", "Enviar información", "Coordinar reunión", "Hacer seguimiento"])} ${index + 1}`,
-        type_id: pick(["followup", "call", "message", "meeting", "visit", "proposal", "other"]),
-        assigned_user_email: lead.assigned_user_email,
-        due_date: new Date(Date.UTC(2026, 9, 20 + Math.floor(random() * 60))).toISOString().slice(0, 10),
-        priority: pick(["alta", "media", "baja"]), status: random() < 0.3 ? "pending" : "completed",
-        completed_at: null,
+        account_id: accountId,
+        title: `${pick(["Llamar", "Enviar información", "Retomar contacto", "Hacer seguimiento"])} ${index + 1}`,
+        type_id: pick(["followup", "call", "message", "meeting", "visit", "other"]),
+        assigned_user_email: ownerOf.get(accountId), due_date: day(Math.floor(random() * 60) - 20),
+        priority: pick(["alta", "media", "baja"]), status: pending ? "pending" : "completed",
+        // A completed task must have a completion timestamp; pending tasks must not.
+        completed_at: pending ? null : "2026-10-20T12:00:00.000Z",
+        kind: pick(["manual", "next_contact", "next_contact", "retake"]), origin: pick(["self", "self", "automatic", "admin"]),
       };
     });
-    // A completed task must have a completion timestamp; pending tasks must not.
-    for (const task of taskRows) if (task.status === "completed") task.completed_at = "2026-10-20T12:00:00.000Z";
-    const taskRecords = [];
+    const completedTasks = [];
     for (const batch of chunks(taskRows)) {
       const inserted = await tx`
-        INSERT INTO crm_tasks(account_id,lead_id,title,type_id,assigned_user_email,due_date,priority,status,completed_at)
-        SELECT account_id,lead_id,title,type_id,assigned_user_email,due_date,priority,status,completed_at
-        FROM ROWS FROM (jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS (account_id bigint,lead_id bigint,title text,type_id text,assigned_user_email text,due_date date,priority text,status text,completed_at timestamptz)) WITH ORDINALITY AS t
+        INSERT INTO crm_tasks(account_id,title,type_id,assigned_user_email,due_date,priority,status,completed_at,kind,origin)
+        SELECT account_id,title,type_id,assigned_user_email,due_date,priority,status,completed_at,kind,origin
+        FROM ROWS FROM (jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS (account_id bigint,title text,type_id text,assigned_user_email text,due_date date,priority text,status text,completed_at timestamptz,kind text,origin text)) WITH ORDINALITY AS t
         ORDER BY ordinality
         RETURNING id
       `;
-      for (const [batchIndex, row] of inserted.entries()) {
-        // crm_activities.task_id is unique and the app creates it when a task is completed,
-        // so only completed tasks may already own an activity.
-        if (batch[batchIndex].status === "completed") taskRecords.push({ id: row.id, leadId: batch[batchIndex].lead_id });
-      }
+      // crm_activities.task_id is unique and the app creates it when a task is completed, so only completed tasks may own an activity.
+      for (const [batchIndex, row] of inserted.entries()) if (batch[batchIndex].status === "completed") completedTasks.push({ id: row.id, accountId: batch[batchIndex].account_id });
     }
 
+    // Registered communications (how/outcome) feed «Último contacto»; the rest are plain activities.
     const activityRows = Array.from({ length: counts.activities }, (_, index) => {
-      const task = index < taskRecords.length ? taskRecords[index] : null;
-      const leadId = task?.leadId ?? leadIds[Math.floor(random() * leadIds.length)];
-      const leadIndex = leadIndexById.get(leadId);
-      const lead = leadRows[leadIndex];
+      const task = index < completedTasks.length ? completedTasks[index] : null;
+      const accountId = task?.accountId ?? pick(live);
+      const communication = random() < 0.7;
       return {
-        account_id: lead.account_id, lead_id: leadId,
-        task_id: task?.id ?? null,
-        type_id: pick(["followup", "call", "message", "meeting", "visit", "proposal", "other"]),
+        account_id: accountId, task_id: task?.id ?? null,
+        type_id: pick(["followup", "call", "message", "meeting", "visit", "other"]),
         title: `Actividad sintética ${index + 1}`,
         occurred_at: new Date(Date.UTC(2026, 0, 1 + Math.floor(random() * 292), Math.floor(random() * 24))).toISOString(),
-        participants: "", contact_ids: [], channel: pick(["phone", "email", "whatsapp", null]),
-        result: pick(["Sin respuesta", "Conversación iniciada", "Información enviada", null]),
-        notes: `Registro sintético ${index + 1}`, actor_email: pick(sellers).email,
+        participants: "", contact_ids: [],
+        how: communication ? pick(["call", "whatsapp", "in_person", "other"]) : null,
+        outcome: communication ? pick(["no_answer", "talked", "interested", "not_interested"]) : null,
+        notes: `Registro sintético ${index + 1}`, actor_email: ownerOf.get(accountId),
       };
     });
-    await tx.unsafe("CREATE INDEX perf_tmp_act_lead ON crm_activities(lead_id)");
-    // The per-row contact projection trigger updates leads for every activity (50k heavy updates).
-    // Disable it for the bulk insert and project once per lead afterwards (same final state, transactional).
-    await tx.unsafe("ALTER TABLE crm_activities DISABLE TRIGGER crm_activity_contact");
-    await insertJson(tx, "crm_activities", ["account_id", "lead_id", "task_id", "type_id", "title", "occurred_at", "participants", "contact_ids", "channel", "result", "notes", "actor_email"], ["bigint", "bigint", "bigint", "text", "text", "timestamptz", "text", "jsonb", "text", "text", "text", "text"], activityRows);
+    await insertJson(tx, "crm_activities", ["account_id", "task_id", "type_id", "title", "occurred_at", "participants", "contact_ids", "how", "outcome", "notes", "actor_email"], ["bigint", "bigint", "text", "text", "timestamptz", "text", "jsonb", "text", "text", "text", "text"], activityRows);
 
-    const noteRows = Array.from({ length: counts.notes }, (_, index) => ({
-      lead_id: leadIds[Math.floor(random() * leadIds.length)],
-      note: `Nota sintética ${index + 1}: seguimiento de prueba para mediciones locales.`,
-      author: pick(sellers).email,
-    }));
-    await insertJson(tx, "lead_notes", ["lead_id", "note", "author"], ["bigint", "text", "text"], noteRows);
-    await tx.unsafe("ALTER TABLE crm_activities ENABLE TRIGGER crm_activity_contact");
-    await tx.unsafe("SELECT crm_project_contact(id) FROM leads");
-    await tx.unsafe("DROP INDEX perf_tmp_act_lead");
+    const noteRows = Array.from({ length: counts.notes }, (_, index) => {
+      const accountId = pick(live);
+      return { account_id: accountId, body: `Nota sintética ${index + 1}: seguimiento de prueba para mediciones locales.`, author_email: ownerOf.get(accountId) };
+    });
+    await insertJson(tx, "crm_account_notes", ["account_id", "body", "author_email"], ["bigint", "text", "text"], noteRows);
   });
 
-  const tableNames = ["crm_accounts", "crm_contacts", "leads", "crm_tasks", "crm_activities", "lead_notes"];
+  const tableNames = ["crm_accounts", "crm_contacts", "crm_tasks", "crm_activities", "crm_account_notes"];
   const finalCounts = {};
   for (const table of tableNames) {
     const [row] = await sql.unsafe(`SELECT count(*)::int AS count FROM ${table}`);
