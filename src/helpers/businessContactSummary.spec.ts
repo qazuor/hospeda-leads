@@ -17,6 +17,7 @@ describe('lastContactText',()=>{
   expect(lastContactText({lastContact:call,noAnswerStreak:1,now})).toEqual({line:'Llamada · ayer',detail:'No atendió'});
   expect(lastContactText({lastContact:call,noAnswerStreak:2,now})).toEqual({line:'Llamada · ayer',detail:'No atendió · 2 intentos'});
   expect(lastContactText({lastContact:{...call,how:'in_person',outcome:'interested'},now})).toEqual({line:'En persona · ayer',detail:'Le interesa'});
+  expect(lastContactText({lastContact:{...call,how:'instagram',outcome:'talked'},now})).toEqual({line:'Instagram · ayer',detail:'Hablamos'});
  });
 });
 

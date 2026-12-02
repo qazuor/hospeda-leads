@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {sql} from 'kysely';
 import {get as listRequests,post as mutateRequests} from '../src/endpoints/business_requests';
 import type {MutationOutput,OutputType} from '../src/endpoints/business_requests.schema';
-import {post as review} from '../src/endpoints/admin_review';
+import {get as reviewQueue,post as review} from '../src/endpoints/admin_review';
+import type {OutputType as ReviewOutput} from '../src/endpoints/admin_review.schema';
 import {post as commercial} from '../src/endpoints/commercial';
 import {NEW_BUSINESS_NOT_BLOCKED,REQUEST_NOT_APPLICABLE} from '../src/helpers/businessRequests';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
@@ -87,11 +88,17 @@ try{
  assert.equal(expectStatus(await request(admin,{action:'create_new',requestKey:randomUUID(),business:draft}),400,'admin creates anyway').code,'ADMIN_REQUEST');
  expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,rubro:'Otro'}}),400,'rubro validated');
  const newKey=randomUUID();
- const asked=expectStatus(await request(seller,{action:'create_new',requestKey:newKey,business:draft}),200,'create_new');
+ // Owner decision N2: the optional «¿Por qué es otro negocio?» travels with the request (trimmed, max 500) and the admin reads it.
+ expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),reason:'x'.repeat(501),business:draft}),400,'reason too long');
+ const asked=expectStatus(await request(seller,{action:'create_new',requestKey:newKey,reason:'  Misma calle, otro dueño  ',business:draft}),200,'create_new');
  assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:newKey,business:draft}),200,'create_new retry').id,asked.id);
  assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:draft}),409,'create_new twice').code,'REQUEST_PENDING');
  const stored=await db.selectFrom('crmBusinessRequests').select(['accountId','kind','newBusiness','ownerAtRequest']).where('id','=',asked.id).executeTakeFirstOrThrow();
  assert.deepEqual([String(stored.accountId),stored.kind,stored.ownerAtRequest],[blocker,'new_business',holder.email]);assert.equal((stored.newBusiness as {nombre:string}).nombre,draft.nombre);
+ assert.equal((stored.newBusiness as {reason?:string}).reason,'Misma calle, otro dueño');
+ const queue=expectStatus(await call<ReviewOutput&ApiError>(reviewQueue,{user:admin,path:'/_api/admin/review'}),200,'review queue');
+ const card=queue.items.find(item=>item.kind==='request'&&item.requestId===asked.id);
+ assert.ok(card&&card.kind==='request');assert.equal(card.newBusiness?.reason,'Misma calle, otro dueño');assert.equal(card.newBusiness?.nombre,draft.nombre);
  // A «pasámelo» on the same business does not collide with the pending «es otro negocio».
  const transferToo=expectStatus(await request(seller,{action:'create',accountId:blocker,kind:'transfer',requestKey:randomUUID()}),200,'transfer alongside');
  expectStatus(await request(seller,{action:'cancel',requestId:transferToo.id}),200,'cancel transfer');
@@ -108,7 +115,8 @@ try{
  assert.deepEqual([createdNotice.title,createdNotice.link],[`Se creó ${draft.nombre}`,`/accounts/${createdRow.id}`]);
  // Rejected: «es el mismo»; nothing is created and the seller is told which business it is.
  const sameDraft={...draft,nombre:`Cab. Rio ${word}`,telefono:null};
- const sameOne=expectStatus(await request(third,{action:'create_new',requestKey:randomUUID(),business:sameDraft}),200,'create_new third');
+ const sameOne=expectStatus(await request(third,{action:'create_new',requestKey:randomUUID(),reason:'   ',business:sameDraft}),200,'create_new third');
+ assert.equal('reason' in ((await db.selectFrom('crmBusinessRequests').select('newBusiness').where('id','=',sameOne.id).executeTakeFirstOrThrow()).newBusiness as object),false,'a blank reason is not stored');
  expectStatus(await decide(admin,{action:'reject_request',requestId:sameOne.id}),200,'reject new_business');
  assert.equal((await db.selectFrom('crmAccounts').select('id').where('nombre','=',sameDraft.nombre).execute()).length,0,'nothing created');
  const sameNotice=await db.selectFrom('crmNotices').select(['title','body']).where('userEmail','=',third.email).where('kind','=','request_decided').orderBy('id','desc').executeTakeFirstOrThrow();

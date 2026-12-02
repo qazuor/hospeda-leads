@@ -149,7 +149,7 @@ try {
         title: `Actividad sintética ${index + 1}`,
         occurred_at: new Date(Date.UTC(2026, 0, 1 + Math.floor(random() * 292), Math.floor(random() * 24))).toISOString(),
         participants: "", contact_ids: [],
-        how: communication ? pick(["call", "whatsapp", "in_person", "other"]) : null,
+        how: communication ? pick(["call", "whatsapp", "in_person", "instagram", "other"]) : null,
         outcome: communication ? pick(["no_answer", "talked", "interested", "not_interested"]) : null,
         notes: `Registro sintético ${index + 1}`, actor_email: ownerOf.get(accountId),
       };

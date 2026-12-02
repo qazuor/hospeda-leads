@@ -36,10 +36,10 @@ export function savedSummary({ result }: { result: RegisterResult }): string {
  * an optional note and the live summary. Desktop dialog, full-screen sheet on phones. One `requestKey` per opening: «Reintentar» resends
  * the same key, so an uncertain answer never registers twice; on error everything chosen and typed stays.
  */
-export function RegisterCommunicationDialog({ target, openedFrom = 'general', phoneless = false, fromTaskId, onClose, onReload }: { target: RegisterTarget; openedFrom?: 'whatsapp' | 'call' | 'general'; /** The business has no phone: «Otro» starts selected. */ phoneless?: boolean; fromTaskId?: string; onClose: () => void; /** Reloads the record after a 409 (the status changed meanwhile). */ onReload?: () => void }) {
+export function RegisterCommunicationDialog({ target, openedFrom = 'general', phoneless = false, instagram = false, fromTaskId, onClose, onReload }: { target: RegisterTarget; openedFrom?: 'whatsapp' | 'call' | 'general'; /** The business has no phone: «Otro» starts selected. */ phoneless?: boolean; /** It has Instagram: with no phone, «Instagram» starts selected instead of «Otro». */ instagram?: boolean; fromTaskId?: string; onClose: () => void; /** Reloads the record after a 409 (the status changed meanwhile). */ onReload?: () => void }) {
   const queryClient = useQueryClient();
   const [requestKey] = React.useState(() => crypto.randomUUID());
-  const [how, setHow] = React.useState<CommunicationHow | null>(() => defaultHow({ openedFrom, phoneless }));
+  const [how, setHow] = React.useState<CommunicationHow | null>(() => defaultHow({ openedFrom, phoneless, instagram }));
   const [outcome, setOutcome] = React.useState<CommunicationOutcome | null>(null);
   const [step3, setStep3] = React.useState<Step3 | null>(null);
   const [date, setDate] = React.useState('');

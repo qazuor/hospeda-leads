@@ -117,14 +117,25 @@ export function postponeBlocked({ reason, text, date, dueDate, today }: { reason
 
 /**
  * Why «Crear tarea» is disabled, or '' (§Nueva tarea): a title, a day not before today, a business or «Tarea general», and for an admin at
- * least one person.
+ * least one person. Owner decision N14: with a business, `allowedAssignees` (its responsible and the admin herself) limits who it is for.
  */
-export function newTaskBlocked({ title, date, today, general, accountId, admin, assignees }: { title: string; date: string | null; today: string; general: boolean; accountId: string | null; admin: boolean; assignees: readonly string[] | 'all_sellers' }): string {
+export function newTaskBlocked({ title, date, today, general, accountId, admin, assignees, allowedAssignees = null }: { title: string; date: string | null; today: string; general: boolean; accountId: string | null; admin: boolean; assignees: readonly string[] | 'all_sellers'; allowedAssignees?: readonly string[] | null }): string {
   if (!title.trim()) return 'Escribí qué hay que hacer';
   if (!date || date < today) return 'Elegí hoy o una fecha posterior';
   if (!general && !accountId) return 'Elegí un negocio o marcá Tarea general';
   if (admin && assignees !== 'all_sellers' && assignees.length === 0) return 'Elegí para quién es';
+  if (admin && !general && accountId && allowedAssignees) {
+    if (assignees === 'all_sellers') return 'Una tarea de un negocio no puede ser para «Todos los vendedores»';
+    if (assignees.some(email => !allowedAssignees.includes(email))) return 'Una tarea de un negocio es solo para su responsable';
+  }
   return '';
+}
+
+/** Owner decision N14: hint under «¿Para quién?» once a business is chosen, naming its responsible (or saying it has none or is inactive). */
+export function businessAssigneeHint({ responsibleName, hasResponsible, inactive = false }: { responsibleName: string | null; hasResponsible: boolean; inactive?: boolean }): string {
+  const other = 'Para otra persona o para «Todos los vendedores», marcá «Tarea general».';
+  if (hasResponsible && inactive) return `El responsable está inactivo: la tarea queda para vos. ${other}`;
+  return hasResponsible ? `Una tarea de un negocio es para su responsable${responsibleName ? ` (${responsibleName})` : ''} o para vos. ${other}` : `Este negocio no tiene responsable: la tarea queda para vos. ${other}`;
 }
 
 /** One cell of the calendar grid. */

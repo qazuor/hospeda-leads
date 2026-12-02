@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {addDays,calendarCells,calendarChipText,groupTasks,monthRange,monthTitle,newTaskBlocked,parseTaskFilter,postponeBlocked,postponeDay,shiftMonth,taskDueLabel,taskGroupTitle,taskHeaderSummary,weekdayOf,whenDay} from './taskView';
+import {addDays,businessAssigneeHint,calendarCells,calendarChipText,groupTasks,monthRange,monthTitle,newTaskBlocked,parseTaskFilter,postponeBlocked,postponeDay,shiftMonth,taskDueLabel,taskGroupTitle,taskHeaderSummary,weekdayOf,whenDay} from './taskView';
 
 // 2026-12-02 is a Wednesday.
 const today='2026-12-02';
@@ -38,6 +38,16 @@ describe('taskView (Mis tareas, spec 111)',()=>{
   expect(newTaskBlocked({...base,accountId:null,general:true})).toBe('');
   expect(newTaskBlocked({...base,admin:true})).toBe('Elegí para quién es');
   expect(newTaskBlocked({...base,admin:true,assignees:'all_sellers'})).toBe('');
+ });
+ it('Nueva tarea with a business: only its responsible or the admin (owner decision N14)',()=>{
+  const base={title:'Llamar',date:today,today,general:false,accountId:'5',admin:true,allowedAssignees:['ana@x.com','admin@x.com']};
+  expect(newTaskBlocked({...base,assignees:['ana@x.com']})).toBe('');
+  expect(newTaskBlocked({...base,assignees:['admin@x.com']})).toBe('');
+  expect(newTaskBlocked({...base,assignees:['ana@x.com','lucia@x.com']})).toBe('Una tarea de un negocio es solo para su responsable');
+  expect(newTaskBlocked({...base,assignees:'all_sellers'})).toBe('Una tarea de un negocio no puede ser para «Todos los vendedores»');
+  expect(newTaskBlocked({...base,general:true,accountId:null,assignees:'all_sellers'})).toBe('');
+  expect(businessAssigneeHint({hasResponsible:true,responsibleName:'Ana'})).toMatch(/^Una tarea de un negocio es para su responsable \(Ana\) o para vos\. .*Tarea general/);
+  expect(businessAssigneeHint({hasResponsible:false,responsibleName:null})).toMatch(/^Este negocio no tiene responsable: la tarea queda para vos\./);
  });
  it('Posponer: presets always move the task forward and a reason is required',()=>{
   expect(postponeDay({choice:'tomorrow',today,dueDate:'2026-11-30'})).toBe('2026-12-03');

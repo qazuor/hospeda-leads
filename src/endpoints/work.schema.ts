@@ -62,7 +62,11 @@ export interface WorkTask {
  id:string;accountId:string|null;accountCode:string|null;accountName:string|null;city:string|null;
  title:string;description:string|null;typeId:string;dueDate:string;dueAt:Date|null;status:'pending'|'completed'|'cancelled';
  kind:CrmTaskKind;origin:CrmTaskOrigin;fromAdmin:boolean;automatic:boolean;context:string|null;bucket:TaskBucket|null;
- assignedUserEmail:string|null;assigneeName:string|null;mine:boolean;completedAt:Date|null;result:string|null;
+ /**
+  * Who has the task. A seller only reads her own email and name: for someone else's task both are null and `assigneeKind` says whether
+  * an admin or another seller has it (the §Historia rule: names of other people never reach a seller). An admin reads everything.
+  */
+ assignedUserEmail:string|null;assigneeName:string|null;mine:boolean;assigneeKind:'mine'|'admin'|'seller'|'none';completedAt:Date|null;result:string|null;
  /** Version token sent back as `expectedUpdatedAt`. */updatedAt:Date;postponedCount:number;
 }
 /** Counts of the header («N pendientes · N vencidas») and the list groups, always over the pending tasks of the scope. */

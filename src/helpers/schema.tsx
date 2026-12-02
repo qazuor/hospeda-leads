@@ -262,7 +262,7 @@ export interface CrmCommercialJournal {
 export interface CrmWorkTypes { id:string; name:string; agenda:Generated<boolean>; active:Generated<boolean>; }
 export type CrmTaskKind = "manual" | "next_contact" | "retake" | "sold_followup";
 export type CrmTaskOrigin = "self" | "admin" | "automatic";
-export type CommunicationHowValue = "in_person" | "call" | "whatsapp" | "other";
+export type CommunicationHowValue = "in_person" | "call" | "whatsapp" | "instagram" | "other";
 export type CommunicationOutcomeValue = "no_answer" | "talked" | "interested" | "not_interested" | "sold";
 /** Spec 111 (migration 069): `accountId` null is a general task (always `kind='manual'`). */
 export interface CrmTasks {

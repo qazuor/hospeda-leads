@@ -19,5 +19,5 @@ export const WORK_EMPTY={view:'list',tasks:[],counts:{pending:0,overdue:0,today:
 /** Minimal `/_api/commercial?accountId=` payload so the spec 111 business record (Ficha) renders over mocked APIs. */
 export function recordStub({accountId,nombre,assignedUserEmail=null,canModify=true,status='new'}:{accountId:string;nombre:string;assignedUserEmail?:string|null;canModify?:boolean;status?:string}):unknown {
  return {account:{id:accountId,nombre,code:'H'+accountId,status,classifications:[{tipo:'Alojamiento',subtipo:null}],responsibleName:null,assignedSince:null,verified:true,assignedUserEmail,ciudad:null,telefono:null,email:null,whatsapp:null,sitioWeb:null,perfilInstagram:null,doNotContact:false,archivedAt:null,deletedAt:null,mergedIntoId:null,createdAt:new Date('2026-01-01T12:00:00Z'),updatedAt:new Date('2026-01-01T12:00:00Z')},
-  contacts:[],sellerGroup:null,users:[],nextTasks:[],pendingSale:null,pendingReport:null,canEditContactData:canModify,canModify};
+  contacts:[],sellerGroup:null,users:[],nextTasks:[],pendingSale:null,pendingReport:null,canEditContactData:canModify,canModify,canAddNote:canModify};
 }

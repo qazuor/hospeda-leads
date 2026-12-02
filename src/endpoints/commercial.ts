@@ -6,7 +6,7 @@ import {getServerUserSession} from "../helpers/getServerUserSession";
 import {parseBody} from '../helpers/parseBody';
 import {setWorkActor} from "../helpers/workAudit";
 import {assertActiveAssignee,activeAssigneeOrNull} from '../helpers/activeAssignee';
-import {CrmForbidden,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
+import {CrmForbidden,assertAccountNoteWritable,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
 import {canonicalInstagramProfile,INSTAGRAM_PROFILE_INVALID} from '../helpers/instagramChat';
 import {accountExtraFields} from '../helpers/dataNormalization';
 import {acceptedInvitation} from '../helpers/operationalUsersSql';
@@ -74,7 +74,7 @@ export async function get(request:Request){
       users,nextTasks,
       pendingSale:pendingSale?{id:String(pendingSale.id),soldAt:pendingSale.soldAt,sellerName:nameOf(pendingSale.sellerEmail),previousStatus:pendingSale.previousStatus}:null,
       pendingReport:pendingReport?{id:String(pendingReport.id),createdAt:pendingReport.createdAt,reporterName:nameOf(pendingReport.reporterEmail)}:null,
-      canEditContactData:writable,canModify:writable,
+      canEditContactData:writable,canModify:writable,canAddNote:can(()=>assertAccountNoteWritable(user,account)),
     };
     return jsonResponse(detail);
   }catch(e){return errorJson(e);}

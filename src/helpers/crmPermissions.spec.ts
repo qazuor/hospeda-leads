@@ -1,6 +1,7 @@
 import {describe,it,expect} from 'vitest';
-import {assertAccountReadable,assertAccountViewable,assertAccountWritable,assertBusinessAccess,assertCanRecordDoNotContact,assertContactDataWritable,canEditBusinessContactData,canModifyBusiness,CrmForbidden,isOwnBusiness} from './crmPermissions';
+import {assertAccountNoteWritable,assertAccountReadable,assertAccountViewable,assertAccountWritable,assertBusinessAccess,assertCanRecordDoNotContact,assertContactDataWritable,canAddBusinessNote,canEditBusinessContactData,canModifyBusiness,CrmForbidden,isOwnBusiness} from './crmPermissions';
 import {DO_NOT_CONTACT_RECORD_DENIED,RESTRICTION_RECORD_DENIED} from './doNotContactPermission';
+import {businessTaskAssignees,businessTaskDefaultAssignee} from './businessPermissions';
 const owner={email:'owner@example.com',role:'user' as const};
 const colleague={email:'colleague@example.com',role:'user' as const};
 const admin={email:'admin@example.com',role:'admin' as const};
@@ -121,5 +122,26 @@ describe('assertBusinessAccess',()=>{
   await expect(assertBusinessAccess(executorFor(archived),'7',owner,true)).rejects.toThrow('Este negocio está archivado. Solo un administrador puede modificarlo.');
   await expect(assertBusinessAccess(executorFor(archived),'7',admin,true)).resolves.toBe(archived);
   await expect(assertBusinessAccess(executorFor(archived),'7',colleague)).rejects.toThrow('Solo su responsable o un administrador puede consultarlo');
+ });
+});
+describe('Owner decisions N15 (notes on No contactar) and N14 (business task assignees)',()=>{
+ it('lets the owner add notes on No contactar but not on archived or someone else\'s businesses',()=>{
+  const dnc={...business,doNotContact:true};
+  expect(()=>assertAccountWritable(owner,dnc)).toThrow(CrmForbidden);
+  expect(()=>assertAccountNoteWritable(owner,dnc)).not.toThrow();
+  expect(canAddBusinessNote(owner,dnc)).toBe(true);
+  expect(()=>assertAccountNoteWritable(colleague,dnc)).toThrow(CrmForbidden);
+  expect(()=>assertAccountNoteWritable(owner,{...business,archivedAt:new Date()})).toThrow('archivado');
+  expect(()=>assertAccountNoteWritable(admin,{...business,archivedAt:new Date()})).not.toThrow();
+ });
+ it('allows a business task only for its effective responsible or the acting admin',()=>{
+  expect(businessTaskAssignees({account:business,actor:admin})).toEqual([owner.email,admin.email]);
+  expect(businessTaskAssignees({account:business,actor:owner})).toEqual([owner.email]);
+  const referred={assignedUserEmail:admin.email,referredToLeandro:true,referredOriginalOwnerEmail:owner.email};
+  expect(businessTaskAssignees({account:referred,actor:admin}).sort()).toEqual([admin.email,owner.email].sort());
+  expect(businessTaskDefaultAssignee({account:referred,actor:admin})).toBe(owner.email);
+  expect(businessTaskDefaultAssignee({account:business,actor:admin})).toBe(owner.email);
+  expect(businessTaskDefaultAssignee({account:{assignedUserEmail:null},actor:admin})).toBe(admin.email);
+  expect(businessTaskAssignees({account:{assignedUserEmail:null},actor:admin})).toEqual([admin.email]);
  });
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '../Button';
 import { Checkbox } from '../Checkbox';
 import { Input } from '../Input';
@@ -8,12 +8,14 @@ import { CrmDialog } from '../ui/CrmDialog';
 import { CrmDateInput } from '../ui/CrmDateInput';
 import { CrmTimeInput } from '../ui/CrmTimeInput';
 import { postWork, type WorkData } from '../../endpoints/work.schema';
+import { getCommercialDetail } from '../../endpoints/commercial.schema';
+import { businessTaskAssignees, businessTaskDefaultAssignee } from '../../helpers/businessPermissions';
 import { crmSuccess } from '../../helpers/crmFeedback';
 import { plural } from '../../content/vocabulary';
 import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { argentinaInstant, localDay } from '../../helpers/workDates';
 import { shortDay } from '../../helpers/businessRecord';
-import { newTaskBlocked, whenChoiceLabels, whenChoices, whenDay, type WhenChoice } from '../../helpers/taskView';
+import { businessAssigneeHint, newTaskBlocked, whenChoiceLabels, whenChoices, whenDay, type WhenChoice } from '../../helpers/taskView';
 import { AFTER_COMMUNICATION_KEYS } from '../business/RegisterCommunicationDialog';
 import dialog from '../business/Business.module.css';
 import styles from './Tasks.module.css';
@@ -24,7 +26,8 @@ export type NewTaskBusiness = PickedBusiness;
 /**
  * «Nueva tarea» (spec 111 D15, tablero 11, M8): ¿Qué hay que hacer?, ¿Cuándo? (Hoy / Mañana / En una semana / Elegir fecha…), an optional
  * hour, the business (search) or «Tarea general (sin negocio)». An admin also picks «¿Para quién?»: several users or «Todos los vendedores»
- * (one task each, labelled «Del admin»). One `requestKey` per opening, so «Reintentar» never duplicates. Desktop dialog, phone sheet.
+ * (one task each, labelled «Del admin»). Owner decision N14: once a business is chosen, only its responsible (the original owner while
+ * referred) or the admin herself; it starts preselected and «Todos los vendedores» goes away. One `requestKey` per opening, so «Reintentar» never duplicates. Desktop dialog, phone sheet.
  */
 export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBusiness = null, onClose }: { admin: boolean; selfEmail: string; users: WorkData['assignableUsers']; initialDate?: string; initialBusiness?: NewTaskBusiness | null; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -41,6 +44,23 @@ export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBus
   const pickPeople = admin && users.length > 0;
   const [assignees, setAssignees] = React.useState<string[] | 'all_sellers'>(() => pickPeople ? [selfEmail] : []);
   const date = choice === 'pick' ? picked : whenDay({ choice, today });
+  // Owner decision N14: with a business, «¿Para quién?» is limited to its responsible (or the admin herself) and starts with the responsible.
+  const businessChosen = pickPeople && !general && !!business;
+  const detail = useQuery({ queryKey: ['commercial-detail', business?.id], queryFn: ({ signal }) => getCommercialDetail(business!.id, { signal }), enabled: businessChosen });
+  const scopeAccount = businessChosen && detail.data && String(detail.data.account.id) === business!.id ? detail.data.account : null;
+  const actor = { email: selfEmail, role: 'admin' as const };
+  // Only people that can be picked: a deactivated or not yet accepted responsible is not in `users`, so the task falls back to the admin.
+  const assignable = (email: string) => email === selfEmail || users.some(user => user.email === email);
+  const allowed = scopeAccount ? businessTaskAssignees({ account: scopeAccount, actor }).filter(assignable) : null;
+  const responsible = scopeAccount ? businessTaskDefaultAssignee({ account: scopeAccount, actor }) : null;
+  const inactiveResponsible = !!responsible && !assignable(responsible);
+  const preset = responsible && !inactiveResponsible ? responsible : selfEmail;
+  // Every time the business scope starts or changes (also after unticking «Tarea general»), «¿Para quién?» goes back to the preset, so
+  // no stale «Todos los vendedores» or hidden person is left behind.
+  const scopeKey = allowed ? `${business!.id}|${allowed.join(',')}|${preset}` : '';
+  React.useEffect(() => { if (scopeKey) setAssignees([preset]); }, [scopeKey, preset]);
+  const visibleUsers = allowed ? users.filter(user => allowed.includes(user.email)) : users;
+  const scopeHint = scopeAccount ? businessAssigneeHint({ hasResponsible: !!scopeAccount.assignedUserEmail, inactive: inactiveResponsible, responsibleName: users.find(user => user.email === preset && user.email !== selfEmail)?.displayName ?? null }) : '';
   const mutation = useGuardedMutation({
     mutationFn: () => postWork({
       action: 'task_save', title: title.trim(), dueDate: date!, requestKey, general,
@@ -55,7 +75,8 @@ export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBus
       onClose();
     },
   });
-  const blocked = newTaskBlocked({ title, date, today, general, accountId: business?.id ?? null, admin: pickPeople, assignees })
+  const blocked = newTaskBlocked({ title, date, today, general, accountId: business?.id ?? null, admin: pickPeople, assignees, allowedAssignees: allowed })
+    || (businessChosen && !allowed ? (detail.error ? 'No pudimos cargar el responsable del negocio' : 'Cargando el responsable del negocio…') : '')
     || (withTime && !time ? 'Elegí la hora o sacala' : '');
   const busy = mutation.isPending;
   const toggleUser = (email: string) => setAssignees(current => current === 'all_sellers' ? [email] : current.includes(email) ? current.filter(item => item !== email) : [...current, email]);
@@ -64,10 +85,12 @@ export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBus
     <form className={dialog.register} onSubmit={event => { event.preventDefault(); if (!blocked) mutation.mutate(); }}>
       {pickPeople && <fieldset className={dialog.step} disabled={busy}>
         <legend className={dialog.stepQ}>¿Para quién?</legend>
-        <label className={styles.check}><Checkbox checked={assignees === 'all_sellers'} onChange={event => setAssignees(event.currentTarget.checked ? 'all_sellers' : [selfEmail])}/>Todos los vendedores{sellers ? ` (${sellers})` : ''}</label>
-        {assignees !== 'all_sellers' && <div className={dialog.seg} role="group" aria-label="Personas">{users.map(user => { const on = assignees.includes(user.email);
+        {businessChosen
+          ? <small className={dialog.muted} role="status">{scopeHint || (detail.error ? <>No pudimos cargar el responsable del negocio. <button type="button" className={styles.linkButton} onClick={() => void detail.refetch()}>Reintentar</button></> : 'Cargando el responsable del negocio…')}</small>
+          : <label className={styles.check}><Checkbox checked={assignees === 'all_sellers'} onChange={event => setAssignees(event.currentTarget.checked ? 'all_sellers' : [selfEmail])}/>Todos los vendedores{sellers ? ` (${sellers})` : ''}</label>}
+        {assignees !== 'all_sellers' && (!businessChosen || allowed) && <div className={dialog.seg} role="group" aria-label="Personas">{visibleUsers.map(user => { const on = assignees.includes(user.email);
           return <button key={user.email} type="button" className={`${dialog.opt} ${on ? dialog.optOn : ''}`} aria-pressed={on} onClick={() => toggleUser(user.email)}>{user.email === selfEmail ? `${user.displayName} (vos)` : user.displayName}</button>; })}</div>}
-        <small className={dialog.muted}>Se crea una tarea separada para cada vendedor elegido. A la vendedora le aparece con la marca “Del admin”.</small>
+        {!businessChosen && <small className={dialog.muted}>Se crea una tarea separada para cada vendedor elegido. A la vendedora le aparece con la marca “Del admin”.</small>}
       </fieldset>}
       <label className={dialog.field}>¿Qué hay que hacer?<Input autoFocus value={title} maxLength={200} placeholder="Ej.: Llamar para confirmar la visita" onChange={event => setTitle(event.target.value)} disabled={busy}/></label>
       <fieldset className={dialog.step} disabled={busy}>

@@ -1,6 +1,6 @@
 import {sql, type Kysely, type Transaction} from 'kysely';
 import type {DB} from './schema';
-import {canModifyBusiness,isOwnBusiness,type PermissionAccount,type PermissionActor} from './businessPermissions';
+import {canAddBusinessNote,canModifyBusiness,isOwnBusiness,type PermissionAccount,type PermissionActor} from './businessPermissions';
 import {DO_NOT_CONTACT_READ_ONLY,DO_NOT_CONTACT_RECORD_DENIED,canRecordDoNotContact} from './doNotContactPermission';
 
 type Actor = PermissionActor;
@@ -10,7 +10,7 @@ type Executor = Kysely<DB>|Transaction<DB>;
 /** Permission failure; endpoints map it to HTTP 403 with its message. */
 export class CrmForbidden extends Error {}
 
-export {isOwnBusiness,canModifyBusiness};
+export {isOwnBusiness,canModifyBusiness,canAddBusinessNote};
 
 /** Strict read guard used by every write path: trashed businesses are closed to everyone, archived ones to sellers. */
 export function assertAccountReadable(user:Actor, account:AccountAccess):void {
@@ -39,6 +39,13 @@ export function assertAccountWritable(user:Actor, account:AccountAccess):void {
   if(account.doNotContact && !account.deletedAt && user.role!=='admin')throw new CrmForbidden(DO_NOT_CONTACT_READ_ONLY);
   assertAccountReadable(user, account);
   if(!canModifyBusiness(user, account))throw new CrmForbidden('Solo el responsable del negocio o un administrador puede modificarlo.');
+}
+
+/** Owner decision N15: like `assertAccountWritable` for notes, without the No contactar block (a note is not a contact). */
+export function assertAccountNoteWritable(user:Actor, account:AccountAccess):void {
+  if(account.archivedAt && !account.deletedAt && user.role!=='admin')throw new CrmForbidden(archivedWriteMessage);
+  assertAccountReadable(user, account);
+  if(!canAddBusinessNote(user, account))throw new CrmForbidden('Solo el responsable del negocio o un administrador puede agregarle notas.');
 }
 
 /** Spec 111 (D9): the contact data and persons of a business are edited by its owner or an admin; a seller never needs another link to it. */

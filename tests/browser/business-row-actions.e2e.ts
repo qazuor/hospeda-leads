@@ -25,9 +25,9 @@ for(const role of ['user','admin'] as const)test(`business contact cell and reco
  await expect(first.getByRole('link')).toHaveCount(2);
  await expect(first.getByRole('link',{name:'WhatsApp',exact:true})).toHaveAttribute('href','/accounts/1?contact=whatsapp');await expect(first.getByRole('link',{name:'Llamar',exact:true})).toHaveAttribute('href','/accounts/1?contact=call');
  await expect(first.getByRole('link',{name:'Instagram',exact:true})).toHaveCount(0);await expect(first.getByRole('link',{name:'Email',exact:true})).toHaveCount(0);
- // «No contactar» disables every channel; only an admin can still leave a note.
+ // «No contactar» disables every channel; «Nota» stays open for everyone, a note is not a contact (owner decision N15).
  await expect(blocked.getByRole('link')).toHaveCount(0);await expect(blocked.getByRole('button',{name:'Llamar',exact:true})).toBeDisabled();
- if(role==='admin')await expect(blocked.getByRole('button',{name:'Nota',exact:true})).toBeEnabled();else await expect(blocked.getByRole('button',{name:'Nota',exact:true})).toBeDisabled();
+ await expect(blocked.getByRole('button',{name:'Nota',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:/Enviar a Papelera|Archivar|Más acciones/})).toHaveCount(0);
  // «Nota» writes a note without leaving the list; the submit stays disabled until there is text.
  await first.getByRole('button',{name:'Nota',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Agregar nota',exact:true});await expect(dialog).toBeVisible();

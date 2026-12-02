@@ -56,9 +56,18 @@ try{
  for(const accountId of [dnc,archived]){
   assert.equal(await status(commercialGet,seller,{query:{accountId}}),200);
   assert.equal(await status(communicate,seller,{body:{accountId,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}}),403);
-  assert.equal(await status(notes,seller,{body:{accountId,body:'x',requestKey:randomUUID()}}),403);
   assert.equal(await status(commercialPost,seller,{body:{action:'contact_save',accountId,name:'X'}}),403);
  }
+ // Owner decision N15: a note is not a contact. The owner adds (and deletes her own) notes on No contactar; archived stays closed,
+ // and every contact path of the No contactar business stays blocked (above).
+ const dncNote=expectStatus(await call<{id:string;createdAt:Date}>(notes,{user:seller,path:'/_api/business/notes',body:{accountId:dnc,body:'Pidió que no lo llamen, dejo constancia',requestKey:randomUUID()}}),200,'note on No contactar');
+ assert.ok(dncNote.id);
+ const dncDetail=expectStatus(await call<{canModify:boolean;canAddNote:boolean}>(commercialGet,{user:seller,query:{accountId:dnc}}),200,'dnc detail');
+ assert.deepEqual([dncDetail.canModify,dncDetail.canAddNote],[false,true],'the record keeps «Agregar nota» open and the rest locked');
+ assert.equal(await status(notes,seller,{body:{action:'delete',noteId:dncNote.id}}),200);
+ assert.equal(await status(notes,seller,{body:{accountId:archived,body:'x',requestKey:randomUUID()}}),403);
+ const dncOfOther=await makeAccount({assignedUserEmail:other.email,doNotContact:true});
+ assert.equal(await status(notes,seller,{body:{accountId:dncOfOther,body:'x',requestKey:randomUUID()}}),403,'No contactar does not open notes on someone else\'s business');
 
  // Admin-only.
  assert.equal(await status(reviewGet,seller),403);

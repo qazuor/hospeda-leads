@@ -4,10 +4,12 @@ import {MantineProvider} from '@mantine/core';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
 
-const mocks=vi.hoisted(()=>({postWork:vi.fn(),success:vi.fn()}));
+const mocks=vi.hoisted(()=>({postWork:vi.fn(),success:vi.fn(),detail:vi.fn()}));
 vi.mock('../../endpoints/work.schema',async original=>({...await original<typeof import('../../endpoints/work.schema')>(),postWork:mocks.postWork}));
+vi.mock('../../endpoints/commercial.schema',async original=>({...await original<typeof import('../../endpoints/commercial.schema')>(),getCommercialDetail:mocks.detail}));
 vi.mock('../../helpers/crmFeedback',async original=>({...await original<typeof import('../../helpers/crmFeedback')>(),crmSuccess:mocks.success}));
 import {NewTaskDialog} from './NewTaskDialog';
+import {otherAssigneeLabel} from './TaskList';
 import {PostponeTaskDialog} from '../business/BusinessRecordDialogs';
 import {localDay} from '../../helpers/workDates';
 import {addDays} from '../../helpers/taskView';
@@ -55,6 +57,62 @@ describe('NewTaskDialog (spec 111 §Nueva tarea)',()=>{
   await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledWith(expect.objectContaining({assignees:'all_sellers',general:true})));
   await waitFor(()=>expect(mocks.success).toHaveBeenCalledWith('Se crearon 2 tareas',undefined,expect.stringContaining('Cargar fotos')));
  });
+ it('limits a business task to its responsible, preselects her and says why «Todos los vendedores» is gone (owner decision N14)',async()=>{
+  // Arrange
+  mocks.postWork.mockResolvedValue({ok:true,ids:['1']});
+  mocks.detail.mockResolvedValue({account:{id:'42',assignedUserEmail:'morena@example.com',referredToLeandro:false,referredOriginalOwnerEmail:null}});
+  wrap(<NewTaskDialog admin selfEmail="admin@example.com" users={users} initialBusiness={{id:'42',code:'H42',name:'Hotel Sol'}} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  // Assert: only the responsible and the admin, the responsible preselected, no «Todos los vendedores».
+  expect(await within(dialog).findByText(/Una tarea de un negocio es para su responsable \(Morena\) o para vos/)).toBeTruthy();
+  expect(within(dialog).queryByLabelText(/Todos los vendedores/)).toBeNull();
+  expect(within(dialog).queryByRole('button',{name:'Lucía'})).toBeNull();
+  expect(within(dialog).getByRole('button',{name:'Morena'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('button',{name:'Admin (vos)'}).getAttribute('aria-pressed')).toBe('false');
+  // Act
+  fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Llamar para confirmar la visita'),{target:{value:'Mandar precios'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Crear tarea'}));
+  // Assert
+  await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledWith(expect.objectContaining({accountId:'42',assignees:['morena@example.com'],general:false})));
+ });
+ it('goes back to the responsible after «Tarea general» is ticked, «Todos los vendedores» chosen and unticked (review N14)',async()=>{
+  // Arrange
+  mocks.postWork.mockResolvedValue({ok:true,ids:['1']});
+  mocks.detail.mockResolvedValue({account:{id:'42',assignedUserEmail:'morena@example.com',referredToLeandro:false,referredOriginalOwnerEmail:null}});
+  wrap(<NewTaskDialog admin selfEmail="admin@example.com" users={users} initialBusiness={{id:'42',code:'H42',name:'Hotel Sol'}} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  await within(dialog).findByText(/responsable \(Morena\)/);
+  fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Llamar para confirmar la visita'),{target:{value:'Mandar precios'}});
+  // Act: general on, every seller, general off
+  fireEvent.click(within(dialog).getByLabelText('Tarea general (sin negocio)'));
+  fireEvent.click(within(dialog).getByLabelText('Todos los vendedores (2)'));
+  fireEvent.click(within(dialog).getByLabelText('Tarea general (sin negocio)'));
+  // Assert: the business scope is back with its responsible selected and «Crear tarea» enabled
+  await waitFor(()=>expect(within(dialog).getByRole('button',{name:'Morena'}).getAttribute('aria-pressed')).toBe('true'));
+  expect(within(dialog).queryByLabelText(/Todos los vendedores/)).toBeNull();
+  const create=within(dialog).getByRole('button',{name:'Crear tarea'}) as HTMLButtonElement;
+  expect(create.disabled).toBe(false);
+  fireEvent.click(create);
+  await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledWith(expect.objectContaining({accountId:'42',assignees:['morena@example.com'],general:false})));
+ });
+ it('falls back to the admin when the responsible is inactive and says so (review N14)',async()=>{
+  mocks.detail.mockResolvedValue({account:{id:'44',assignedUserEmail:'baja@example.com',referredToLeandro:false,referredOriginalOwnerEmail:null}});
+  wrap(<NewTaskDialog admin selfEmail="admin@example.com" users={users} initialBusiness={{id:'44',code:'H44',name:'Quinta'}} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  expect(await within(dialog).findByText(/^El responsable está inactivo: la tarea queda para vos\./)).toBeTruthy();
+  expect(within(dialog).getByRole('button',{name:'Admin (vos)'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).queryByRole('button',{name:'Morena'})).toBeNull();
+  fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Llamar para confirmar la visita'),{target:{value:'Revisar'}});
+  expect((within(dialog).getByRole('button',{name:'Crear tarea'}) as HTMLButtonElement).disabled).toBe(false);
+ });
+ it('preselects the original owner of a referred business (owner decision N14)',async()=>{
+  mocks.detail.mockResolvedValue({account:{id:'43',assignedUserEmail:'admin@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'lucia@example.com'}});
+  wrap(<NewTaskDialog admin selfEmail="admin@example.com" users={users} initialBusiness={{id:'43',code:'H43',name:'Camping'}} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  expect(await within(dialog).findByText(/responsable \(Lucía\)/)).toBeTruthy();
+  expect(within(dialog).getByRole('button',{name:'Lucía'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).queryByRole('button',{name:'Morena'})).toBeNull();
+ });
 });
 
 describe('PostponeTaskDialog (spec 111 §Posponer)',()=>{
@@ -74,5 +132,14 @@ describe('PostponeTaskDialog (spec 111 §Posponer)',()=>{
   expect((await within(dialog).findByRole('alert')).textContent).toBe('La tarea cambió, recargá');
   expect((within(dialog).getByLabelText('Motivo') as HTMLInputElement).value).toBe('Atiende a la tarde');
   expect(within(dialog).getByRole('button',{name:'Reintentar'})).toBeTruthy();
+ });
+});
+
+describe('otherAssigneeLabel (review: no other names for sellers)',()=>{
+ it('says who has someone else\'s task without naming her',()=>{
+  expect(otherAssigneeLabel({task:{mine:false,assigneeKind:'admin'}})).toBe('La tiene el admin');
+  expect(otherAssigneeLabel({task:{mine:false,assigneeKind:'seller'}})).toBe('La tiene otro vendedor');
+  expect(otherAssigneeLabel({task:{mine:true,assigneeKind:'mine'}})).toBeNull();
+  expect(otherAssigneeLabel({task:{mine:false,assigneeKind:'none'}})).toBeNull();
  });
 });

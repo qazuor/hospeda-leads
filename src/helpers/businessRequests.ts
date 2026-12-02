@@ -6,7 +6,7 @@ import {businessCode,effectiveOwnerEmail} from './businessWorkflow';
 import {createNotice} from './notices';
 import {WorkflowError} from './workflowHttp';
 import {DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check.schema';
-import {newBusinessDraftSchema,type NewBusinessDraft} from '../endpoints/business_requests.schema';
+import {storedNewBusinessSchema,type NewBusinessDraft} from '../endpoints/business_requests.schema';
 import {createAccount} from '../endpoints/commercial';
 import {findSimilarBusinesses} from './businessDuplicates';
 
@@ -62,9 +62,10 @@ async function previousRequest(trx:Trx,{actor,requestKey}:{actor:Actor;requestKe
 /**
  * «Es otro negocio, pedirle al admin»: the server repeats the duplicate check with the draft. Nothing blocks → 409 `NOT_BLOCKED` (she can
  * create it herself); a No contactar business with the same phone → 409 `DO_NOT_CONTACT` (no escape). Otherwise a pending `new_business`
- * request is stored on the business that blocks it, with the draft. Same `requestKey` → the original request.
+ * request is stored on the business that blocks it, with the draft and the optional «¿Por qué es otro negocio?» (owner decision N2, kept
+ * inside `new_business` as `reason`). Same `requestKey` → the original request.
  */
-export async function createNewBusinessRequest(trx:Trx,{actor,business,requestKey}:{actor:Actor;business:NewBusinessDraft;requestKey:string}):Promise<{id:string;status:string;created:boolean}> {
+export async function createNewBusinessRequest(trx:Trx,{actor,business,reason,requestKey}:{actor:Actor;business:NewBusinessDraft;reason?:string;requestKey:string}):Promise<{id:string;status:string;created:boolean}> {
  if(actor.role==='admin')throw new WorkflowError('Un administrador no necesita pedirlo: puede crearlo igual.',400,'ADMIN_REQUEST');
  const previous=await previousRequest(trx,{actor,requestKey});
  if(previous)return previous;
@@ -77,15 +78,16 @@ export async function createNewBusinessRequest(trx:Trx,{actor,business,requestKe
  if(pending)throw new WorkflowError(NEW_BUSINESS_PENDING,409,'REQUEST_PENDING');
  const owner=await trx.selectFrom('crmAccounts').select('assignedUserEmail').where('id','=',accountId).executeTakeFirstOrThrow();
  const row=await trx.insertInto('crmBusinessRequests').values({accountId,requesterEmail:actor.email,kind:'new_business',ownerAtRequest:owner.assignedUserEmail,requestKey,
-  newBusiness:sql`${JSON.stringify(business)}::text::jsonb`}).returning(['id','status']).executeTakeFirstOrThrow();
+  newBusiness:sql`${JSON.stringify({...business,...(reason?.trim()?{reason:reason.trim()}:{})})}::text::jsonb`}).returning(['id','status']).executeTakeFirstOrThrow();
  return {id:String(row.id),status:row.status,created:true};
 }
 
 /** Draft stored on a `new_business` request (validated again: it is the input of a business creation). */
 export function requestDraft({request}:{request:{newBusiness:unknown}}):NewBusinessDraft {
- const parsed=newBusinessDraftSchema.safeParse(request.newBusiness);
+ const parsed=storedNewBusinessSchema.safeParse(request.newBusiness);
  if(!parsed.success)throw new WorkflowError('El pedido no tiene los datos del negocio a crear.',409,'REQUEST_INVALID');
- return parsed.data;
+ const {reason:_reason,...draft}=parsed.data;
+ return draft;
 }
 
 /**

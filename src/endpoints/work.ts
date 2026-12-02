@@ -6,6 +6,7 @@ import {getServerUserSession} from '../helpers/getServerUserSession';
 import {parseBody} from '../helpers/parseBody';
 import {CrmForbidden,assertAccountReadable,assertAccountWritable,assertBusinessVisible,lockAccounts} from '../helpers/crmPermissions';
 import {DO_NOT_CONTACT_READ_ONLY} from '../helpers/doNotContactPermission';
+import {BUSINESS_TASK_ALL_SELLERS_MESSAGE,BUSINESS_TASK_ASSIGNEE_MESSAGE,businessTaskAssignees} from '../helpers/businessPermissions';
 import {setWorkActor} from '../helpers/workAudit';
 import {assertActiveAssignee} from '../helpers/activeAssignee';
 import {calendarDay,localDay} from '../helpers/workDates';
@@ -46,6 +47,12 @@ function scopedTasks({user,input}:{user:Actor;input:ReturnType<typeof workQuery.
  return responsible==='all'?query:query.where('t.assignedUserEmail','=',responsible);
 }
 
+/** Assignee of a listed task as the viewer may see it: an admin reads every email and name, a seller only her own (`WorkTask`). */
+export function assigneeFields({viewer,email,name,role}:{viewer:{email:string;role:'admin'|'user'};email:string|null;name:string|null;role:string|null}):Pick<WorkTask,'assignedUserEmail'|'assigneeName'|'mine'|'assigneeKind'> {
+ const mine=!!email&&email===viewer.email,kind=!email?'none':mine?'mine':role==='admin'?'admin':'seller';
+ return viewer.role==='admin'||mine?{assignedUserEmail:email,assigneeName:name,mine,assigneeKind:kind}:{assignedUserEmail:null,assigneeName:null,mine,assigneeKind:kind};
+}
+
 async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise<WorkData> {
  if(input.responsible&&input.responsible!==user.email&&user.role!=='admin')throw new CrmForbidden('Solo un administrador puede ver las tareas de otras personas.');
  if(input.accountId){
@@ -67,7 +74,7 @@ async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise
  let filtered=input.filter==='done'?base.where('t.status','=','completed'):base.where('t.status','=','pending');
  if(input.filter==='general')filtered=filtered.where('t.accountId','is',null);
  if(input.filter==='with_business')filtered=filtered.where('t.accountId','is not',null);
- const select=filtered.leftJoin('users as u','u.email','t.assignedUserEmail').selectAll('t').select(['a.nombre as accountName','a.ciudad as city','a.noAnswerStreak','u.displayName as assigneeName',
+ const select=filtered.leftJoin('users as u','u.email','t.assignedUserEmail').selectAll('t').select(['a.nombre as accountName','a.ciudad as city','a.noAnswerStreak','u.displayName as assigneeName','u.role as assigneeRole',
   sql<string>`(t.created_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date::text`.as('createdDay'),
   sql<string>`(SELECT count(*) FROM crm_task_postponements p WHERE p.task_id=t.id)`.as('postponedCount')]);
  let rows,total=0,page=input.page,pageSize=LIST_PAGE_SIZE,extra:Partial<WorkData>={};
@@ -85,7 +92,7 @@ async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise
   return {id:String(row.id),accountId,accountCode:accountId?businessCode(accountId):null,accountName:row.accountName??null,city:row.city??null,title:row.title,description:row.description,typeId:row.typeId,
    dueDate,dueAt:row.dueAt,status:row.status,kind:row.kind,origin:row.origin,fromAdmin:row.origin==='admin',automatic:row.origin==='automatic',
    context:taskContext({kind:row.kind,noAnswerStreak:row.noAnswerStreak??0,createdDay:row.createdDay}),bucket:row.status==='pending'?taskBucketFor({dueDate,dueAt:row.dueAt,today,now}):null,
-   assignedUserEmail:row.assignedUserEmail,assigneeName:row.assigneeName??null,mine:row.assignedUserEmail===user.email,completedAt:row.completedAt,result:row.result,updatedAt:row.updatedAt,postponedCount:Number(row.postponedCount)};
+   ...assigneeFields({viewer:user,email:row.assignedUserEmail,name:row.assigneeName??null,role:row.assigneeRole??null}),completedAt:row.completedAt,result:row.result,updatedAt:row.updatedAt,postponedCount:Number(row.postponedCount)};
  });
  const [types,assignableUsers]=await Promise.all([
   db.selectFrom('crmWorkTypes').selectAll().orderBy('name').execute(),
@@ -146,6 +153,16 @@ async function resolveAssignees(trx:Trx,{user,assignees}:{user:Actor;assignees:s
  return unique;
 }
 
+/**
+ * Owner decision N14: a task about a business goes only to its effective responsible (the original owner too while referred) or to the
+ * acting admin herself; never to «Todos los vendedores». 400 with a Spanish message otherwise. General tasks are not checked here.
+ */
+function assertBusinessTaskAssignees({user,account,assignees}:{user:Actor;account:AccountRow;assignees:readonly string[]|'all_sellers'}):void {
+ if(assignees==='all_sellers')throw new WorkflowError(BUSINESS_TASK_ALL_SELLERS_MESSAGE,400,'TASK_ASSIGNEE_NOT_RESPONSIBLE');
+ const allowed=businessTaskAssignees({account,actor:user});
+ if(assignees.some(email=>!allowed.includes(email)))throw new WorkflowError(BUSINESS_TASK_ASSIGNEE_MESSAGE,400,'TASK_ASSIGNEE_NOT_RESPONSIBLE');
+}
+
 /** A timed task: the instant has to fall on the chosen Argentine day. */
 function dueInstant({dueDate,dueAt}:{dueDate:string;dueAt?:string|null}):Date|null {
  const instant=dueAt?new Date(dueAt):null;
@@ -169,11 +186,13 @@ async function createTasks(trx:Trx,user:Actor,input:Extract<WorkMutation,{action
   if(!account)throw new WorkflowError('No encontramos ese negocio.',404);
   if(user.role==='admin'){if(account.mergedIntoId)throw new CrmForbidden('Este negocio se fusionó con otro. Abrí el negocio que quedó.');assertAccountReadable(user,account);}
   else assertAccountWritable(user,account);
+  if(input.assignees==='all_sellers')assertBusinessTaskAssignees({user,account,assignees:'all_sellers'});
  }
  const today=localDay();
  if(input.dueDate<today)throw new WorkflowError('Elegí hoy o una fecha posterior.',400);
  const dueAt=dueInstant(input);
  const assignees=await resolveAssignees(trx,{user,assignees:input.assignees});
+ if(account)assertBusinessTaskAssignees({user,account,assignees});
  const batchId=assignees.length>1?randomUUID():null;
  const ids:string[]=[];
  for(const [index,assignee] of assignees.entries()){
@@ -199,7 +218,7 @@ async function editTask(trx:Trx,user:Actor,input:Extract<WorkMutation,{action:'t
  let assignee=task.assignedUserEmail,origin=task.origin;
  if(input.assignees!==undefined){
   if(input.assignees==='all_sellers'||input.assignees.length!==1)throw new WorkflowError('Al editar, la tarea queda para una sola persona.',400);
-  if(input.assignees[0]!==task.assignedUserEmail){assertAdmin({user,message:'Solo un administrador puede cambiar a quién le toca una tarea.'});assignee=input.assignees[0]!;await assertActiveAssignee(trx,{next:assignee,previous:task.assignedUserEmail});if(task.origin!=='automatic')origin=assignee===user.email?'self':'admin';}
+  if(input.assignees[0]!==task.assignedUserEmail){assertAdmin({user,message:'Solo un administrador puede cambiar a quién le toca una tarea.'});assignee=input.assignees[0]!;if(account)assertBusinessTaskAssignees({user,account,assignees:[assignee]});await assertActiveAssignee(trx,{next:assignee,previous:task.assignedUserEmail});if(task.origin!=='automatic')origin=assignee===user.email?'self':'admin';}
  }
  const fields={title:input.title,description:input.description||null,dueDate:input.dueDate,dueAt,assignedUserEmail:assignee,origin};
  if(!sameTaskVersion(task.updatedAt,input.expectedUpdatedAt)){

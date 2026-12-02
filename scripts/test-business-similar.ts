@@ -68,6 +68,11 @@ try{
  const byInstagram=expectStatus(await search(seller,`@${word.toLowerCase()}.cabanas`),200,'instagram');
  assert.deepEqual(byInstagram.candidates.map(c=>[c.id,c.reason,c.relation]),[[orphan,'instagram','unassigned']]);
  assert.equal(byInstagram.blocked,true);
+ // Owner decision N1 (review): step 1 now sends the chosen city; phone and Instagram still block when it is a DIFFERENT city.
+ const phoneElsewhere=expectStatus(await search(other,'+54 9 3447 42-1180','Paraná'),200,'phone, other city');
+ assert.equal(phoneElsewhere.candidates.find(c=>c.id===mine)?.reason,'phone');assert.equal(phoneElsewhere.blocked,true,'a phone match blocks in any city');
+ const instagramElsewhere=expectStatus(await search(seller,`@${word.toLowerCase()}.cabanas`,'Colón'),200,'instagram, other city');
+ assert.equal(instagramElsewhere.candidates.find(c=>c.id===orphan)?.reason,'instagram');assert.equal(instagramElsewhere.blocked,true,'an Instagram match blocks in any city');
  assert.equal(expectStatus(await search(seller,`Camping ${word} Viejo`),200,'archived').candidates.find(c=>c.id===archived)?.relation,'archived');
 
  // WhatsApp and email (new) block in any city and say what matched.

@@ -21,7 +21,7 @@ import { CrmEmptyState } from '../components/ui/CrmEmptyState';
 import { InboxConversation, type ConversationAction } from '../components/inbox/InboxConversation';
 import { InboxBusinessPanel } from '../components/inbox/InboxBusinessPanel';
 import { inboxDateLabel, type InboxBusinessRow, type InboxChannel, type InboxPage } from '../components/inbox/inboxTypes';
-import { mainPersonLabel } from '../helpers/businessRecord';
+import { mainPersonLabel, recordChannelState } from '../helpers/businessRecord';
 import { formatTime, relativeAgo } from '../helpers/crmDates';
 import styles from '../components/inbox/Inbox.module.css';
 
@@ -104,7 +104,7 @@ export default function InboxPage() {
     </section>
     {opened?.action.kind === 'new_message' && <PickBusinessComposer admin={admin} onClose={close}/>}
     {opened && 'detail' in opened && (() => { const { action, detail } = opened, account = detail.account, business = { id: String(account.id), code: account.code, name: account.nombre };
-      if (action.kind === 'register') return <RegisterCommunicationDialog target={{ ...business, person: mainPersonLabel({ contacts: detail.contacts }), status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={action.openedFrom} onClose={close}/>;
+      if (action.kind === 'register') { const channels = recordChannelState({ account, contacts: detail.contacts }); return <RegisterCommunicationDialog target={{ ...business, person: mainPersonLabel({ contacts: detail.contacts }), status: account.status, verified: account.verified, noAnswerStreak: account.noAnswerStreak }} openedFrom={action.openedFrom} phoneless={!!channels.whatsapp && !!channels.call} instagram={!channels.instagram} onClose={close}/>; }
       if (action.kind === 'note') return <BusinessNoteDialog target={business} onClose={close}/>;
       if (action.kind === 'task') return <NewTaskDialog admin={admin} selfEmail={selfEmail} users={[]} initialBusiness={business} onClose={close}/>;
       if (action.kind === 'call') return <CallDialog name={account.nombre} code={account.code} phones={callablePhones({ account, contacts: detail.contacts })} onClose={close} onRegister={() => setOpened({ action: { kind: 'register', openedFrom: 'call' }, detail })}/>;

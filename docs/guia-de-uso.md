@@ -151,11 +151,11 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Cuándo usarlo:** Cuando conocés un negocio que no está en el CRM.
 
 1. Tocá «Agregar negocio» en «Mis negocios», en «Inicio» o con Ctrl+K. Se abre «Primero buscamos si ya está cargado».
-2. Escribí el nombre, el teléfono, el Instagram o el email. El CRM busca negocios parecidos mientras escribís.
+2. Escribí el nombre, el teléfono, el Instagram o el email, y elegí la «Ciudad». El CRM busca negocios parecidos mientras escribís; con la ciudad ya te avisa si hay uno con un nombre casi igual en la misma ciudad.
 3. Si el negocio ya es tuyo, tocá «Abrir». Si lo tiene otra persona, tocá «Pedir que me lo pasen». Si no tiene responsable o está archivado, tocá «Pedir que me lo asignen». Un admin decide y te avisa en «Inicio».
 4. Si no lo podés crear, el aviso dice con qué negocio choca (nombre, código y ciudad) y qué coincide: el mismo teléfono, WhatsApp, Instagram o email, o un nombre casi igual en la misma ciudad (en la fila se ve cuánto se parece, por ejemplo “95% parecido”). Si es el mismo negocio, pedilo con el botón de la fila.
-5. Si es otro negocio, tocá «Es otro negocio, pedirle al admin». Si todavía no cargaste los datos, se abre el formulario: completalo y tocá «Pedirle al admin». Un admin revisa y, si es otro, lo crea a tu nombre y te avisa en «Inicio».
-6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». Completá nombre, ciudad y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Cargo (opcional)», elegido de la lista.
+5. Si es otro negocio, tocá «Es otro negocio, pedirle al admin». Si todavía no cargaste los datos, se abre el formulario: completalo y tocá «Pedirle al admin». Se abre «¿Por qué es otro negocio?»: si querés, contá la diferencia (otra dirección, otro dueño…) y tocá «Enviar». Un admin revisa y, si es otro, lo crea a tu nombre y te avisa en «Inicio».
+6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». La ciudad que elegiste ya viene cargada; completá nombre y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Cargo (opcional)», elegido de la lista.
 7. Tocá «Crear negocio». Se abre la ficha del negocio nuevo.
 
 **Qué queda al terminar:** El negocio queda a tu nombre, en estado Nuevo y Verificado, sin repetir uno que ya existía.
@@ -176,7 +176,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Cuándo usarlo:** Cuando el CRM no te deja crear un negocio o te muestra negocios parecidos.
 
-1. Al agregar un negocio, el CRM lo compara con todos los negocios cargados, incluidos los archivados. No mira la Papelera.
+1. Al agregar un negocio, el CRM lo compara con todos los negocios cargados, incluidos los archivados. No mira la Papelera. En el primer paso te pide el nombre (o el teléfono o el Instagram) y la ciudad, así el aviso aparece antes de completar el formulario.
 2. Datos de contacto: si el teléfono, el WhatsApp, el Instagram o el email son iguales a los de otro negocio (o de una persona de ese negocio), no lo podés crear, sea de la ciudad que sea. El aviso dice “Mismo teléfono”, “Mismo WhatsApp”, “Mismo Instagram” o “Mismo email”.
 3. Los teléfonos se comparan solo por sus números: “03447-421180” y “+54 9 3447 42-1180” son el mismo. El email se compara sin mayúsculas y el Instagram por el usuario, aunque lo pegues como link o con @.
 4. Nombre: el CRM calcula cuánto se parecen los dos nombres, de 0 a 100, y lo muestra como “NN% parecido”. Si llega a 85 y el negocio está en la misma ciudad, no lo podés crear. Si es de otra ciudad, o se parece menos, solo aparece en la lista para que lo revises.
@@ -194,7 +194,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Tené en cuenta:**
 
-- Si te frena pero es otro negocio, usá «Es otro negocio, pedirle al admin». Si el que te frena es un negocio No contactar con el mismo teléfono, no se puede pedir.
+- Si te frena pero es otro negocio, usá «Es otro negocio, pedirle al admin» y, si querés, contá por qué es otro: el admin lo lee en el pedido. Si el que te frena es un negocio No contactar con el mismo teléfono, no se puede pedir.
 - El aviso nunca muestra quién es el responsable del otro negocio.
 
 **Dónde ir:** Agregar negocio (/accounts/new)
@@ -257,7 +257,7 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 **Cuándo usarlo:** Cada vez que hablaste, le escribiste o intentaste contactar a un negocio.
 
 1. En la ficha tocá «Registrar comunicación». También está en la «Bandeja» y en el panel del script de WhatsApp.
-2. «¿Cómo fue?»: elegí «En persona», «Llamada», «WhatsApp» u «Otro».
+2. «¿Cómo fue?»: elegí «En persona», «Llamada», «WhatsApp», «Instagram» u «Otro». Si el negocio no tiene teléfono pero sí Instagram, «Instagram» ya viene elegido.
 3. «¿Qué pasó?»: elegí «No atendió», «Hablamos», «Le interesa», «No le interesa» o «Vendido».
 4. Según lo que pasó, el CRM te pregunta cuándo seguir: por ejemplo «¿Cuándo volvés a intentar?» con «Hoy más tarde», «Mañana» o «En 2 días», o «¿Cuándo lo volvés a contactar?» con «En 3 días», «En 1 semana» o «En 2 semanas». Con «Elegir…» marcás otro día.
 5. Si querés, escribí una «Nota (opcional)» y tocá «Guardar».
@@ -344,7 +344,7 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 **Cuándo usarlo:** Cuando un negocio pide que no lo contacten más.
 
 1. En la ficha abrí «Más acciones» y tocá «Pidió no ser contactado».
-2. El negocio queda con la marca «No contactar»: no se le pueden mandar mensajes ni registrar comunicaciones.
+2. El negocio queda con la marca «No contactar»: no se le pueden mandar mensajes ni registrar comunicaciones. Sí podés seguir agregando notas: una nota no es un contacto.
 3. Solo un admin puede quitar la marca.
 
 **Qué queda al terminar:** Nadie del equipo vuelve a contactar a un negocio que pidió que no lo hagan.
@@ -584,6 +584,11 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 3. Completá la tarea y guardá. Se crea una tarea separada para cada persona elegida.
 
 **Qué queda al terminar:** A cada vendedor le aparece la tarea con la marca «Del admin».
+
+**Tené en cuenta:**
+
+- Una tarea sobre un negocio es solo para su responsable (si está derivado, para su dueño original) o para vos. Al elegir el negocio, el responsable ya viene marcado y no aparece «Todos los vendedores».
+- Para varias personas o para «Todos los vendedores», marcá «Tarea general (sin negocio)».
 
 **Dónde ir:** Abrir Mis tareas (/tasks)
 

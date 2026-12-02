@@ -81,14 +81,14 @@ const CHANNEL_NAMES:Readonly<Record<string,string>>={whatsapp:'WhatsApp',email:'
 /** «WhatsApp», «email», «Instagram». */
 export const channelName=(channel:string):string=>CHANNEL_NAMES[channel]??channel;
 
-const HOW_TITLES:Readonly<Record<CommunicationHow,string>>={in_person:'Fuiste en persona',call:'Llamaste',whatsapp:'Hablaron por WhatsApp',other:'Otro contacto'};
+const HOW_TITLES:Readonly<Record<CommunicationHow,string>>={in_person:'Fuiste en persona',call:'Llamaste',whatsapp:'Hablaron por WhatsApp',instagram:'Hablaron por Instagram',other:'Otro contacto'};
 /** Icon family of a timeline entry (CSS tone). */
 export type TimelineTone='whatsapp'|'email'|'instagram'|'visit'|'call'|'note'|'system'|'other';
 /** What one timeline row shows. `bubble` is a message text («in» = received). Admin names never appear (the server already masks them). */
 export type TimelineLine={tone:TimelineTone;title:string;tag:string|null;tagTone:'plain'|'status';subtitle:string|null;text:string|null;bubble:'in'|'out'|null};
 
 const channelTone=(channel:string):TimelineTone=>channel==='whatsapp'?'whatsapp':channel==='email'?'email':channel==='social'||channel==='instagram'?'instagram':'other';
-const howTone:Readonly<Record<CommunicationHow,TimelineTone>>={in_person:'visit',call:'call',whatsapp:'whatsapp',other:'other'};
+const howTone:Readonly<Record<CommunicationHow,TimelineTone>>={in_person:'visit',call:'call',whatsapp:'whatsapp',instagram:'instagram',other:'other'};
 
 /** Origin line of a status change (spec 111 §Ficha, Historia). */
 export function statusOriginLabel({origin,actorName,reason}:{origin:'automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected';actorName?:string|null;reason?:string|null}):string {

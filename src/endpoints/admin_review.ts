@@ -7,7 +7,7 @@ import {lockAccounts} from '../helpers/crmPermissions';
 import {setWorkActor} from '../helpers/workAudit';
 import {businessCode,cancelSaleReviewTasks,decideSale,effectiveOwnerEmail} from '../helpers/businessWorkflow';
 import {approveBusinessRequest,rejectBusinessRequest} from '../helpers/businessRequests';
-import {newBusinessDraftSchema} from './business_requests.schema';
+import {storedNewBusinessSchema} from './business_requests.schema';
 import {loadSellerGroups} from '../helpers/accountSellerGroups';
 import {lastContactLateral} from '../helpers/businessContactSummary';
 import {WorkflowError,assertAdmin,errorJson,jsonResponse} from '../helpers/workflowHttp';
@@ -45,7 +45,7 @@ export async function get(request:Request):Promise<Response> {
    ...sales.map(row=>({at:row.soldAt,item:{kind:'sale' as const,saleId:String(row.id),account:account(row),sellerName:row.displayName??'',soldAt:row.soldAt,rubro:row.tipo}})),
    ...requests.rows.map(row=>{const owner=effectiveOwnerEmail(row),group=groupOf(String(row.accountId));return {at:row.createdAt,item:{kind:'request' as const,requestId:String(row.id),account:account(row),requesterName:row.requesterName??'',ownerName:owner?nameOf.get(owner)??owner:null,
     lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt,
-    requestKind:row.kind,newBusiness:row.kind==='new_business'?newBusinessDraftSchema.safeParse(row.newBusiness).data??null:null}};}),
+    requestKind:row.kind,newBusiness:row.kind==='new_business'?storedNewBusinessSchema.safeParse(row.newBusiness).data??null:null}};}),
    ...reports.map(row=>({at:row.createdAt,item:{kind:'not_exists' as const,reportId:String(row.id),account:account(row),reporterName:row.displayName??'',note:row.note,createdAt:row.createdAt}})),
    ...referrals.rows.map(row=>{const at=row.createdAt??row.updatedAt;return {at,item:{kind:'referral' as const,account:account(row),sellerName:row.sellerName,note:row.note||null,createdAt:at}};}),
   ];

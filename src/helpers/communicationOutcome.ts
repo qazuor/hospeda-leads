@@ -64,7 +64,7 @@ export function dueDateForChoice({choice,today}:{choice:NextChoice;today:string}
 }
 
 /** Title of the automatic «No atendió» task by channel. */
-const noAnswerTitles:Readonly<Record<CommunicationHow,string>>={call:'Volver a llamar',whatsapp:'Volver a escribir',in_person:'Volver a pasar',other:'Volver a contactar'};
+const noAnswerTitles:Readonly<Record<CommunicationHow,string>>={call:'Volver a llamar',whatsapp:'Volver a escribir',instagram:'Volver a escribir por Instagram',in_person:'Volver a pasar',other:'Volver a contactar'};
 
 /** Title and kind of the task an outcome creates (before choosing the date). Every outcome creates one unless step 3 says «Nunca». */
 export function taskForOutcome({outcome,how}:{outcome:CommunicationOutcome;how:CommunicationHow}):{title:string;kind:Exclude<CrmTaskKind,'manual'>} {
@@ -153,6 +153,6 @@ export function soldInfo({today=localDay()}:{today?:string}={}):string {
 }
 
 /** Step 1 default: the channel the dialog was opened from (WhatsApp chat/button, Llamar); none from the general button. */
-export function defaultHow({openedFrom,phoneless=false}:{openedFrom:'whatsapp'|'call'|'general';/** The business has no phone (Instagram or email only): «Otro» is the only fitting channel (smoke N16). */phoneless?:boolean}):CommunicationHow|null {
- return openedFrom==='whatsapp'?'whatsapp':openedFrom==='call'?'call':phoneless?'other':null;
+export function defaultHow({openedFrom,phoneless=false,instagram=false}:{openedFrom:'whatsapp'|'call'|'general';/** The business has no phone (Instagram or email only): «Otro» starts selected (smoke N16). */phoneless?:boolean;/** It has Instagram: with no phone, Instagram starts selected instead of «Otro» (owner decision N16). */instagram?:boolean}):CommunicationHow|null {
+ return openedFrom==='whatsapp'?'whatsapp':openedFrom==='call'?'call':phoneless?(instagram?'instagram':'other'):null;
 }

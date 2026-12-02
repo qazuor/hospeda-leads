@@ -38,8 +38,9 @@ test('a read error offers a retry and keeps the business route',async({page})=>{
 test('a plain success toast leaves on its own',async({page})=>{
  await login({page});const nombre='Toast simple '+Date.now();
  await page.goto('/accounts/new');await page.getByRole('textbox',{name:'Nombre, teléfono o Instagram',exact:true}).fill(nombre);
+ await page.getByRole('combobox',{name:'Ciudad',exact:true}).fill('Colón');await page.keyboard.press('Escape');
  const createNew=page.getByRole('button',{name:/^Crear /});await expect(createNew).toBeEnabled();await createNew.click();
- await page.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await page.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Experiencias');await page.getByRole('button',{name:'Crear negocio',exact:true}).click();
+ await page.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Experiencias');await page.getByRole('button',{name:'Crear negocio',exact:true}).click();
  const toast=page.locator('[data-sonner-toast]').filter({hasText:'Negocio creado'});await expect(toast).toBeVisible();const shown=Date.now();await page.mouse.move(4,4);
  await expect(toast.getByRole('button')).toHaveCount(0);await expect(toast).toHaveCount(0,{timeout:6000});expect(Date.now()-shown).toBeLessThan(6000);
 });

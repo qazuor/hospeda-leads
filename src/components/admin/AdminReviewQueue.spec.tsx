@@ -90,6 +90,9 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   // Arrange
   mocks.get.mockResolvedValue({items:[newBusiness],count:1});mocks.save.mockResolvedValue({ok:true,message:null});
   expect(reviewCardText({item:newBusiness})).toEqual({title:'Pedido de alta',detail:'Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía)'});
+  // Owner decision N2: the seller's «¿Por qué es otro negocio?» shows on the card when she wrote one.
+  const withReason={...newBusiness,newBusiness:{...newBusiness.newBusiness!,reason:'Otra dirección, otro dueño'}};
+  expect(reviewCardText({item:withReason}).detail).toBe('Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía). Por qué: «Otra dirección, otro dueño»');
   mount();
   // Act
   fireEvent.click(await screen.findByRole('button',{name:'Crearlo para Morena'}));

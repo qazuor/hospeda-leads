@@ -72,6 +72,7 @@ describe('timelineLine',()=>{
  it('maps a communication, a referral and a note from the admin',()=>{
   const communication=timelineLine({item:{kind:'communication',how:'call',outcome:'no_answer',note:null,byAdmin:true,actorName:null} as unknown as TimelineItem});
   expect(communication).toMatchObject({tone:'call',title:'Llamaste',subtitle:'Registrado por el admin'});
+  expect(timelineLine({item:{kind:'communication',how:'instagram',outcome:'talked',note:null,byAdmin:false,actorName:'Ana'} as unknown as TimelineItem})).toMatchObject({tone:'instagram',title:'Hablaron por Instagram',tag:'Hablamos'});
   expect(timelineLine({item:{kind:'referral',referred:true} as unknown as TimelineItem}).title).toBe('Derivado al admin');
   expect(timelineLine({item:{kind:'note',body:'Hola',byAdmin:true,authorName:'Leandro'} as unknown as TimelineItem}).subtitle).toBe('Del admin');
  });
