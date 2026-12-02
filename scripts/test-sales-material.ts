@@ -370,6 +370,9 @@ try{
  assert.deepEqual((await sql<{t:string}>`SELECT tgname AS t FROM pg_trigger WHERE tgrelid='crm_sales_material_uploads'::regclass AND NOT tgisinternal ORDER BY 1`.execute(db)).rows.map(r=>r.t),['resource_audit'],'Upload bookkeeping does not bump the live domain');assert(!/(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+crm_document/i.test(migration));
  assert.equal(JSON.parse((await db.selectFrom('appSettings').select('value').where('key','=','crm_communication').executeTakeFirstOrThrow()).value).maxDocumentBytes,2097152);
  assert(requests.some(r=>r.startsWith('HEAD '))&&requests.some(r=>r.startsWith('DELETE ')));
+ // CI fixture for scripts/smoke-resource-persistence.mjs: a business file whose bytes live in the shared database, so the production image can read the exact version created here (sales material bytes sit in the simulated R2, unreachable from the image).
+ {const persistenceAccount=await db.insertInto('crmAccounts').values({nombre:'CI persistence business '+stamp}).returningAll().executeTakeFirstOrThrow();
+ await call(resourcesPost,'resources',admin.cookie,{action:'create',id:randomUUID(),title:'CI persistence fixture',type:'test',accountId:persistenceAccount.id,leadId:null,activityId:null,library:false,categoryId:null,version:{fileData:Buffer.from('%PDF-1.4\nPersistent fixture\n%%EOF').toString('base64'),fileName:'persistent.pdf',mimeType:'application/pdf'}});}
  checks++;
  console.log(`Sales material (spec 89 F1): ${checks} groups passed: permissions, categories, presigned upload, verification and discard, versions, revisions, archive/restore, URLs, covers, automatic covers (spec 95), replaceRemoved and link covers (spec 102), sweep with lock and claim, upload ownership and purpose, archived cover, duplicate create, R2 outage and sweep races, missing R2, search, legacy library and journal`);
 }finally{
