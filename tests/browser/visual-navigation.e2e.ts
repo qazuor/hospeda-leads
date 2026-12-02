@@ -12,6 +12,8 @@ for(const width of [320,390,1024,1280])test(`app shell navigation and guide rema
    expect(await page.getByRole('banner').evaluate(el=>el.getBoundingClientRect().height)).toBeLessThanOrEqual(70);await expect(page.getByRole('banner')).toContainText('Ayuda');
    const bottom=page.getByRole('navigation',{name:'Navegación inferior'});await expect(bottom).toBeVisible();
    for(const name of ['Hoy','Negocios','Gestiones','Ayuda'])await expect(bottom.getByRole('link',{name,exact:true})).toBeInViewport({ratio:1});
+   // Every item, «Más» included, sits on one row: a fixed column count once pushed «Más» to a second line.
+   expect(new Set(await bottom.locator(':scope > a, :scope > button').evaluateAll(items=>items.map(item=>Math.round(item.getBoundingClientRect().top)))).size).toBe(1);
    await page.screenshot({path:`test-results/mobile-shell-${width}-${dark?'dark':'light'}.png`,animations:'disabled'});
    const more=page.getByRole('button',{name:'Más',exact:true});await expect(more).toBeInViewport({ratio:1});await more.click();const sheet=page.getByRole('dialog',{name:'Otras secciones'});await expect(sheet).toBeVisible();
    await expect(sheet.getByText('Administración',{exact:true})).toBeVisible();for(const name of ['Negocios archivados','Importar CSV','Buscar duplicados','Estadísticas','Configuración','Historial del equipo','Papelera','Mensajes sin asociar'])await expect(sheet.getByRole('link',{name,exact:true})).toBeVisible();
