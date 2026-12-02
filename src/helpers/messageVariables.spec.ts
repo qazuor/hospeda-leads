@@ -130,4 +130,18 @@ describe("message variables", () => {
     expect(() => validateMessageVariables([...defaults, { ...defaults[0] }])).toThrow(/único/);
     expect(() => validateMessageVariables([{ ...defaults[0], key: "dato", source: { kind: "crm", key: "password" } }])).toThrow(/no está permitido/);
   });
+
+  it("drops stored alternatives conditioned on a management type instead of widening them (spec 111)", () => {
+    // Arrange: settings saved before 111; the management-type alternative could never match without managements.
+    const stored = [{ key: "cierre", label: "Cierre", description: "", source: { kind: "text", key: "" }, active: true, alternatives: [
+      { id: "partner", text: "Texto de aliados", conditions: { managementType: "partner" } },
+      { id: "general", text: "Texto general", conditions: {} },
+    ] }];
+    // Act
+    const [variable] = withDefaultMessageVariables(stored);
+    // Assert
+    expect(variable.alternatives.map(alternative => alternative.id)).toEqual(["general"]);
+    expect(variable.alternatives[0].conditions).not.toHaveProperty("managementType");
+    expect(resolveMessageVariables({}, [variable]).cierre).toBe("Texto general");
+  });
 });

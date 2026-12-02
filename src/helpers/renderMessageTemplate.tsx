@@ -14,7 +14,6 @@ export type TemplateContext={
   hospeda_url?:unknown;
   sender?:unknown;
   sender_short?:unknown;
-  managementType?:unknown;
   commercialProfile?:unknown;isClient?:unknown;purpose?:unknown;channel?:unknown;contact_first?:unknown;__seed?:unknown;__previousPicks?:Record<string,string>;__chosenPicks?:Record<string,string>;
 };
 
