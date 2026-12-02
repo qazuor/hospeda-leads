@@ -41,8 +41,10 @@
  .header h1{font-size:22px}.headerActions{display:none}
  .mobileControls{display:flex;flex-direction:column;gap:10px}.mobileControls .searchBox{max-width:none;flex:none}
  .chipsScroll{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}.chipsScroll::-webkit-scrollbar{display:none}
+ /* U-30: every control of Negocios on a phone is a 44px target. */
+ .chipsScroll .chip{height:44px}
  .sortRow{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--muted-foreground)}
- .sortButton{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--card);font:inherit;font-weight:700;font-size:13px;color:var(--foreground);cursor:pointer}
+ .sortButton{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--card);font:inherit;font-weight:700;font-size:13px;color:var(--foreground);cursor:pointer}
  .cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
  .card{display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:14px}
  .cardLink{color:var(--foreground);text-decoration:none;display:flex;flex-direction:column;gap:4px}.cardLink .tags{margin-top:6px}
