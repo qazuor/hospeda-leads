@@ -75,9 +75,9 @@ test('phones: Negocios controls are 44px and editors are bottom sheets with the 
  const id=await first.getAttribute('data-business-id');await page.goto('/accounts/'+id);
  await page.getByRole('tab',{name:'Datos',exact:true}).click();await page.getByRole('region',{name:'Datos',exact:true}).getByRole('button',{name:'Editar',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Datos del negocio',exact:true});await expect(dialog).toBeVisible();
  const frame=(await dialog.boundingBox())!;expect(frame).toMatchObject({x:0,width:390});expect(frame.y+frame.height).toBeCloseTo(844,0);expect(frame.height).toBeLessThanOrEqual(844);
- const name=dialog.getByRole('textbox',{name:'Negocio',exact:true});await expect(name).toBeVisible();await name.fill('');
+ const name=dialog.getByRole('textbox',{name:'Nombre del negocio',exact:true});await expect(name).toBeVisible();await name.fill('');
  await dialog.locator('form').evaluate(form=>(form as HTMLFormElement).requestSubmit());
  const message=dialog.getByText('Completá este dato.');await expect(message).toBeVisible();
  await expect(name).toHaveAttribute('aria-describedby',await message.getAttribute('id')??'');
- await expect(dialog.getByRole('textbox',{name:'Negocio',exact:true}),'the error text is not part of the accessible name').toHaveCount(1);
+ await expect(dialog.getByRole('textbox',{name:'Nombre del negocio',exact:true}),'the error text is not part of the accessible name').toHaveCount(1);
 });
