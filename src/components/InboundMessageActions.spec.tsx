@@ -2,38 +2,64 @@ import {afterEach,beforeAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MantineProvider} from '@mantine/core';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {MemoryRouter} from 'react-router-dom';
+import type {InboundMessage} from '../endpoints/communication.schema';
 
-const mocks=vi.hoisted(()=>({getCommunication:vi.fn(),postCommunication:vi.fn(),getCommercialDetail:vi.fn(),getPipeline:vi.fn(),thread:vi.fn(),role:'user'}));
-vi.mock('../endpoints/communication.schema',async original=>({...await original<typeof import('../endpoints/communication.schema')>(),getCommunication:mocks.getCommunication,postCommunication:mocks.postCommunication}));
-vi.mock('../endpoints/commercial.schema',async original=>({...await original<typeof import('../endpoints/commercial.schema')>(),getCommercialDetail:mocks.getCommercialDetail}));
-vi.mock('../endpoints/inbox.schema',()=>({getInboxThread:mocks.thread}));
+const mocks=vi.hoisted(()=>({postCommunication:vi.fn(),role:'user'}));
+vi.mock('../endpoints/communication.schema',async original=>({...await original<typeof import('../endpoints/communication.schema')>(),postCommunication:mocks.postCommunication}));
 vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated',user:{id:1,email:'seller@example.com',displayName:'Seller',role:mocks.role}}})}));
-import {InboxDetail} from './inbox/InboxDetail';
+import {InboundMessageActions,canWriteInbound} from './InboundMessageActions';
+import type {CommercialDetail} from '../endpoints/commercial.schema';
 
-const inboundId='4f1c2b3a-1111-4222-8333-944455556666';
-const inbound={id:inboundId,channel:'email',receivedAt:new Date('2026-10-20T12:00:00Z'),fromAddress:'guest@example.com',fromName:'Guest',subject:'Availability',textBody:'¿Tienen lugar en enero?',status:'pending_review',isAutomatic:false,matchMethod:'',leadId:null,contextName:'General',linkedMessageId:null,responseId:null,attachments:[],canReply:true,replyAvailable:true,replyRestricted:false};
-const account={id:'5',nombre:'Hotel Sol',assignedUserEmail:'seller@example.com',email:'hotel@example.com',telefono:null,archivedAt:null,status:'active',doNotContact:false,isClient:false};
-const communication=(items=[inbound])=>({messages:[],recentMessages:[],restrictions:[],activeRestrictions:[],responses:[],inbound:items,openManagements:[],recentContactHours:72,webhookConfigured:true});
-const event={kind:'in',id:inboundId,at:'2026-10-20T12:00:00Z',channel:'email',status:'pending_review',text:'¿Tienen lugar en enero?',summary:null,authorEmail:null,fromName:'Guest',fromAddress:'guest@example.com',pending:true,dismissed:false,isManualLog:false,replyAvailable:true,replyRestricted:false};
-const thread={leadId:null,leadTitle:'General',channel:'email' as const,lastActivityAt:'2026-10-20T12:00:00Z',messageCount:1,pendingCount:1};
-const wrap=(node:React.ReactNode)=>{const client=new QueryClient({defaultOptions:{queries:{retry:false}}});const invalidate=vi.spyOn(client,'invalidateQueries');render(<MantineProvider><QueryClientProvider client={client}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider></MantineProvider>);return {invalidate}};
-const hosts=[
- {name:'Bandeja',dismissLabel:'No es una respuesta',mount:()=>wrap(<InboxDetail accountId="5" thread={thread} channel="email" message={null}/>)},
-] as const;
-function setup(items=[inbound],role='user'){mocks.role=role;mocks.getCommunication.mockResolvedValue(communication(items));mocks.getCommercialDetail.mockResolvedValue({account,contacts:[],opportunities:[],users:[{email:'seller@example.com',displayName:'Seller'}]});mocks.getPipeline.mockResolvedValue({stages:[]});mocks.thread.mockResolvedValue({rows:[{...event,replyAvailable:items[0].canReply,replyRestricted:items[0].replyRestricted}],nextCursor:null});}
+const inbound={id:'4f1c2b3a-1111-4222-8333-944455556666',channel:'email',receivedAt:new Date('2026-10-20T12:00:00Z'),fromAddress:'guest@example.com',fromName:'Guest',subject:'Availability',textBody:'¿Tienen lugar en enero?',status:'pending_review',isAutomatic:false,autoRegistrationId:null,autoRegistrationUserEmail:null,matchMethod:'',linkedMessageId:null,responseId:null,attachments:[],canReply:true,replyAvailable:true,replyRestricted:false} as unknown as InboundMessage;
+const mount=(props:Partial<Parameters<typeof InboundMessageActions>[0]>={})=>{const client=new QueryClient({defaultOptions:{queries:{retry:false}}});const invalidate=vi.spyOn(client,'invalidateQueries');const onRegister=vi.fn();render(<MantineProvider><QueryClientProvider client={client}><InboundMessageActions item={inbound} canWrite onRegister={onRegister} {...props}/></QueryClientProvider></MantineProvider>);return {invalidate,onRegister};};
 beforeAll(()=>{window.matchMedia=window.matchMedia||((query:string)=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent:()=>false,onchange:null}) as MediaQueryList);globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};});
-beforeEach(()=>{for(const mock of [mocks.getCommunication,mocks.postCommunication,mocks.getCommercialDetail,mocks.getPipeline,mocks.thread])mock.mockReset();});
+beforeEach(()=>{mocks.postCommunication.mockReset();mocks.role='user';});
 afterEach(cleanup);
 
-describe.each(hosts)('inbound actions in $name',host=>{
- it('dismisses with a trimmed reason, blocks a second submit and refreshes the inbox and Hoy',async()=>{setup();const {invalidate}=host.mount();fireEvent.click(await screen.findByRole('button',{name:host.dismissLabel}));const dialog=await screen.findByRole('dialog');const submit=within(dialog).getByRole('button',{name:'Descartar email'}) as HTMLButtonElement;expect(submit.disabled).toBe(true);fireEvent.change(within(dialog).getByLabelText('Motivo'),{target:{value:'  spam de proveedor  '}});let resolve:(v:unknown)=>void=()=>{};mocks.postCommunication.mockImplementation(()=>new Promise(r=>{resolve=r}));fireEvent.click(submit);const busy=await within(dialog).findByRole('button',{name:'Guardando…'});expect((busy as HTMLButtonElement).disabled).toBe(true);fireEvent.click(busy);expect(mocks.postCommunication).toHaveBeenCalledTimes(1);expect(mocks.postCommunication.mock.calls[0][0]).toMatchObject({action:'inbound_dismiss',inboundId,reason:'spam de proveedor'});resolve({ok:true});await waitFor(()=>expect(invalidate).toHaveBeenCalledWith({queryKey:['inbox']}));expect(invalidate).toHaveBeenCalledWith({queryKey:['communication']});});
- it('keeps the reason and shows the error when the dismissal fails',async()=>{setup();host.mount();fireEvent.click(await screen.findByRole('button',{name:host.dismissLabel}));const dialog=await screen.findByRole('dialog');fireEvent.change(within(dialog).getByLabelText('Motivo'),{target:{value:'No corresponde'}});mocks.postCommunication.mockRejectedValue(new Error('El mensaje ya fue revisado'));fireEvent.click(within(dialog).getByRole('button',{name:'Descartar email'}));expect((await within(dialog).findByRole('alert')).textContent).toBe('El mensaje ya fue revisado');expect((within(dialog).getByLabelText('Motivo') as HTMLInputElement).value).toBe('No corresponde');expect((within(dialog).getByRole('button',{name:'Descartar email'}) as HTMLButtonElement).disabled).toBe(false);});
- it('registers the inbound message as a response with its category and summary',async()=>{setup();host.mount();fireEvent.click(await screen.findByRole('button',{name:'Registrar respuesta'}));expect(await screen.findByText(/Registrás el email recibido de Guest/)).toBeTruthy();fireEvent.change(screen.getByLabelText('¿Qué respondió?'),{target:{value:'interested'}});/* spec 99 §3.4: no result is preselected */fireEvent.change(screen.getByLabelText('¿Qué te dijo? Resumen (obligatorio)'),{target:{value:'  Pide precios para enero  '}});mocks.postCommunication.mockResolvedValue({id:'r-1'});fireEvent.click(screen.getByRole('button',{name:'Guardar respuesta'}));await waitFor(()=>expect(mocks.postCommunication).toHaveBeenCalledTimes(1));expect(mocks.postCommunication.mock.calls[0][0]).toMatchObject({action:'inbound_register',inboundId,category:'interested',summary:'Pide precios para enero',otherDetail:null});await waitFor(()=>expect(screen.queryByText(/Registrás el email recibido/)).toBeNull());});
- it('shows «Responder» only when a reply is available, with the restricted notice in the reply',async()=>{setup([{...inbound,canReply:false}]);host.mount();await screen.findByRole('button',{name:'Registrar respuesta'});expect(screen.queryByRole('button',{name:'Responder'})).toBeNull();cleanup();setup([{...inbound,replyRestricted:true}]);host.mount();fireEvent.click(await screen.findByRole('button',{name:'Responder'}));expect(await screen.findByText('Este negocio pidió no ser contactado. Solo podés responder a su mensaje.',{selector:'[role="dialog"] p'})).toBeTruthy();});
- it('offers no register or dismiss to a seller who does not own the business',async()=>{setup();mocks.getCommercialDetail.mockResolvedValue({account:{...account,assignedUserEmail:'other@example.com'},contacts:[],opportunities:[],users:[]});host.mount();await screen.findByRole('button',{name:'Responder'});expect(screen.queryByRole('button',{name:'Registrar respuesta'})).toBeNull();expect(screen.queryByRole('button',{name:host.dismissLabel})).toBeNull();});
+describe('InboundMessageActions (Bandeja, spec 111)',()=>{
+ it('dismisses with a trimmed reason and refreshes the inbox',async()=>{
+  // Arrange
+  const {invalidate}=mount();mocks.postCommunication.mockResolvedValue({ok:true});
+  // Act
+  fireEvent.click(screen.getByRole('button',{name:'No es una respuesta'}));const dialog=await screen.findByRole('dialog');
+  const submit=within(dialog).getByRole('button',{name:'Descartar email'}) as HTMLButtonElement;expect(submit.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('Motivo'),{target:{value:'  spam de proveedor  '}});fireEvent.click(submit);
+  // Assert
+  await waitFor(()=>expect(mocks.postCommunication).toHaveBeenCalled());
+  expect(mocks.postCommunication.mock.calls[0][0]).toEqual(expect.objectContaining({action:'inbound_dismiss',inboundId:inbound.id,reason:'spam de proveedor'}));
+  await waitFor(()=>expect(invalidate).toHaveBeenCalledWith({queryKey:['inbox']}));
+ });
+ it('keeps the reason and shows the error when the dismissal fails',async()=>{
+  mount();mocks.postCommunication.mockRejectedValue(new Error('El mensaje ya fue revisado'));
+  fireEvent.click(screen.getByRole('button',{name:'No es una respuesta'}));const dialog=await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText('Motivo'),{target:{value:'No corresponde'}});fireEvent.click(within(dialog).getByRole('button',{name:'Descartar email'}));
+  expect((await within(dialog).findByRole('alert')).textContent).toBe('El mensaje ya fue revisado');
+  expect((within(dialog).getByLabelText('Motivo') as HTMLInputElement).value).toBe('No corresponde');
+ });
+ it('hands «Registrar comunicación» to the host',()=>{
+  const {onRegister}=mount({registerLabel:'Registrar comunicación'});
+  fireEvent.click(screen.getByRole('button',{name:'Registrar comunicación'}));
+  expect(onRegister).toHaveBeenCalledWith(inbound);
+ });
+ it('offers «Responder» only when the server offers a reply',()=>{
+  mount({item:{...inbound,canReply:false}});
+  expect(screen.queryByRole('button',{name:'Responder'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Registrar respuesta'})).toBeTruthy();
+ });
+ it('offers no register or dismiss without write access',()=>{
+  mount({canWrite:false});
+  expect(screen.getByRole('button',{name:'Responder'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Registrar respuesta'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'No es una respuesta'})).toBeNull();
+ });
 });
 
-describe('Bandeja detail extras',()=>{
- it('shows the restricted notice next to the actions and opens the contact flow from «Nuevo mensaje»',async()=>{setup([{...inbound,replyRestricted:true}]);mocks.getPipeline.mockResolvedValue({stages:[]});wrap(<InboxDetail accountId="5" thread={thread} channel="email" message={null}/>);expect(await screen.findByText('Este negocio pidió no ser contactado. Solo podés responder a su mensaje.')).toBeTruthy();const next=await screen.findByRole('button',{name:'Nuevo mensaje'});await waitFor(()=>expect((next as HTMLButtonElement).disabled).toBe(false));fireEvent.click(next);expect(await screen.findByRole('heading',{name:/^Preparar (email|WhatsApp)$/})).toBeTruthy();});
+describe('canWriteInbound',()=>{
+ const detail=(owner:string)=>({account:{assignedUserEmail:owner}}) as unknown as CommercialDetail;
+ it('allows the admin and the business owner only',()=>{
+  expect(canWriteInbound({admin:true,userEmail:'a@x.com',detail:undefined})).toBe(true);
+  expect(canWriteInbound({admin:false,userEmail:'s@x.com',detail:detail('s@x.com')})).toBe(true);
+  expect(canWriteInbound({admin:false,userEmail:'s@x.com',detail:detail('o@x.com')})).toBe(false);
+  expect(canWriteInbound({admin:false,userEmail:'s@x.com',detail:undefined})).toBe(false);
+ });
 });

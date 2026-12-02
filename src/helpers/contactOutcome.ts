@@ -1,4 +1,5 @@
-import type {WorkPurpose} from './nextStep';
+/** Purpose of the work a contact records: commercial or care (spec 104). */
+type WorkPurpose='commercial'|'care';
 
 /**
  * Message statuses that record a real contact or attempt, so the seller can say "¿Cómo salió?" (decision 2B).
