@@ -30,7 +30,8 @@ try{
  {const other=await db.insertInto('users').values({email:`quality-other-${stamp}@example.com`,displayName:'Quality other',role:'user'}).returningAll().executeTakeFirstOrThrow();await db.insertInto('userPasswords').values({userId:other.id,passwordHash:'test-only'}).execute();
   const source=await db.insertInto('crmAccounts').values({nombre:'Task merge source '+stamp,assignedUserEmail:other.email}).returningAll().executeTakeFirstOrThrow(),destination=await db.insertInto('crmAccounts').values({nombre:'Task merge destination '+stamp,assignedUserEmail:user.user.email}).returningAll().executeTakeFirstOrThrow();
   const task=async(title:string,assignedUserEmail:string,status='pending')=>String((await db.insertInto('crmTasks').values({accountId:String(source.id),title,typeId:'followup',assignedUserEmail,dueDate:'2027-09-01' as never,status,completedAt:status==='completed'?new Date():null} as never).returning('id').executeTakeFirstOrThrow()).id);
-  const sellerTask=await task('Seller pending '+stamp,other.email),adminTask=await task('Admin pending '+stamp,admin.user.email),doneTask=await task('Seller done '+stamp,other.email,'completed');
+  const third=await db.insertInto('users').values({email:`quality-third-${stamp}@example.com`,displayName:'Quality third',role:'user'}).returningAll().executeTakeFirstOrThrow();
+  const sellerTask=await task('Seller pending '+stamp,other.email),adminTask=await task('Admin pending '+stamp,admin.user.email),doneTask=await task('Seller done '+stamp,other.email,'completed'),thirdTask=await task('Third seller pending '+stamp,third.email);
   const preview=await mutation<MergePreview>({action:'merge_preview',sourceId:String(source.id),destinationId:String(destination.id)});
   await mutation({action:'merge_confirm',sourceId:String(source.id),destinationId:String(destination.id),token:preview.token,selections:Object.fromEntries(businessFields.map(f=>[f,'destination'])),reason:'Mismo negocio revisado',confirm:true});
   const owners=Object.fromEntries((await db.selectFrom('crmTasks').select(['id','assignedUserEmail','accountId']).where('id','in',[sellerTask,adminTask,doneTask]).execute()).map(row=>[String(row.id),row]));
@@ -38,6 +39,19 @@ try{
   assert.equal(owners[adminTask]!.assignedUserEmail,admin.user.email,'An admin keeps her own task');
   assert.equal(owners[doneTask]!.assignedUserEmail,other.email,'Completed tasks keep their history');
   for(const id of [sellerTask,adminTask,doneTask])assert.equal(String(owners[id]!.accountId),String(destination.id));
+  assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',thirdTask).executeTakeFirstOrThrow()).assignedUserEmail,third.email,'A third seller keeps her task');
+  // The move is journaled by the crm_task_audit trigger with the merging admin as actor, and the new assignee gets a task notice.
+  const moves=await db.selectFrom('crmWorkJournal').select(['actorEmail','afterValue']).where('entity','=','crm_tasks').where('entityId','=',sellerTask).where('action','=','UPDATE').execute();
+assert.ok(moves.some(row=>row.actorEmail===admin.user.email&&(row.afterValue as {assignedUserEmail?:string}).assignedUserEmail===user.user.email),'task move journaled');
+  assert.ok(await db.selectFrom('crmNotices').select('id').where('userEmail','=',user.user.email).where('kind','=','task_assigned').executeTakeFirst(),'new assignee notified');
+ }
+ // Review of bc0f83ee: a destination without an active responsible hands the source's pending seller tasks to the merging admin.
+ {const seller2=await db.insertInto('users').values({email:`quality-src2-${stamp}@example.com`,displayName:'Quality src2',role:'user'}).returningAll().executeTakeFirstOrThrow();await db.insertInto('userPasswords').values({userId:seller2.id,passwordHash:'test-only'}).execute();
+  const source=await db.insertInto('crmAccounts').values({nombre:'Orphan merge source '+stamp,assignedUserEmail:seller2.email}).returningAll().executeTakeFirstOrThrow(),destination=await db.insertInto('crmAccounts').values({nombre:'Orphan merge destination '+stamp,assignedUserEmail:null}).returningAll().executeTakeFirstOrThrow();
+  const orphan=String((await db.insertInto('crmTasks').values({accountId:String(source.id),title:'Orphan pending '+stamp,typeId:'followup',assignedUserEmail:seller2.email,dueDate:'2027-09-01' as never} as never).returning('id').executeTakeFirstOrThrow()).id);
+  const preview=await mutation<MergePreview>({action:'merge_preview',sourceId:String(source.id),destinationId:String(destination.id)});
+  await mutation({action:'merge_confirm',sourceId:String(source.id),destinationId:String(destination.id),token:preview.token,selections:Object.fromEntries(businessFields.map(f=>[f,'destination'])),reason:'Mismo negocio revisado',confirm:true});
+  assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',orphan).executeTakeFirstOrThrow()).assignedUserEmail,admin.user.email,'the merging admin receives the task');
  }
  // Linked business merge semantics and review-token membership freshness.
  {const fx=await grouped([{nombre:'Group source '+stamp,assignedUserEmail:user.user.email},{nombre:'Group peer '+stamp,assignedUserEmail:user.user.email}]),dest=await db.insertInto('crmAccounts').values({nombre:'Group destination '+stamp,assignedUserEmail:user.user.email}).returningAll().executeTakeFirstOrThrow();

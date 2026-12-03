@@ -97,8 +97,8 @@ describe('BusinessRecord (desktop)', () => {
     expect(screen.getByText('Este negocio está archivado. Pedile al admin que lo reactive.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Agregar nota' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'WhatsApp' })).toBeNull();
-    const more = screen.queryByRole('button', { name: 'Más acciones' });
-    if (more) { fireEvent.pointerDown(more); fireEvent.click(more); }
+    // Review of bc0f83ee: no guard. The read-only archived record has no «Más acciones» menu at all, so «Derivar al admin» cannot appear.
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).toBeNull();
     expect(screen.queryByText('Derivar al admin')).toBeNull();
   });
 

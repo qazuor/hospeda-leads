@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {editDuplicateBlock,type DuplicateCandidate} from './businessDuplicateMatch';
+import {duplicateFieldKey,editDuplicateBlock,type DuplicateCandidate} from './businessDuplicateMatch';
 
 const candidate=(over:Partial<DuplicateCandidate>):DuplicateCandidate=>({id:'12',code:'H12',name:'Hotel Sol',city:'Colón',relation:'other',score:1,reason:'phone',nameMatch:false,doNotContact:false,...over} as DuplicateCandidate);
 
@@ -17,5 +17,14 @@ describe('editDuplicateBlock (smoke 3 M2)',()=>{
   const result=editDuplicateBlock({candidates:[candidate({id:'20',code:'H20',name:'Posada',reason:'email'}),candidate({})],accountId:'5',admin:true});
   expect(result.blockReason).toBe('“Hotel Sol” (H12, Colón) tiene el mismo teléfono. Revisá el dato o guardalo igual si son negocios distintos.');
   expect(result.candidates.map(c=>c.id)).toEqual(['12','20']);
+ });
+});
+
+describe('duplicateFieldKey (review of bc0f83ee)',()=>{
+ it('treats reformatting as no change',()=>{
+  expect(duplicateFieldKey({key:'email',value:' Hotel@Sol.com '})).toBe(duplicateFieldKey({key:'email',value:'hotel@sol.com'}));
+  expect(duplicateFieldKey({key:'telefono',value:'+54 3447 42-1180'})).toBe(duplicateFieldKey({key:'telefono',value:'543447421180'}));
+  expect(duplicateFieldKey({key:'perfilInstagram',value:'https://www.instagram.com/HotelSol/'})).toBe(duplicateFieldKey({key:'perfilInstagram',value:'@hotelsol'}));
+  expect(duplicateFieldKey({key:'whatsapp',value:'  '})).toBeNull();
  });
 });

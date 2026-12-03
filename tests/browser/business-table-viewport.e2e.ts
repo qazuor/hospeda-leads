@@ -87,16 +87,29 @@ await page.locator('main a[href^="/accounts"]:not([href*="/accounts/"])').first(
  await expect.poll(async()=>table().evaluate(element=>element.scrollTop),{timeout:5000}).toBeGreaterThan(350);
 });
 
-// Smoke 3 m10: at 1024x700 the views and filters fold behind a toggle, so the table starts above the fold.
+// Smoke 3 m10: at 1024x700 the saved views fold behind a toggle, filters stay, so the table starts above the fold.
 test('the advanced table starts above the fold at 1024x700',async({page})=>{
  await stubbedTable({page,width:1024,height:700});
  await page.goto('/accounts');
  const table=page.locator('tbody tr[data-business-id="1"]').locator('xpath=ancestor::table/..');
  await expect(table).toBeVisible();
- const toggle=page.getByRole('button',{name:/^Vistas y filtros/});
+ const toggle=page.getByRole('button',{name:/^Vistas/,exact:false});
  await expect(toggle).toHaveAttribute('aria-expanded','false');
  expect((await table.boundingBox())!.y).toBeLessThan(700-200);
+ // Filters and their applied badges stay visible; the table still ends on screen (its horizontal scrollbar included).
+ await expect(page.getByLabel('Filtros aplicados',{exact:true})).toBeVisible();
+ await expect.poll(async()=>table.evaluate(element=>(element as HTMLElement).style.getPropertyValue('--viewport-fill-height'))).not.toBe('');
+ {const box=(await table.boundingBox())!;expect(box.y+box.height).toBeLessThanOrEqual(700);}
  await toggle.click();
- await expect(page.getByRole('button',{name:'Ocultar vistas y filtros'})).toHaveAttribute('aria-expanded','true');
+ await expect(page.getByRole('button',{name:'Ocultar vistas'})).toHaveAttribute('aria-expanded','true');
 });
 
+
+// Review of bc0f83ee: with the views folded at 1024, selecting a row still shows the bulk actions.
+test('the bulk bar shows at 1024 while the views are folded',async({page})=>{
+ await stubbedTable({page,width:1024,height:700});
+ await page.goto('/accounts');
+ await expect(page.getByRole('button',{name:/^Vistas/,exact:false})).toHaveAttribute('aria-expanded','false');
+ await page.getByRole('checkbox',{name:'Seleccionar Negocio 1',exact:true}).first().check({force:true});
+ await expect(page.getByRole('region',{name:'Modificar negocios seleccionados'})).toBeVisible();
+});

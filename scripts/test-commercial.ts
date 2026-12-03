@@ -278,10 +278,14 @@ try{
   await makeAccount({nombre:`Duplicado ${word} uno`,assignedUserEmail:other.email,telefono:phone,ciudad:'Colón'});
   const mineId=await makeAccount({nombre:`Duplicado ${word} dos`,assignedUserEmail:seller.email,ciudad:'Colón'});
   const blocked=expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone}),409,'edit duplicate seller') as ApiError&{code?:string;confirmable?:boolean;candidates?:unknown[]};
-  assert.equal(blocked.code,'DUPLICATE_BLOCKED');assert.equal(blocked.confirmable,false);assert.match(blocked.error,/^No podés guardarlo: /);assert.doesNotMatch(blocked.error,/cm-other|@example/);
+  assert.equal(blocked.code,'DUPLICATE_BLOCKED');assert.equal(blocked.confirmable,false);
+  // Review of bc0f83ee: the seller's 409 never carries the other seller's name.
+  assert.ok((blocked.candidates??[]).length>0);for(const c of blocked.candidates as Array<Record<string,unknown>>)assert.equal(c.ownerName??null,null,'no ownerName for a seller');assert.doesNotMatch(JSON.stringify(blocked),/cm-other/);assert.match(blocked.error,/^No podés guardarlo: /);assert.doesNotMatch(blocked.error,/cm-other|@example/);
   const adminBlocked=expectStatus(await save(admin,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone}),409,'edit duplicate admin') as ApiError&{confirmable?:boolean};
   assert.equal(adminBlocked.confirmable,true);
   expectStatus(await save(admin,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone,confirmDuplicate:true}),200,'admin saves anyway');
+  // Review of bc0f83ee: the same number written another way is not a change, so it is not re-checked.
+  expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone.replace('+54','+54 ')}),200,'reformatted phone');
   // Saving again without touching the phone never re-checks it.
   expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos editado`,telefono:phone}),200,'unchanged phone');}
 

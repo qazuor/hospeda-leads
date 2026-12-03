@@ -253,6 +253,16 @@ export function similarBusinessesResult({candidates,city}:{candidates:readonly D
 }
 
 /** Result of the duplicate check of a record edit (smoke 3 M2). `candidates`: the other businesses that now share a value. */
+/**
+ * Review of bc0f83ee: comparable form of a contact field for «did the edit change it?»: email without case, phones by their digits,
+ * Instagram by its username. Null when empty.
+ */
+export function duplicateFieldKey({key,value}:{key:'telefono'|'whatsapp'|'email'|'perfilInstagram';value:string|null|undefined}):string|null {
+ const text=value?.trim();if(!text)return null;
+ if(key==='email')return text.toLowerCase();
+ if(key==='perfilInstagram')return normalizeInstagramUsername(text)??text.toLowerCase();
+ return text.replace(/\D/g,'')||text;
+}
 export type EditDuplicateBlock={blocked:boolean;blockReason:string|null;candidates:DuplicateCandidate[]};
 /**
  * Smoke 3 M2: block decision when an edit makes the phone, WhatsApp, Instagram or email equal to another live business. Names never

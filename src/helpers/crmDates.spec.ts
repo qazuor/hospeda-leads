@@ -62,5 +62,10 @@ describe('Argentina date and time formatting',()=>{
  it('formats journal timestamps on the Argentina day and journal DATE fields on their own day (smoke 3 M1)',()=>{
   expect(journalValue('createdAt','2026-12-03T02:30:00.000Z')).toMatch(/^2 de dic\.? de 2026$/);
   expect(journalValue('fechaProximaAccion','2026-12-03')).toMatch(/^3 de dic\.? de 2026$/);
+  // Review of bc0f83ee: a serialized SQL DATE string is a calendar day; legacy «fechaCreacion» keeps its day.
+  expect(isCalendarDayValue('2026-12-03T00:00:00Z')).toBe(true);expect(isCalendarDayValue('2026-12-03T00:00:00.000Z')).toBe(true);
+  expect(formatDate('2026-12-03T00:00:00.000Z')).toMatch(/^3 de dic/);
+  expect(journalValue('fechaCreacion','2026-12-03')).toMatch(/^3 de dic\.? de 2026$/);
+  expect(journalValue('fechaCreacion','2026-12-03T00:00:00.000Z')).toMatch(/^3 de dic\.? de 2026$/);
  });
 });

@@ -25,7 +25,8 @@ export const toDateInput=(value:unknown)=>{
  */
 export const isCalendarDayValue=(value:unknown):boolean=>{
   if(value instanceof Date)return !Number.isNaN(value.getTime())&&value.getUTCHours()===0&&value.getUTCMinutes()===0&&value.getUTCSeconds()===0&&value.getUTCMilliseconds()===0;
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(value??""));
+  // Review of bc0f83ee: the ISO text of a UTC-midnight Date (a serialized SQL DATE) is a calendar day too, like the Date branch.
+  return /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(String(value??""));
 };
 /**
  * Date label. With `withTime` it is the Argentina date and time of an instant. Without it, a calendar day (SQL DATE, `YYYY-MM-DD`)
@@ -97,8 +98,10 @@ export const nextActionInfo=(value:unknown)=>{
 
 export const journalValue=(field:string|null,value:unknown)=>{
   if(value===null||value===undefined||value==="")return "Vacío";
-  if(["fechaCreacion","createdAt","updatedAt"].includes(field??""))return formatDay(value);
-  if(["fechaUltimoContacto","fechaProximaAccion"].includes(field??""))return formatDate(value);
+  if(["createdAt","updatedAt"].includes(field??""))return formatDay(value);
+  // Legacy `lead_journal` text values: `fechaCreacion` came from a SQL DATE, so it takes the calendar-day path (formatDate keeps a
+  // calendar day and still shows an instant on its Argentina day).
+  if(["fechaCreacion","fechaUltimoContacto","fechaProximaAccion"].includes(field??""))return formatDate(value);
   if(field==="clientePotencialRecurrente"){
     if(String(value)==="true")return "Sí";
     if(String(value)==="false")return "No";

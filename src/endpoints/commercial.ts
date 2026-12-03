@@ -19,6 +19,7 @@ import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,setStateChan
 import {endReferral,referBusiness,switchReferralMode} from '../helpers/businessReferral';
 import {saleMarkerEmailSql} from '../helpers/saleMarker';
 import {editDuplicateBlock,findSimilarBusinesses} from '../helpers/businessDuplicates';
+import {duplicateFieldKey} from '../helpers/businessDuplicateMatch';
 import {localDay} from '../helpers/workDates';
 import {WorkflowError,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 import {findNewDncBlocker,findDncPhoneBusinessesForPeople,DNC_DUPLICATE_MESSAGE} from './business_duplicate_check';
@@ -159,10 +160,11 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   const pick=(key:'ciudad'|'telefono'|'email'|'whatsapp'|'perfilInstagram')=>fields[key]===undefined?existing[key]:fields[key]??null;
   if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:pick('ciudad'),telefono:pick('telefono'),email:pick('email'),whatsapp:pick('whatsapp'),perfilInstagram:pick('perfilInstagram')},before:existing,excludeId:input.id}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
   // Smoke 3 M2: a changed phone, WhatsApp, email or Instagram equal to another live business is checked like on creation.
-  const changed=(key:'telefono'|'email'|'whatsapp'|'perfilInstagram')=>{const next=pick(key)?.trim()||null;return next&&next!==(existing[key]?.trim()||null)?next:null;};
+  // Review of bc0f83ee: «changed» compares normalized values (email without case, phone digits, Instagram username), so reformatting is not a change.
+  const changed=(key:'telefono'|'email'|'whatsapp'|'perfilInstagram')=>{const next=pick(key)?.trim()||null;return next&&duplicateFieldKey({key,value:next})!==duplicateFieldKey({key,value:existing[key]})?next:null;};
   const probe={phones:[changed('telefono'),changed('whatsapp')],email:changed('email'),instagram:changed('perfilInstagram')};
   if(probe.phones.some(Boolean)||probe.email||probe.instagram){
-    const {candidates}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user});
+    const {candidates}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user,excludeId:String(input.id)});
     const dup=editDuplicateBlock({candidates,accountId:input.id,admin:user.role==='admin'});
     if(dup.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:user.role==='admin'});
   }

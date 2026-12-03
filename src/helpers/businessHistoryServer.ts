@@ -91,7 +91,10 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
   UNION ALL
   -- Smoke 3 m5: cancelled tasks (archive, trash, No contactar, sale review) with the reason written on them.
   SELECT 'cancelled:'||t.id::text,'task_cancelled',t.updated_at,NULL,jsonb_build_object('taskId',t.id::text,'title',t.title,'reason',t.result)
+  -- Review of bc0f83ee: a seller only reads the CRM's automatic tasks and her own; another person's task (and its result) stays private.
+  -- crm_tasks keeps no cancellation timestamp, so updated_at (set by every cancel path) dates the line.
   FROM crm_tasks t WHERE ${inFamily('t.account_id',family)} AND t.status='cancelled' AND t.deleted_at IS NULL
+   ${viewer.role==='admin'?sql``:sql`AND (t.origin='automatic' OR lower(t.assigned_user_email)=lower(${viewer.email}))`}
   UNION ALL
   SELECT 'postponed:'||p.id::text,'task_postponed',p.created_at,p.actor_email,jsonb_build_object('taskId',p.task_id::text,'title',t.title,'fromDate',p.from_date::text,'toDate',p.to_date::text,'reasonCode',p.reason_code,'reasonText',p.reason_text)
   FROM crm_task_postponements p JOIN crm_tasks t ON t.id=p.task_id WHERE ${inFamily('p.account_id',family)}

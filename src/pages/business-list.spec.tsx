@@ -118,7 +118,7 @@ describe('smoke 3 list fixes', () => {
     expect(phoneColumnValue({ telefono: '03447 421180', whatsapp: '+5493447000000' })).toEqual({ kind: 'phone', value: '03447 421180' });
     expect(phoneColumnValue({ telefono: null, whatsapp: null })).toEqual({ kind: 'phone', value: null });
   });
-  it('folds the views and filters only between 768 and 1279 px (m10)', () => {
+  it('folds the saved views only between 768 and 1279 px (m10)', () => {
     expect([767, 768, 1024, 1279, 1280].map(isFoldingWidth)).toEqual([false, true, true, true, false]);
   });
   it('shows creation and last contact on their Argentina day, the next step on its calendar day (M1)', () => {

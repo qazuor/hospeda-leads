@@ -104,6 +104,10 @@ try{
   const archived=items.find(item=>item.kind==='archived');
   assert.ok(archived&&archived.kind==='archived'&&archived.archived&&archived.reason==='Cerró por temporada'&&archived.byAdmin,'archive line with its reason, by «el admin»');
   assert.ok(items.some(item=>item.kind==='task_cancelled'&&item.title==='Volver a contactar'&&item.reason==='El negocio se archivó'),'cancelled task line');
+  // Review of bc0f83ee: another person's cancelled manual task (and its result) never reaches the seller; the admin reads it.
+  await db.insertInto('crmTasks').values({accountId:extra,title:'Tarea privada de otro',typeId:'followup',assignedUserEmail:other.email,dueDate:localDay() as never,status:'cancelled',result:'Motivo privado',kind:'manual',origin:'admin'} as never).execute();
+  assert.equal(expectStatus(await read(seller,extra,{limit:'100'}),200,'seller hidden task').items.some(item=>item.kind==='task_cancelled'&&item.title==='Tarea privada de otro'),false,'someone else\'s cancelled task is hidden from the seller');
+  assert.ok(expectStatus(await read(admin,extra,{limit:'100'}),200,'admin sees task').items.some(item=>item.kind==='task_cancelled'&&item.title==='Tarea privada de otro'),'the admin reads every cancelled task');
   assert.ok(items.some(item=>item.kind==='channel_opened'&&item.channel==='whatsapp'),'WhatsApp attempt line');
   assert.equal(items.filter(item=>item.kind==='communication').length,0,'an opened channel is never a contact');
   assert.equal(items.filter(item=>item.kind==='referral').length,1,'the referral line is there');
