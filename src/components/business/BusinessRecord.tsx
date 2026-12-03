@@ -176,7 +176,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
         <RecordActionsMenu actions={menu} archived={!!account.archivedAt}/>
       </div>
       {!model.archivedReadOnly && <div className={styles.actions}>
-        <ChannelButtons state={channelState} add={channelAdd} onAdd={addChannel} onChannel={openChannel}/>
+        <div className={styles.channelRow}><ChannelButtons state={channelState} add={channelAdd} onAdd={addChannel} onChannel={openChannel}/></div>
         <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/>
       </div>}
       <RecordBanners detail={detail} dncSince={dncDay} mergedFromCode={mergedFromCode}/>

@@ -7,7 +7,7 @@
 .code{color:var(--muted-foreground);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .muted{color:var(--muted-foreground);margin:0}.strong{color:var(--foreground)}
 .grow{flex:1}
-.actions{display:flex;flex-wrap:wrap;gap:10px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}.channelRow{flex:1 0 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-width:0;container-type:inline-size}.channelRow .act{min-width:0;padding-inline:12px}.channelRow .act :global(.mantine-Button-label){overflow:hidden;text-overflow:ellipsis}.addShort{display:none}@container (max-width:820px){.channelRow .addFull{display:none}.channelRow .addShort{display:inline}}
 .act{min-width:120px}.act[data-channel="whatsapp"]:not(:disabled):not([data-add]){color:#128C4A!important;border-color:color-mix(in srgb,#128C4A 35%,var(--border))!important}
 .actMain{min-width:220px}.actNote{min-width:130px}
 .iconAction{border-color:var(--border)!important}.iconAction[data-channel="whatsapp"]:not(:disabled):not([data-add]){color:#128C4A!important}.iconAction[data-channel="instagram"]:not(:disabled):not([data-add]){color:var(--tone-pink-ink)!important}
