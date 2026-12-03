@@ -80,7 +80,6 @@
         "linkLabel": "Ir a Inicio",
         "uiLabels": [
           "Tus números",
-          "Para hoy",
           "Hecha",
           "Ver todas",
           "Mis tareas",
@@ -92,7 +91,9 @@
           "Nunca contactados",
           "Interesados",
           "Mis negocios",
-          "Avisos"
+          "Avisos",
+          "Para hoy y mañana",
+          "Tareas para hoy"
         ]
       },
       {
@@ -117,7 +118,6 @@
           "Inicio",
           "Avisos",
           "Últimos mensajes",
-          "Para hoy",
           "Registrar comunicación",
           "Posponer",
           "Mis tareas",
@@ -125,7 +125,8 @@
           "Nunca contactados",
           "Hecha",
           "Bandeja",
-          "No llegué"
+          "No llegué",
+          "Para hoy y mañana"
         ]
       },
       {
@@ -298,7 +299,9 @@
           "Crear negocio nuevo",
           "Nombre de la persona (opcional)",
           "Cargo (opcional)",
-          "Crear negocio"
+          "Crear negocio",
+          "WhatsApp o celular",
+          "Teléfono fijo (opcional)"
         ]
       },
       {
@@ -335,7 +338,7 @@
         "title": "La ficha del negocio",
         "when": "Cada vez que vas a contactar o a revisar un negocio.",
         "steps": [
-          "Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Derivado al admin» o «Archivado». También quién lo tiene a cargo.",
+          "Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Ayuda del admin», «Pasado al admin» o «Archivado». También quién lo tiene a cargo.",
           "Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Se apagan si el negocio no tiene ese dato. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.",
           "«Registrar comunicación» es el botón principal: lo usás cada vez que hablaste o intentaste hablar con el negocio. Al lado, «Agregar nota».",
           "Si hay tareas, el aviso «Próxima tarea» muestra la más cercana, con «Cambiar fecha» y «Hecha».",
@@ -353,7 +356,8 @@
         "uiLabels": [
           "Sin verificar",
           "No contactar",
-          "Derivado al admin",
+          "Ayuda del admin",
+          "Pasado al admin",
           "Archivado",
           "WhatsApp",
           "Llamar",
@@ -626,23 +630,27 @@
       {
         "id": "refer",
         "title": "Derivar al admin",
-        "when": "Cuando un negocio necesita que lo atienda directamente el admin.",
+        "when": "Cuando un negocio necesita al admin: para que te dé una mano o para que se encargue él.",
         "steps": [
-          "En la ficha abrí «Más acciones» y tocá «Derivar al admin». Contá qué dijo y tocá «Derivar».",
-          "El negocio muestra «Derivado al admin».",
-          "Un admin puede sacar la marca con «Quitar derivación»."
+          "En la ficha abrí «Más acciones» y tocá «Derivar al admin». Elegí cómo lo derivás; las dos opciones están explicadas en la ventana.",
+          "«Pedir ayuda al admin»: el negocio sigue siendo tuyo. Seguís a cargo, lo ves en tu lista y en tus números, y tus tareas no cambian. El admin puede registrar comunicaciones, tareas y notas. Si se vende, la venta es tuya aunque la cierre el admin. El negocio muestra «Ayuda del admin».",
+          "«Pasárselo al admin»: el negocio pasa al admin con todas sus tareas pendientes. Sale de tu lista y de tus números, y ya no lo vas a ver. Si se vende, la venta es del admin.",
+          "Si querés, contá el motivo y tocá el botón de la opción que elegiste."
         ],
-        "result": "El admin sabe qué negocios necesitan su atención.",
+        "result": "El admin lo ve en Administración, entre lo que hay para revisar. Te avisamos cuando cierra la ayuda, te lo devuelve o cambia cómo está derivado.",
         "example": [],
-        "notes": [],
+        "notes": [
+          "Si el admin te devuelve un negocio que le pasaste, vuelve a tu lista con sus tareas pendientes.",
+          "El admin puede cambiar una ayuda por un pase, o al revés: si se queda con el negocio, sus tareas pendientes pasan al admin; si vuelve a ayuda, vuelven a vos."
+        ],
         "url": "",
         "linkLabel": "",
         "uiLabels": [
           "Más acciones",
           "Derivar al admin",
-          "Derivar",
-          "Derivado al admin",
-          "Quitar derivación"
+          "Pedir ayuda al admin",
+          "Pasárselo al admin",
+          "Ayuda del admin"
         ]
       }
     ]
@@ -996,14 +1004,15 @@
     "articles": [
       {
         "id": "admin-review",
-        "title": "Para revisar: ventas, pedidos y avisos",
+        "title": "Para revisar: ventas, pedidos, avisos y derivaciones",
         "when": "Todos los días, para que el equipo no quede esperando.",
         "steps": [
           "Abrí «Administración». Arriba está lo que hay para revisar, lo más viejo primero.",
           "«Venta por confirmar»: revisá la venta y tocá «Confirmar venta». El negocio pasa a Cliente y se cancelan sus tareas de contacto pendientes. Si querés cancelar esas tareas antes de decidir, tocá «Cancelar sus tareas»: la venta sigue por confirmar. Si la venta no corresponde, tocá «Rechazar», escribí el motivo, elegí «¿Cuándo retomar?» (viene con el próximo día hábil) y confirmá con «Rechazar venta»: el negocio vuelve al estado anterior y el vendedor recibe la tarea «Retomar: el admin rechazó la venta» con tu motivo.",
           "«Pedido de negocio»: alguien pide un negocio que tiene otra persona o que no tiene responsable. Aprobalo con el botón que dice a quién se lo pasás, o tocá «Rechazar». Los negocios vinculados se mueven juntos.",
           "«Pedido de alta»: un vendedor dice que el negocio que lo bloqueó es otro y te manda los datos. Si es otro, crealo con el botón que dice para quién; si es el mismo, tocá «Es el mismo» y no se crea nada.",
-          "«Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error."
+          "«Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.",
+          "«Pide ayuda al admin» o «Pasado al admin»: un vendedor te derivó un negocio. En una ayuda el negocio sigue con el vendedor (sus tareas y su venta); cuando termines, tocá «Cerrar ayuda». En un pase el negocio y sus tareas pendientes son tuyos; tocá «Devolver al vendedor» para que vuelva con sus tareas pendientes. Con «Pasar al admin» o «Cambiar a ayuda» cambiás cómo está derivado. Las mismas acciones están en «Más acciones» de la ficha."
         ],
         "result": "Cada vendedor recibe un aviso con tu decisión.",
         "example": [],
@@ -1030,7 +1039,14 @@
           "Avisan que no existe",
           "Sí existe",
           "Archivar",
-          "Papelera"
+          "Papelera",
+          "Cerrar ayuda",
+          "Devolver al vendedor",
+          "Pasar al admin",
+          "Cambiar a ayuda",
+          "Pide ayuda al admin",
+          "Pasado al admin",
+          "Más acciones"
         ]
       },
       {
@@ -1065,7 +1081,9 @@
         "steps": [
           "En «Administración» están las herramientas: «Ajustes del CRM» (usuarios y catálogos), «Importar negocios», «Duplicados», «Plantillas de mensajes», «Estadísticas del equipo», «Historial del equipo», «Papelera», «Archivados» y «Mensajes sin asociar».",
           "En «Material», como admin ves «Subir material» y «Categorías». En cada tarjeta podés «Reemplazar archivo», «Editar», «Ocultar a vendedores» o «Eliminar».",
-          "Los negocios importados entran como Nuevo y sin verificar. Importar no crea tareas ni contacta a nadie."
+          "Los negocios importados entran como Nuevo y sin verificar. Importar no crea tareas ni contacta a nadie.",
+          "En «Duplicados», si dos negocios no son el mismo, tocá «No son duplicados» (con un motivo si querés) y dejan de aparecer. Cuando aprobás el pedido de un vendedor para crear un negocio parecido a otro, el nuevo tampoco aparece como duplicado de ese.",
+          "Restaurar un negocio de la «Papelera» vuelve a dejar pendientes las tareas que se cancelaron al mandarlo ahí."
         ],
         "result": "Mantenés el CRM ordenado sin tocar el trabajo de cada vendedor.",
         "example": [],
@@ -1079,6 +1097,7 @@
           "Ajustes del CRM",
           "Importar negocios",
           "Duplicados",
+          "No son duplicados",
           "Plantillas de mensajes",
           "Estadísticas del equipo",
           "Historial del equipo",
@@ -1162,7 +1181,6 @@
           "Registrar comunicación",
           "No atendió",
           "Mañana",
-          "Para hoy",
           "Llamada",
           "Le interesa",
           "En 3 días",
@@ -1170,7 +1188,8 @@
           "Vendido",
           "Administración",
           "Preguntarle cómo le va",
-          "Hecha"
+          "Hecha",
+          "Para hoy y mañana"
         ]
       }
     ]
@@ -1259,10 +1278,10 @@
         "uiLabels": [
           "Más acciones",
           "Archivar",
-          "Mandar a la papelera",
           "Desarchivar",
           "Papelera",
-          "Avisar que no existe"
+          "Avisar que no existe",
+          "Mandar a la Papelera"
         ]
       }
     ]

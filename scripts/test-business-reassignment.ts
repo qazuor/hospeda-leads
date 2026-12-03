@@ -10,7 +10,7 @@ const suffix=randomUUID(),adminEmail=`rebalance-admin-${suffix}@example.com`,sel
 const admin=await db.insertInto('users').values({email:adminEmail,displayName:'Rebalance admin',role:'admin'}).returningAll().executeTakeFirstOrThrow();
 const seller=await db.insertInto('users').values({email:sellerEmail,displayName:'Rebalance seller',role:'user'}).returningAll().executeTakeFirstOrThrow();
 await db.insertInto('userPasswords').values([{userId:admin.id,passwordHash:'test-only'},{userId:seller.id,passwordHash:'test-only'}]).execute();// B-7: an active responsible accepted the invitation (has a password).
-const accounts:string[]=[],groups:string[]=[];
+const accounts:string[]=[],groups:string[]=[],taskIds:string[]=[];
 let assignmentSnapshot:{id:string;assignedUserEmail:string|null}[]=[];
 async function cookieFor(userId:number,email:string){const id=`${email}-${randomUUID()}`;await db.insertInto('sessions').values({id,userId,expiresAt:new Date(Date.now()+3600000)}).execute();const response=new Response();await setServerSession(response,{id,createdAt:Date.now(),lastAccessed:Date.now()});return response.headers.get('set-cookie')!.split(';')[0]!;}
 const adminCookie=await cookieFor(admin.id,adminEmail),sellerCookie=await cookieFor(seller.id,sellerEmail);
@@ -29,7 +29,16 @@ try{
  const staleResponse=await postPlan(adminCookie,stale);assert.equal(staleResponse.status,400,'Stale fingerprint is rejected');const afterStalePost=await db.selectFrom('crmAccounts').select(['id','assignedUserEmail','updatedAt']).where('id','in',accounts.slice(0,2)).orderBy('id').execute();assert.deepEqual(afterStalePost,beforeStalePost,'Stale plan changes no account state');assert.equal(await db.selectFrom('crmCommercialJournal').select('id').where('accountId','in',accounts.slice(0,2)).where('action','=','business_assignment_rebalanced').execute().then(rows=>rows.length),0,'Stale plan writes no reassignment journal rows');
  await db.updateTable('crmAccounts').set({status:'new'}).where('id','=',accounts[0]!).execute();plan=await readPlan(adminCookie);
  const pairMoves=plan.moves.filter(move=>move.groupId===String(group.id));assert.equal(pairMoves.length,2,'Both linked members are included in the plan');
+ // Owner decision 2026-12-02: redistribution moves every pending task the previous responsible held (manual and admin-created too).
+ const otherEmail=`rebalance-other-${suffix}@example.com`;await db.insertInto('users').values({email:otherEmail,displayName:'Rebalance other',role:'user'}).execute();
+ const tasks=await db.insertInto('crmTasks').values([
+  {accountId:accounts[0]!,title:'Manual',typeId:'followup',assignedUserEmail:adminEmail,dueDate:'2099-01-01',kind:'manual',origin:'self'},
+  {accountId:accounts[0]!,title:'Del admin',typeId:'followup',assignedUserEmail:adminEmail,dueDate:'2099-01-01',kind:'manual',origin:'admin'},
+  {accountId:accounts[0]!,title:'De otra persona',typeId:'followup',assignedUserEmail:otherEmail,dueDate:'2099-01-01',kind:'manual',origin:'admin'},
+ ]).returning('id').execute();taskIds.push(...tasks.map(t=>String(t.id)));
  const posted=await postPlan(adminCookie,plan.fingerprint);assert.equal(posted.status,200,'Fresh group plan executes');
+ const target=(await db.selectFrom('crmAccounts').select('assignedUserEmail').where('id','=',accounts[0]!).executeTakeFirstOrThrow()).assignedUserEmail;
+ assert.deepEqual((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','in',taskIds).orderBy('id').execute()).map(t=>t.assignedUserEmail),[target,target,otherEmail],'Pending tasks of the previous responsible follow the business');
  const assigned=await db.selectFrom('crmAccounts').select('assignedUserEmail').where('id','in',accounts.slice(0,2)).execute();assert.equal(new Set(assigned.map(row=>row.assignedUserEmail)).size,1,'Pair moved together');assert.notEqual(assigned[0]?.assignedUserEmail,adminEmail,'Pair moved to an active seller');
  const journal=await db.selectFrom('crmCommercialJournal').select('accountId').where('accountId','in',accounts.slice(0,2)).where('action','=','business_assignment_rebalanced').execute();assert.equal(journal.length,2,'One journal row is written per moved account');
  plan=await readPlan(adminCookie);await db.insertInto('crmAccountSellerGroupMembers').values({groupId:String(group.id),accountId:accounts[2]!,addedBy:adminEmail}).execute();
@@ -37,6 +46,8 @@ try{
  assert.equal((await get(request(sellerCookie))).status,403,'Non-admin cannot preview');assert.equal((await postPlan(sellerCookie,plan.fingerprint)).status,403,'Non-admin cannot execute');
  console.log('Business reassignment integration test passed');
 }finally{
+ if(taskIds.length)await db.deleteFrom('crmTasks').where('id','in',taskIds).execute();
+ if(accounts.length)await db.deleteFrom('crmWorkJournal').where('accountId','in',accounts).execute();
  if(accounts.length){await db.deleteFrom('crmCommercialJournal').where('accountId','in',accounts).execute();}
  await db.deleteFrom('crmCommercialJournal').where('actorEmail','=',adminEmail).execute();
  for(const row of assignmentSnapshot)await db.updateTable('crmAccounts').set({assignedUserEmail:row.assignedUserEmail}).where('id','=',row.id).where('mergedIntoId','is',null).where('assignedUserEmail','is distinct from',row.assignedUserEmail).execute();
@@ -44,5 +55,6 @@ try{
  if(accounts.length)await db.deleteFrom('crmAccounts').where('id','in',accounts).execute();
  await db.deleteFrom('sessions').where('userId','in',[admin.id,seller.id]).execute();
  await db.deleteFrom('users').where('id','in',[admin.id,seller.id]).execute();
+ await db.deleteFrom('users').where('email','=',`rebalance-other-${suffix}@example.com`).execute();
  await db.destroy();
 }

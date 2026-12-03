@@ -76,7 +76,7 @@ describe('leads_GET compiled SQL (spec 111 projection over crm_accounts)',()=>{
     h.session.getServerUserSession.mockResolvedValue({user});
     await handle(new Request('http://x/_api/leads?filterOptions=include'));
     expect(h.compiled.length).toBeGreaterThan(0);
-    for(const statement of h.compiled.filter(({sql})=>sql.includes('crm_accounts a')))expect(statement.sql).toContain('b.referred_original_owner_email');
+    for(const statement of h.compiled.filter(({sql})=>sql.includes('crm_accounts a'))){expect(statement.sql).toContain('b.assigned_user_email=');expect(statement.sql).not.toContain('b.referred_original_owner_email=');}
   });
   it('flags removed legacy filters',async()=>{
     h.session.getServerUserSession.mockResolvedValue({user});

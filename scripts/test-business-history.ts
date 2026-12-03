@@ -83,6 +83,17 @@ try{
  const createdTask=expectStatus(await read(seller,created.id),200,'postponed timeline').items.find((item):item is Extract<TimelineItem,{kind:'task_created'}>=>item.kind==='task_created'&&item.taskId===String(task.id));
  assert.equal(createdTask?.dueDate,original,'«Tarea creada» shows the original due date');
 
+ // Review of ac1001ca: `account_updated` rows with no labelled field show nothing, but they no longer leave a page short: a page of 3 still
+ // holds 3 items when 6 such rows are the newest ones, and paging still covers everything once.
+ const noisy=await makeAccount({assignedUserEmail:seller.email});
+ for(let i=0;i<3;i++)await db.insertInto('crmAccountNotes').values({accountId:noisy,body:`Nota ${i}`,authorEmail:seller.email,createdAt:new Date(Date.now()-60000*(10-i))}).execute();
+ for(let i=0;i<6;i++)await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${noisy},'account_updated',${admin.email},'Admin',${JSON.stringify({before:{id:noisy,updatedAt:'a'},after:{id:noisy,updatedAt:'b'}})}::jsonb,now()+make_interval(secs=>${i}))`.execute(db);
+ const firstNoisy=expectStatus(await read(admin,noisy,{limit:'3'}),200,'noisy page');
+ assert.equal(firstNoisy.items.filter(item=>item.kind==='note').length,3,'the page fills past the unlabelled rows');
+ const noisyAll:string[]=[];let noisyCursor:string|null=null;
+ do{const page:OutputType=expectStatus(await read(admin,noisy,{limit:'2',...(noisyCursor?{cursor:noisyCursor}:{})}),200,'noisy paging');noisyAll.push(...page.items.map(item=>item.id));noisyCursor=page.nextCursor;}while(noisyCursor);
+ assert.deepEqual(noisyAll,expectStatus(await read(admin,noisy,{limit:'100'}),200,'noisy all').items.map(item=>item.id));
+
  // Unknown business 404; schema errors 400.
  expectStatus(await read(admin,'999999999'),404,'missing');
  expectStatus(await read(admin,account,{limit:'500'}),400,'limit');

@@ -26,7 +26,8 @@ for(const [width,height] of [[1440,900],[1440,1100]] as const)test(`the advanced
  await expect.poll(async()=>table.evaluate(element=>(element as HTMLElement).style.getPropertyValue('--viewport-fill-height'))).not.toBe('');
  const fit=await table.evaluate(element=>({bottom:element.getBoundingClientRect().bottom,inner:element.scrollHeight>element.clientHeight,horizontal:element.scrollWidth>element.clientWidth,page:document.documentElement.scrollHeight,viewport:window.innerHeight}));
  expect(fit.inner).toBe(true);
- if(fit.page<=fit.viewport+1){expect(fit.bottom).toBeLessThanOrEqual(fit.viewport);expect(fit.viewport-fit.bottom).toBeLessThan(64);}
+ // Review of ac1001ca: at these desktop sizes the fill must fit, so the bottom edge is always asserted (no page scroll, bottom on screen).
+ expect(fit.page).toBeLessThanOrEqual(fit.viewport+1);expect(fit.bottom).toBeLessThanOrEqual(fit.viewport);expect(fit.viewport-fit.bottom).toBeLessThan(64);
  // Scrolling the rows keeps the header row stuck to the top of the table.
  const header=table.locator('thead th').nth(1),before=(await header.boundingBox())!.y;
  await table.evaluate(element=>{element.scrollTop=400;});

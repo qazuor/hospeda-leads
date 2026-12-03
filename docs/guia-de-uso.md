@@ -203,7 +203,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Cuándo usarlo:** Cada vez que vas a contactar o a revisar un negocio.
 
-1. Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Derivado al admin» o «Archivado». También quién lo tiene a cargo.
+1. Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Ayuda del admin», «Pasado al admin» o «Archivado». También quién lo tiene a cargo.
 2. Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Se apagan si el negocio no tiene ese dato. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.
 3. «Registrar comunicación» es el botón principal: lo usás cada vez que hablaste o intentaste hablar con el negocio. Al lado, «Agregar nota».
 4. Si hay tareas, el aviso «Próxima tarea» muestra la más cercana, con «Cambiar fecha» y «Hecha».
@@ -355,13 +355,19 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 
 ### Derivar al admin
 
-**Cuándo usarlo:** Cuando un negocio necesita que lo atienda directamente el admin.
+**Cuándo usarlo:** Cuando un negocio necesita al admin: para que te dé una mano o para que se encargue él.
 
-1. En la ficha abrí «Más acciones» y tocá «Derivar al admin». Contá qué dijo y tocá «Derivar».
-2. El negocio muestra «Derivado al admin».
-3. Un admin puede sacar la marca con «Quitar derivación».
+1. En la ficha abrí «Más acciones» y tocá «Derivar al admin». Elegí cómo lo derivás; las dos opciones están explicadas en la ventana.
+2. «Pedir ayuda al admin»: el negocio sigue siendo tuyo. Seguís a cargo, lo ves en tu lista y en tus números, y tus tareas no cambian. El admin puede registrar comunicaciones, tareas y notas. Si se vende, la venta es tuya aunque la cierre el admin. El negocio muestra «Ayuda del admin».
+3. «Pasárselo al admin»: el negocio pasa al admin con todas sus tareas pendientes. Sale de tu lista y de tus números, y ya no lo vas a ver. Si se vende, la venta es del admin.
+4. Si querés, contá el motivo y tocá el botón de la opción que elegiste.
 
-**Qué queda al terminar:** El admin sabe qué negocios necesitan su atención.
+**Qué queda al terminar:** El admin lo ve en Administración, entre lo que hay para revisar. Te avisamos cuando cierra la ayuda, te lo devuelve o cambia cómo está derivado.
+
+**Tené en cuenta:**
+
+- Si el admin te devuelve un negocio que le pasaste, vuelve a tu lista con sus tareas pendientes.
+- El admin puede cambiar una ayuda por un pase, o al revés: si se queda con el negocio, sus tareas pendientes pasan al admin; si vuelve a ayuda, vuelven a vos.
 
 ## Mis tareas
 
@@ -556,7 +562,7 @@ Material para mandar y para tus redes, cuánto ganás y tus preferencias.
 
 Solo para admins: lo que hay para revisar y las herramientas del equipo.
 
-### Para revisar: ventas, pedidos y avisos
+### Para revisar: ventas, pedidos, avisos y derivaciones
 
 **Cuándo usarlo:** Todos los días, para que el equipo no quede esperando.
 
@@ -565,6 +571,7 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 3. «Pedido de negocio»: alguien pide un negocio que tiene otra persona o que no tiene responsable. Aprobalo con el botón que dice a quién se lo pasás, o tocá «Rechazar». Los negocios vinculados se mueven juntos.
 4. «Pedido de alta»: un vendedor dice que el negocio que lo bloqueó es otro y te manda los datos. Si es otro, crealo con el botón que dice para quién; si es el mismo, tocá «Es el mismo» y no se crea nada.
 5. «Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.
+6. «Pide ayuda al admin» o «Pasado al admin»: un vendedor te derivó un negocio. En una ayuda el negocio sigue con el vendedor (sus tareas y su venta); cuando termines, tocá «Cerrar ayuda». En un pase el negocio y sus tareas pendientes son tuyos; tocá «Devolver al vendedor» para que vuelva con sus tareas pendientes. Con «Pasar al admin» o «Cambiar a ayuda» cambiás cómo está derivado. Las mismas acciones están en «Más acciones» de la ficha.
 
 **Qué queda al terminar:** Cada vendedor recibe un aviso con tu decisión.
 
@@ -599,6 +606,8 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 1. En «Administración» están las herramientas: «Ajustes del CRM» (usuarios y catálogos), «Importar negocios», «Duplicados», «Plantillas de mensajes», «Estadísticas del equipo», «Historial del equipo», «Papelera», «Archivados» y «Mensajes sin asociar».
 2. En «Material», como admin ves «Subir material» y «Categorías». En cada tarjeta podés «Reemplazar archivo», «Editar», «Ocultar a vendedores» o «Eliminar».
 3. Los negocios importados entran como Nuevo y sin verificar. Importar no crea tareas ni contacta a nadie.
+4. En «Duplicados», si dos negocios no son el mismo, tocá «No son duplicados» (con un motivo si querés) y dejan de aparecer. Cuando aprobás el pedido de un vendedor para crear un negocio parecido a otro, el nuevo tampoco aparece como duplicado de ese.
+5. Restaurar un negocio de la «Papelera» vuelve a dejar pendientes las tareas que se cancelaron al mandarlo ahí.
 
 **Qué queda al terminar:** Mantenés el CRM ordenado sin tocar el trabajo de cada vendedor.
 

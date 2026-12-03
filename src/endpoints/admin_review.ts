@@ -7,6 +7,8 @@ import {lockAccounts} from '../helpers/crmPermissions';
 import {setWorkActor} from '../helpers/workAudit';
 import {businessCode,cancelSaleReviewTasks,decideSale,effectiveOwnerEmail,SALE_REVIEW_TASK_KINDS,trashBusinessCleanup} from '../helpers/businessWorkflow';
 import {approveBusinessRequest,rejectBusinessRequest} from '../helpers/businessRequests';
+import {endReferral,switchReferralMode} from '../helpers/businessReferral';
+import {referralModeOf} from '../helpers/referralMode';
 import {storedNewBusinessSchema} from './business_requests.schema';
 import {loadSellerGroups} from '../helpers/accountSellerGroups';
 import {lastContactLateral} from '../helpers/businessContactSummary';
@@ -16,22 +18,27 @@ import {mutationSchema,type MutationOutput,type OutputType,type ReviewItem} from
 const ADMIN_ONLY='Solo un administrador puede ver y decidir lo que hay para revisar.';
 const account=(row:{accountId:string|number;nombre:string;ciudad:string|null})=>({id:String(row.accountId),code:businessCode(row.accountId),name:row.nombre,city:row.ciudad});
 
-/** GET /_api/admin/review. Admin only (403). Pending sales, business requests, «no existe» reports and referred businesses, oldest first. */
+/**
+ * GET /_api/admin/review. Admin only (403). Pending sales, business requests, «no existe» reports and referred businesses, oldest first.
+ * Sales and requests of trashed or merged businesses are left out: nobody can act on them there.
+ */
 export async function get(request:Request):Promise<Response> {
  try{
   const {user}=await getServerUserSession(request);
   assertAdmin({user,message:ADMIN_ONLY});
   const [sales,requests,reports,referrals]=await Promise.all([
    db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','a.nombre','a.ciudad','a.tipo','u.displayName'])
-    .select(eb=>eb.selectFrom('crmTasks as t').select(eb.fn.countAll<string>().as('n')).whereRef('t.accountId','=','s.accountId').where('t.status','=','pending').where('t.deletedAt','is',null).where('t.kind','in',[...SALE_REVIEW_TASK_KINDS]).as('openTasks')).where('s.status','=','pending').execute(),
+    .select(eb=>eb.selectFrom('crmTasks as t').select(eb.fn.countAll<string>().as('n')).whereRef('t.accountId','=','s.accountId').where('t.status','=','pending').where('t.deletedAt','is',null).where('t.kind','in',[...SALE_REVIEW_TASK_KINDS]).as('openTasks')).where('s.status','=','pending').where('a.deletedAt','is',null).where('a.mergedIntoId','is',null).execute(),
    sql<{id:string;accountId:string;createdAt:Date;nombre:string;ciudad:string|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;requesterName:string|null;lastAt:Date|null;kind:'transfer'|'assign'|'new_business';newBusiness:unknown}>`SELECT r.id,r.account_id,r.created_at,r.kind,r.new_business,a.nombre,a.ciudad,a.assigned_user_email,a.referred_to_leandro,a.referred_original_owner_email,u.display_name AS requester_name,lc.at AS last_at
     FROM crm_business_requests r JOIN crm_accounts a ON a.id=r.account_id LEFT JOIN users u ON u.email=r.requester_email ${lastContactLateral({accountId:sql`a.id`,alias:'lc'})}
-    WHERE r.status='pending'`.execute(db),
+    WHERE r.status='pending' AND a.deleted_at IS NULL AND a.merged_into_id IS NULL`.execute(db),
    db.selectFrom('crmAccountReports as r').innerJoin('crmAccounts as a','a.id','r.accountId').leftJoin('users as u','u.email','r.reporterEmail').select(['r.id','r.accountId','r.createdAt','r.note','a.nombre','a.ciudad','u.displayName']).where('r.status','=','pending').execute(),
    // Referred businesses (spec 111 smoke M3): the referral goes to the admin role; the note is the cause of the latest referral journal entry.
-   sql<{accountId:string;nombre:string;ciudad:string|null;sellerName:string|null;note:string|null;createdAt:Date|null;updatedAt:Date}>`SELECT a.id AS account_id,a.nombre,a.ciudad,u.display_name AS seller_name,j.note,j.created_at,a.updated_at
+   // The note and date are those of the referral itself (the entry that turned it on), not of a later mode switch.
+   sql<{accountId:string;nombre:string;ciudad:string|null;sellerName:string|null;referralMode:string|null;note:string|null;createdAt:Date|null;updatedAt:Date}>`SELECT a.id AS account_id,a.nombre,a.ciudad,u.display_name AS seller_name,a.referral_mode,j.note,j.created_at,a.updated_at
     FROM crm_accounts a LEFT JOIN users u ON u.email=a.referred_original_owner_email
-    LEFT JOIN LATERAL (SELECT metadata->>'cause' AS note,created_at FROM crm_commercial_journal WHERE account_id=a.id AND action='leandro_referral_changed' ORDER BY id DESC LIMIT 1) j ON true
+    LEFT JOIN LATERAL (SELECT metadata->>'cause' AS note,created_at FROM crm_commercial_journal WHERE account_id=a.id AND action='leandro_referral_changed'
+     AND metadata->'after'->>'referred_to_leandro'='true' AND coalesce(metadata->'before'->>'referred_to_leandro','false')='false' ORDER BY id DESC LIMIT 1) j ON true
     WHERE a.referred_to_leandro AND a.deleted_at IS NULL AND a.merged_into_id IS NULL`.execute(db),
   ]);
   const owners=[...new Set(requests.rows.map(row=>effectiveOwnerEmail(row)).filter((email):email is string=>!!email))];
@@ -48,7 +55,7 @@ export async function get(request:Request):Promise<Response> {
     lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt,
     requestKind:row.kind,newBusiness:row.kind==='new_business'?storedNewBusinessSchema.safeParse(row.newBusiness).data??null:null}};}),
    ...reports.map(row=>({at:row.createdAt,item:{kind:'not_exists' as const,reportId:String(row.id),account:account(row),reporterName:row.displayName??'',note:row.note,createdAt:row.createdAt}})),
-   ...referrals.rows.map(row=>{const at=row.createdAt??row.updatedAt;return {at,item:{kind:'referral' as const,account:account(row),sellerName:row.sellerName,note:row.note||null,createdAt:at}};}),
+   ...referrals.rows.map(row=>{const at=row.createdAt??row.updatedAt;return {at,item:{kind:'referral' as const,account:account(row),mode:referralModeOf({account:{referredToLeandro:true,referralMode:row.referralMode}})!,sellerName:row.sellerName,note:row.note||null,createdAt:at}};}),
   ];
   items.sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
   return jsonResponse({items:items.map(entry=>entry.item),count:items.length} satisfies OutputType);
@@ -67,6 +74,14 @@ export async function post(request:Request):Promise<Response> {
     case 'confirm_sale':await decideSale(trx,{saleId:input.saleId,action:'confirm',actor:user});return null;
     case 'reject_sale':await decideSale(trx,{saleId:input.saleId,action:'reject',reason:input.reason,retakeOn:input.retakeOn,actor:user});return null;
     case 'cancel_sale_tasks':{const {cancelled}=await cancelSaleReviewTasks(trx,{saleId:input.saleId});return cancelled.length?`Se ${cancelled.length===1?'canceló':'cancelaron'} ${plural(cancelled.length,'tarea','tareas')}. La venta sigue por confirmar.`:'No había tareas pendientes. La venta sigue por confirmar.';}
+    case 'referral_end':case 'referral_mode':{
+     await lockAccounts(trx,[input.accountId]);
+     const business=await trx.selectFrom('crmAccounts').selectAll().where('id','=',input.accountId).executeTakeFirst();
+     if(!business||business.deletedAt||business.mergedIntoId)throw new WorkflowError('Ese negocio ya no está disponible.',409);
+     if(input.action==='referral_mode'){await switchReferralMode(trx,{account:business,mode:input.mode,actor:user});return input.mode==='handover'?'El negocio pasó al admin con sus tareas pendientes.':'El negocio volvió a quien lo derivó: el admin la ayuda.';}
+     const {mode}=await endReferral(trx,{account:business,actor:user});
+     return mode==='help'?'Ayuda cerrada. El negocio sigue con su vendedor.':'Negocio devuelto a quien lo derivó.';
+    }
     case 'approve_request':return (await approveBusinessRequest(trx,{actor:user,requestId:input.requestId})).message;
     case 'reject_request':await rejectBusinessRequest(trx,{actor:user,requestId:input.requestId,reason:input.reason});return null;
     default:{

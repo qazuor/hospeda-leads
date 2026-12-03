@@ -27,10 +27,12 @@ export async function setStateChangeOrigin(trx:Trx,{origin,cause=null}:{origin:S
 /** Business code shown everywhere (D11). */
 export const businessCode=(id:string|number|bigint):string=>`H${id}`;
 
-/** The seller who owns the business: its responsible, or the original owner while it is referred to Leandro (`effectiveSellerEmail`). */
-export const effectiveOwnerEmail=(account:Pick<AccountRow,'assignedUserEmail'|'referredToLeandro'|'referredOriginalOwnerEmail'>):string|null=>account.referredToLeandro?account.referredOriginalOwnerEmail??account.assignedUserEmail:account.assignedUserEmail;
+/**
+ * Who owns the business: its responsible. A referral never splits ownership (owner decision 2026-12-02): «Pedir ayuda» keeps the seller as
+ * responsible and «Pasárselo al admin» makes an admin the responsible until she gives it back.
+ */
+export const effectiveOwnerEmail=(account:Pick<AccountRow,'assignedUserEmail'>):string|null=>account.assignedUserEmail;
 
-/** Automatic task kinds that follow the responsible when it changes (§Casos borde, Reasignación). */
 /** A free text as one sentence ending in a single period (a reason typed with its own «.» never reads «todavía.. Volvió»). */
 export const sentence=({text}:{text:string}):string=>`${text.trim().replace(/[.\s]+$/,'')}.`;
 export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup'] as const;
@@ -68,7 +70,8 @@ export const TRASHED_TASK_RESULT='Se canceló porque el negocio se mandó a la P
 /**
  * Side effects of sending a business to the Papelera (smoke 2; mirrors the archive, which stops its automatic tasks): nobody can work a
  * trashed business, so every pending task on it is cancelled with {@link TRASHED_TASK_RESULT}, and its pending «Avisan que no existe»
- * reports are resolved as `trashed` (they leave «Para revisar»). Restoring it reopens nothing.
+ * reports are resolved as `trashed` (they leave «Para revisar»). Restoring it reopens those tasks ({@link restoreBusinessTasks}); the reports
+ * stay resolved.
  */
 export async function trashBusinessCleanup(trx:Trx,{accountId,actorEmail}:{accountId:string;actorEmail:string}):Promise<{cancelledTasks:string[]}> {
  const cancelledTasks=await cancelTasksOfKinds(trx,{accountId,kinds:['manual','next_contact','retake','sold_followup'],result:TRASHED_TASK_RESULT});
@@ -76,14 +79,36 @@ export async function trashBusinessCleanup(trx:Trx,{accountId,actorEmail}:{accou
  return {cancelledTasks};
 }
 
-/** Moves the pending automatic tasks of the business to the new responsible (manual and admin tasks stay). No-op without a new responsible. */
-export async function reassignAutomaticTasks(trx:Trx,{accountId,toEmail}:{accountId:string|number;toEmail:string|null}):Promise<string[]> {
- if(!toEmail)return [];
- return (await trx.updateTable('crmTasks').set({assignedUserEmail:toEmail,updatedAt:sql`now()`}).where('accountId','=',String(accountId)).where('status','=','pending').where('deletedAt','is',null).where('kind','in',[...AUTOMATIC_TASK_KINDS]).where(eb=>eb.or([eb('assignedUserEmail','is',null),eb('assignedUserEmail','!=',toEmail)])).returning('id').execute()).map(row=>String(row.id));
+/**
+ * Restoring a business from the Papelera (review of ac1001ca): the tasks its trash cancelled are pending again. Only tasks cancelled with
+ * {@link TRASHED_TASK_RESULT} at or after the trash mark (`trashedAt`; the cancel and the mark share the transaction time, a few
+ * seconds of slack cover businesses trashed when the mark was a client clock) reopen; tasks cancelled by anything else,
+ * or by an earlier trash of the same business that was already restored, stay as they are. Returns their ids.
+ */
+export async function restoreBusinessTasks(trx:Trx,{accountId,trashedAt}:{accountId:string;trashedAt:Date}):Promise<string[]> {
+ return (await trx.updateTable('crmTasks').set({status:'pending',result:null,completedAt:null,updatedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','cancelled')
+  .where('result','=',TRASHED_TASK_RESULT).where('deletedAt','is',null).where('updatedAt','>=',sql<Date>`${trashedAt}::timestamptz - interval '5 seconds'`).returning('id').execute()).map(row=>String(row.id));
+}
+
+/**
+ * Moves the pending tasks of the business held by its previous responsible (any kind or origin, owner decision 2026-12-02) to the new
+ * responsible, plus pending automatic tasks left without assignee. Tasks held by anybody else (for example an admin's own task) stay.
+ * No-op without a new responsible or when nothing changes. Returns the moved ids.
+ */
+export async function reassignPendingTasks(trx:Trx,{accountId,fromEmail,toEmail}:{accountId:string|number;fromEmail:string|null;toEmail:string|null}):Promise<string[]> {
+ if(!toEmail||fromEmail===toEmail)return [];
+ return (await trx.updateTable('crmTasks').set({assignedUserEmail:toEmail,updatedAt:sql`now()`}).where('accountId','=',String(accountId)).where('status','=','pending').where('deletedAt','is',null)
+  .where(eb=>eb.or([...(fromEmail?[eb('assignedUserEmail','=',fromEmail)]:[]),eb.and([eb('assignedUserEmail','is',null),eb('kind','in',[...AUTOMATIC_TASK_KINDS])])])).returning('id').execute()).map(row=>String(row.id));
 }
 
 /** Who gets the automatic tasks of a business: its responsible, or whoever registers when it has none (§Casos borde). */
 export const taskOwnerFor=({account,actorEmail}:{account:Pick<AccountRow,'assignedUserEmail'>;actorEmail:string}):string=>account.assignedUserEmail??actorEmail;
+
+/**
+ * Who a sale counts for (owner decision 2026-12-02): the business's responsible, whoever registers or closes it, so a seller who asked the
+ * admin for help keeps the sale and a handed-over business sells for its admin. A business without responsible counts for whoever registers.
+ */
+export const saleOwnerFor=({account,actorEmail}:{account:Pick<AccountRow,'assignedUserEmail'>;actorEmail:string}):string=>account.assignedUserEmail??actorEmail;
 
 /** Days after today (Argentine calendar) as YYYY-MM-DD. */
 export const addDaysTo=(day:string,days:number):string=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
@@ -159,9 +184,14 @@ export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:t
  await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:['sold_followup'],result:SALE_REJECTED_TASK_RESULT});
  const owner=await retakeOwner(trx,{account,sellerEmail:sale.sellerEmail});
  const why=`Motivo del admin: ${sentence({text:reason!})}`;
- const existing=await trx.selectFrom('crmTasks').select(['id','description']).where('accountId','=',String(account.id)).where('status','=','pending').where('deletedAt','is',null).where('kind','=','next_contact').orderBy('dueDate').orderBy('id').executeTakeFirst();
+ const existing=await trx.selectFrom('crmTasks').select(['id','description','dueDate']).where('accountId','=',String(account.id)).where('status','=','pending').where('deletedAt','is',null).where('kind','=','next_contact').orderBy('dueDate').orderBy('id').executeTakeFirst();
+ // Review of ac1001ca: moving the existing step keeps its original day. Later → a postponement row (what «Tarea creada» reads); earlier →
+ // the original day is written in the description (a postponement must move forward).
+ const fromDay=existing?dayText(existing.dueDate):null;
+ if(existing&&fromDay&&retakeOn!>fromDay)await trx.insertInto('crmTaskPostponements').values({taskId:String(existing.id),accountId:String(account.id),fromDate:fromDay,toDate:retakeOn!,reasonCode:'other',reasonText:`Se rechazó la venta. ${why}`.slice(0,300),actorEmail:actor.email}).execute();
+ const movedEarlier=existing&&fromDay&&retakeOn!<fromDay?`Estaba para el ${formatTaskDay({day:fromDay})}; se adelantó al rechazar la venta.`:null;
  const row=existing
-  ?await trx.updateTable('crmTasks').set({dueDate:retakeOn!,description:[existing.description?.trim(),why].filter(Boolean).join('\n'),updatedAt:sql`now()`}).where('id','=',existing.id).returning(['id','title','dueDate']).executeTakeFirstOrThrow()
+  ?await trx.updateTable('crmTasks').set({dueDate:retakeOn!,description:[existing.description?.trim(),why,movedEarlier].filter(Boolean).join('\n'),updatedAt:sql`now()`}).where('id','=',existing.id).returning(['id','title','dueDate']).executeTakeFirstOrThrow()
   :await trx.insertInto('crmTasks').values({accountId:String(account.id),title:SALE_REJECTED_RETAKE_TITLE,description:why,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:owner,dueDate:retakeOn!,kind:'manual',origin:'admin',createdByEmail:actor.email}).returning(['id','title','dueDate']).executeTakeFirstOrThrow();
  const retakeTask:CreatedTask={id:String(row.id),title:row.title,dueDate:dayText(row.dueDate)};
  if(owner)await createNotice(trx,{userEmail:owner,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin rechazó la venta de ${account.nombre}`,

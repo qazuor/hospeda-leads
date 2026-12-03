@@ -39,7 +39,7 @@ export function retakeValue({ choice, date }: { choice: RetakeChoice; date: stri
  * «No le interesa» asks «¿Lo retomamos más adelante?» and an optional reason; «Vendido» asks for confirmation (it creates the pending sale).
  * Sellers see the options disabled with «Solo un admin puede cambiarlo» while the business is Vendido · por confirmar or Cliente.
  */
-export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md', users = [], responsibleEmail = null }: { target: StatusTarget; admin: boolean; readOnly?: boolean; size?: 'md' | 'sm'; /** Admin: active users for «Registrar la venta» (only sellers are offered). */users?: readonly SaleUser[]; responsibleEmail?: string | null }) {
+export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md', users = [], responsibleEmail = null }: { target: StatusTarget; admin: boolean; readOnly?: boolean; size?: 'md' | 'sm'; /** Admin: active users for «Registrar la venta» (sellers, plus the responsible when it is an admin: a handed-over business). */users?: readonly SaleUser[]; responsibleEmail?: string | null }) {
   const queryClient = useQueryClient();
   const phone = useMediaQuery('(max-width: 767px)', false, { getInitialValueInEffect: false });
   const [sheet, setSheet] = React.useState(false);
@@ -90,7 +90,7 @@ export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md
     </CrmDrawer>}
     {pending === 'not_interested' && <NotInterestedDialog target={target} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
     {rejectTo && <RejectSaleDialog target={target} to={rejectTo} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setRejectTo(null)} onSave={input => mutation.mutate(input)}/>}
-    {pending === 'client' && <ClientDialog target={target} sellers={users.filter(u => u.role === 'user')} responsibleEmail={responsibleEmail} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
+    {pending === 'client' && <ClientDialog target={target} sellers={users.filter(u => u.role === 'user' || u.email === responsibleEmail)} responsibleEmail={responsibleEmail} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
     {pending === 'sold_pending' && <CrmDialog opened busy={mutation.isPending} onClose={() => setPending(null)} title="Marcar como vendido" description={`${target.name} ${target.code}`}>
       <p>Queda como Cliente cuando un admin lo confirme. Te creamos la tarea “Preguntarle cómo le va” para dentro de una semana.</p>
       {mutation.error && <p role="alert" className={styles.errorText}>{mutation.error.message}</p>}

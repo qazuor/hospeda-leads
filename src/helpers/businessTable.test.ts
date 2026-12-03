@@ -26,10 +26,10 @@ describe('business projection (spec 111)',()=>{
   it('includes the trash only on request',()=>{
     expect(businessTableSource({includeDeleted:true}).compile(k).parameters).toContain(true);
   });
-  it('builds the own-business condition with the referral rule',()=>{
+  it('builds the own-business condition from the responsible only (a handed-over business is the admin\'s)',()=>{
     const {sql,parameters}=ownBusinessSql({email:'a@example.com'}).compile(k);
-    expect(sql).toContain('b.referred_to_leandro and b.referred_original_owner_email=');
-    expect(parameters).toEqual(['a@example.com','a@example.com']);
+    expect(sql).toBe('b.assigned_user_email=$1');
+    expect(parameters).toEqual(['a@example.com']);
   });
   it('searches business columns, people and notes by id sets',()=>{
     const {sql}=businessSearchSql('Ñandú').compile(k);

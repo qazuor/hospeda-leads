@@ -44,8 +44,8 @@ export const businessTableSource=({includeDeleted=false,nextTaskAssignee=null}:{
   where a.merged_into_id is null and a.archived_at is null and (${includeDeleted} or a.deleted_at is null)
 )`;
 
-/** A seller only lists her own businesses (responsible, or original owner while referred to Leandro), over the alias `b`. */
-export const ownBusinessSql=({email}:{email:string}):RawBuilder<boolean>=>sql<boolean>`(b.assigned_user_email=${email} or (b.referred_to_leandro and b.referred_original_owner_email=${email}))`;
+/** A seller only lists her own businesses (she is the responsible; a handed-over business is the admin's), over the alias `b`. */
+export const ownBusinessSql=({email}:{email:string}):RawBuilder<boolean>=>sql<boolean>`b.assigned_user_email=${email}`;
 
 /**
  * Free search (`q=`) over the alias `b`: business name, email, phones, city, address and origin; Instagram profile; names and phones of

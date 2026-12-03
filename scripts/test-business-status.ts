@@ -57,6 +57,9 @@ try{
  const moved=await db.selectFrom('crmTasks').select(['dueDate','description','status']).where('id','=',callTask.id).executeTakeFirstOrThrow();
  assert.deepEqual([dayText(moved.dueDate),moved.status],[retakeDay,'pending']);assert.match(moved.description??'',/Motivo del admin: No pagó la seña\./);
  assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',account).where('title','=','Retomar: el admin rechazó la venta').execute()).length,0,'no second task');
+ // Review of ac1001ca: the original day is kept as a postponement (what «Tarea creada» reads).
+ const kept=await db.selectFrom('crmTaskPostponements').select(['fromDate','toDate','reasonCode','reasonText']).where('taskId','=',String(callTask.id)).executeTakeFirstOrThrow();
+ assert.deepEqual([dayText(kept.fromDate),dayText(kept.toDate),kept.reasonCode],[localDay(),retakeDay,'other']);assert.match(kept.reasonText??'',/^Se rechazó la venta\. Motivo del admin: No pagó la seña\./);
  await db.updateTable('crmTasks').set({status:'cancelled'}).where('id','=',callTask.id).execute();
  assert.equal(expectStatus(await sale(admin,{action:'confirm',saleId:sold.saleId}),409,'already decided').code,'SALE_ALREADY_DECIDED');
  const again=expectStatus(await status(seller,{accountId:account,status:'sold_pending',expectedStatus:'interested'}),200,'sold again');

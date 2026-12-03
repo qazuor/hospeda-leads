@@ -4,8 +4,11 @@ import {get as listRequests,post as mutateRequests} from '../src/endpoints/busin
 import type {MutationOutput,OutputType} from '../src/endpoints/business_requests.schema';
 import {get as reviewQueue,post as review} from '../src/endpoints/admin_review';
 import type {OutputType as ReviewOutput} from '../src/endpoints/admin_review.schema';
-import {post as commercial} from '../src/endpoints/commercial';
+import {get as commercialGET,post as commercial} from '../src/endpoints/commercial';
 import {NEW_BUSINESS_NOT_BLOCKED,REQUEST_NOT_APPLICABLE} from '../src/helpers/businessRequests';
+import {handle as duplicatesGET} from '../src/endpoints/leads_duplicates_GET';
+import type {OutputType as DuplicatesOutput} from '../src/endpoints/leads_duplicates_GET.schema';
+import {handle as notDuplicatesPOST} from '../src/endpoints/leads_duplicates_POST';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-208: «Pedir que me lo pasen / asignen» (HU-08, D13) and its admin decision. */
@@ -79,6 +82,17 @@ try{
  const dnc=await makeAccount({assignedUserEmail:holder.email,doNotContact:true});
  assert.equal(expectStatus(await request(seller,{action:'create',accountId:dnc,kind:'transfer',requestKey:randomUUID()}),409,'dnc').code,'DO_NOT_CONTACT');
  expectStatus(await request(seller,{action:'create',accountId:free,kind:'assign',requestKey:randomUUID()}),404,'trashed');
+ // Review of ac1001ca: the record 403 says which request the server expects, and that request succeeds. Archived business of another
+ // seller → assign; referred (handed over) with no responsible → assign; No contactar → no request at all.
+ const openRecord=async(user:TestUser,accountId:string)=>expectStatus(await call<{code?:string;requestKind?:string|null}&ApiError>(commercialGET,{user,path:'/_api/commercial',query:{accountId}}),403,'record 403');
+ const archivedOther=await makeAccount({assignedUserEmail:holder.email,archived:true});
+ assert.deepEqual(await openRecord(third,archivedOther).then(b=>[b.code,b.requestKind]),['BUSINESS_OTHER_SELLER','assign']);
+ expectStatus(await request(third,{action:'create',accountId:archivedOther,kind:'assign',requestKey:randomUUID()}),200,'archived request with the expected kind');
+ const referredNobody=await makeAccount({});
+ await sql`UPDATE crm_accounts SET referred_to_leandro=true,referral_mode='handover',referred_original_owner_email=${holder.email} WHERE id=${referredNobody}`.execute(db);
+ assert.deepEqual(await openRecord(third,referredNobody).then(b=>[b.code,b.requestKind]),['BUSINESS_UNASSIGNED','assign']);
+ expectStatus(await request(third,{action:'create',accountId:referredNobody,kind:'assign',requestKey:randomUUID()}),200,'referred without responsible');
+ assert.deepEqual(await openRecord(third,dnc).then(b=>[b.code,b.requestKind]),['BUSINESS_OTHER_SELLER',null]);
  // «Es otro negocio, pedirle al admin» (owner decision 2026-12-02): only when the duplicate check blocks; idempotent; the admin creates it
  // for the seller (responsible, verified, with its person) or answers that it is the same one. The seller never sees the holder's name.
  const word=`Rq${stamp.replace(/[0-9]/g,d=>'abcdefghij'[Number(d)]!)}`;
@@ -113,6 +127,26 @@ try{
  assert.equal((await db.selectFrom('crmBusinessRequests').select('status').where('id','=',asked.id).executeTakeFirstOrThrow()).status,'approved');
  const createdNotice=await db.selectFrom('crmNotices').select(['title','link']).where('userEmail','=',seller.email).where('kind','=','request_decided').orderBy('id','desc').executeTakeFirstOrThrow();
  assert.deepEqual([createdNotice.title,createdNotice.link],[`Se creó ${draft.nombre}`,`/accounts/${createdRow.id}`]);
+ // Owner decision 2026-12-02 (078): the approved «otro negocio» and the business it was confused with stop showing in Duplicados, even
+ // when they share a phone. A manual «No son duplicados» does the same for another pair; sellers cannot call it.
+ const duplicates=async()=>expectStatus(await call<DuplicatesOutput&ApiError>(duplicatesGET,{user:admin,path:'/_api/leads_duplicates'}),200,'duplicates').groups;
+ const hasPair=(groups:DuplicatesOutput['groups'],a:string,b:string)=>groups.some(g=>g.leads.some(l=>l.accountId===a)&&g.leads.some(l=>l.accountId===b));
+ const pairRow=await db.selectFrom('crmBusinessNotDuplicates').selectAll().where('accountA','=',[blocker,String(createdRow.id)].sort((x,y)=>Number(x)-Number(y))[0]!).executeTakeFirstOrThrow();
+ assert.deepEqual([pairRow.source,pairRow.reason,pairRow.decidedByEmail],['new_business_request','Misma calle, otro dueño',admin.email]);
+ await db.updateTable('crmAccounts').set({telefono:'3447 700 123'}).where('id','=',blocker).execute();
+ assert.equal(hasPair(await duplicates(),blocker,String(createdRow.id)),false,'the approved «otro negocio» is not a duplicate');
+ const twinA=await makeAccount({nombre:`Gemelo A ${word}`,telefono:'3447 711 222'}),twinB=await makeAccount({nombre:`Gemelo B ${word}`,telefono:'3447 711 222'});
+ assert.equal(hasPair(await duplicates(),twinA,twinB),true,'a shared phone shows as a duplicate');
+ const markPair=(user:TestUser,body:Record<string,unknown>)=>call<{ok:true;created:boolean}&ApiError>(notDuplicatesPOST,{user,path:'/_api/leads_duplicates',body});
+ expectStatus(await markPair(seller,{accountIds:[twinA,twinB]}),403,'a seller cannot mark not duplicates');
+ expectStatus(await markPair(admin,{accountIds:[twinA,twinA]}),400,'two different businesses');
+ assert.equal(expectStatus(await markPair(admin,{accountIds:[twinB,twinA],reason:'  Sucursales  '}),200,'mark not duplicates').created,true);
+ assert.equal(expectStatus(await markPair(admin,{accountIds:[twinA,twinB]}),200,'mark twice').created,false);
+ assert.equal(hasPair(await duplicates(),twinA,twinB),false,'the reviewed pair is gone from Duplicados');
+ const journaled=await db.selectFrom('crmCommercialJournal').select(['accountId','metadata']).where('action','=','business_not_duplicate').where('accountId','in',[twinA,twinB]).execute();
+ assert.equal(journaled.length,2,'journaled once on each business');assert.equal((journaled[0]!.metadata as {reason:string}).reason,'Sucursales');
+ await sql`UPDATE crm_accounts SET deleted_at=now() WHERE id=${twinB}`.execute(db);
+ expectStatus(await markPair(admin,{accountIds:[twinA,twinB]}),409,'trashed business');
  // Rejected: «es el mismo»; nothing is created and the seller is told which business it is.
  const sameDraft={...draft,nombre:`Cab. Rio ${word}`,whatsapp:null,telefono:null};
  const sameOne=expectStatus(await request(third,{action:'create_new',requestKey:randomUUID(),reason:'   ',business:sameDraft}),200,'create_new third');

@@ -92,12 +92,15 @@ try{
  expectStatus(await save(other,{action:'account_save',id:created.id,nombre:'Robado'}),403,'other seller cannot edit');
  const reg=expectStatus(await call<{createdTask:{id:string}}>(communicate,{user:seller,body:{accountId:created.id,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}}),200,'communication');
  const manual=await db.insertInto('crmTasks').values({accountId:created.id,title:'Manual de la vendedora',typeId:'followup',assignedUserEmail:seller.email,dueDate:today,kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
+ const adminOwn=await db.insertInto('crmTasks').values({accountId:created.id,title:'Tarea propia del admin',typeId:'followup',assignedUserEmail:admin.email,dueDate:today,kind:'manual',origin:'admin'}).returning('id').executeTakeFirstOrThrow();
  // B-7: a pending invitation cannot be the responsible.
  const invitedSeller=await makeUser({role:'user',tag:'cm-invited',invited:true});
  assert.match(JSON.stringify(expectStatus(await save(admin,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,assignedUserEmail:invitedSeller.email}),400,'invited responsible')),/no aceptó la invitación/);
  expectStatus(await save(admin,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,assignedUserEmail:other.email}),200,'admin reassigns');
  assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',reg.createdTask.id).executeTakeFirstOrThrow()).assignedUserEmail,other.email,'automatic task follows');
- assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(manual.id)).executeTakeFirstOrThrow()).assignedUserEmail,seller.email,'manual task stays');
+ // Owner decision 2026-12-02: every pending task of the previous responsible moves, manual ones too; an admin's own task stays.
+ assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(manual.id)).executeTakeFirstOrThrow()).assignedUserEmail,other.email,'manual task follows');
+ assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(adminOwn.id)).executeTakeFirstOrThrow()).assignedUserEmail,admin.email,"the admin's own task stays");
  assert.equal((await db.selectFrom('crmNotices').select('kind').where('userEmail','=',other.email).where('kind','=','business_assigned').execute()).length,1);
  expectStatus(await save(admin,{action:'account_save',id:created.id,nombre:`Posada ${word} del Monte`,assignedUserEmail:seller.email}),200,'admin gives it back');
 
@@ -107,25 +110,66 @@ try{
  expectStatus(await save(other,{action:'contact_save',accountId:created.id,name:'X'}),403,'other cannot add people');
  expectStatus(await save(seller,{action:'contact_delete',accountId:created.id,id:contact.id}),200,'contact delete');
 
- // --- Derivar a Leandro (owner) / Quitar derivación (admin) ---
- expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true,note:'Pide hablar con alguien de Hospeda'}),200,'refer');
- const referred=await db.selectFrom('crmAccounts').select(['referredToLeandro','referredOriginalOwnerEmail','assignedUserEmail']).where('id','=',created.id).executeTakeFirstOrThrow();
+ // --- Derivar al admin (owner decision 2026-12-02): «Pedir ayuda» / «Pasárselo al admin», switch, close and give back ---
+ const taskOf=async(id:string|number)=>(await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(id)).executeTakeFirstOrThrow()).assignedUserEmail;
+ const state=async()=>{const r=await db.selectFrom('crmAccounts').select(['referredToLeandro','referralMode','referredOriginalOwnerEmail','assignedUserEmail']).where('id','=',created.id).executeTakeFirstOrThrow();return [r.referredToLeandro,r.referralMode,r.referredOriginalOwnerEmail,r.assignedUserEmail];};
+ const notices=async(title:RegExp)=>(await db.selectFrom('crmNotices').select(['title','body','link']).where('userEmail','=',seller.email).where('kind','=','referral_changed').execute()).filter(n=>title.test(n.title));
+ const listed=async()=>expectStatus(await mine(seller,{q:`H${created.id}`}),200,'mine').rows.some(r=>r.id===created.id);
  const roleAdmin=(await db.selectFrom('users').select('email').where('role','=','admin').where('deactivatedAt','is',null).where(({exists,selectFrom})=>exists(selectFrom('userPasswords').select('userPasswords.id').whereRef('userPasswords.userId','=','users.id'))).orderBy('id').limit(1).executeTakeFirstOrThrow()).email;
- assert.notEqual(referred.assignedUserEmail,ghostAdmin.email,'a pending-invitation admin is never the referral owner');
- assert.deepEqual([referred.referredToLeandro,referred.referredOriginalOwnerEmail,referred.assignedUserEmail],[true,seller.email,roleAdmin]);
- assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',reg.createdTask.id).executeTakeFirstOrThrow()).assignedUserEmail,roleAdmin);
- const sellerView=expectStatus(await open(seller,created.id),200,'owner still opens a referred business');
- // B-1: the seller's detail carries no admin or other-seller email, only booleans and their own email.
- { const text=JSON.stringify(sellerView);for(const email of [roleAdmin,admin.email,other.email])assert.ok(!text.includes(email),`no ${email} in the seller's detail`);
-   assert.deepEqual([sellerView.account.assignedUserEmail,sellerView.account.referredOriginalOwnerEmail,sellerView.account.hasResponsible,sellerView.account.responsibleIsAdmin],[null,seller.email,true,true]); }
- assert.equal(sellerView.account.referredToLeandro,true);assert.equal(sellerView.account.responsibleName,null,'a seller never reads the admin name');
- const queue=expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'admin queue');
- assert.ok(queue.items.some(item=>item.kind==='referral'&&item.account.id===created.id&&item.note==='Pide hablar con alguien de Hospeda'),'the referral reaches the admin review queue');
- assert.equal(expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true}),409,'already').code,'ALREADY_REFERRED');
- expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:false}),403,'seller cannot unrefer');
- expectStatus(await save(admin,{action:'refer',accountId:created.id,referred:false}),200,'admin unrefers');
- assert.equal((await db.selectFrom('crmAccounts').select('assignedUserEmail').where('id','=',created.id).executeTakeFirstOrThrow()).assignedUserEmail,seller.email);
- assert.ok((await sql<{n:number}>`SELECT count(*)::int AS n FROM crm_commercial_journal WHERE account_id=${created.id} AND action='leandro_referral_changed'`.execute(db)).rows[0]!.n>=2);
+ // «Pedir ayuda»: everything stays with the seller.
+ expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true,mode:'help',note:'Pide hablar con alguien de Hospeda'}),200,'refer help');
+ assert.deepEqual(await state(),[true,'help',seller.email,seller.email]);
+ assert.equal(await taskOf(reg.createdTask.id),seller.email,'help keeps the tasks with the seller');
+ const sellerView=expectStatus(await open(seller,created.id),200,'the seller keeps working a business in help');
+ { const text=JSON.stringify(sellerView);for(const email of [roleAdmin,admin.email,other.email])assert.ok(!text.includes(email),`no ${email} in the seller's detail`); }
+ assert.deepEqual([sellerView.account.referredToLeandro,sellerView.account.referralMode,sellerView.account.assignedUserEmail,sellerView.account.responsibleName,sellerView.canModify],[true,'help',seller.email,'Vendedora Comercial',true]);
+ assert.equal(await listed(),true,'help stays in Mis negocios');
+ let queue=expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'admin queue');
+ assert.ok(queue.items.some(item=>item.kind==='referral'&&item.account.id===created.id&&item.mode==='help'&&item.note==='Pide hablar con alguien de Hospeda'),'the help reaches «Para revisar»');
+ assert.equal(expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true,mode:'handover'}),409,'already').code,'ALREADY_REFERRED');
+ expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:false}),403,'seller cannot close the help');
+ expectStatus(await save(seller,{action:'referral_mode',accountId:created.id,mode:'handover'}),403,'seller cannot switch the mode');
+ // Admin: help → handover. The acting admin becomes responsible with the seller's tasks; the seller loses the business and is told (no link, no name).
+ expectStatus(await save(admin,{action:'referral_mode',accountId:created.id,mode:'handover'}),200,'help → handover');
+ assert.deepEqual(await state(),[true,'handover',seller.email,admin.email]);
+ assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id)],[admin.email,admin.email],'the seller\'s pending tasks move to the admin');
+ assert.equal(expectStatus(await open(seller,created.id),403,'a handed-over business is closed to the seller').code,'BUSINESS_OTHER_SELLER');
+ assert.equal(await listed(),false,'a handed-over business leaves Mis negocios');
+ { const [n]=await notices(/se quedó con/);assert.ok(n&&n.link===null&&!JSON.stringify(n).includes(admin.email)&&!JSON.stringify(n).includes('cm-admin'),'switch notice, without link or admin name'); }
+ assert.ok(queue=expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'queue'));
+ assert.ok(queue.items.some(item=>item.kind==='referral'&&item.account.id===created.id&&item.mode==='handover'&&item.note==='Pide hablar con alguien de Hospeda'),'the card keeps the original note after a switch');
+ // Admin: handover → help. Back to the seller with the tasks.
+ expectStatus(await save(admin,{action:'referral_mode',accountId:created.id,mode:'help'}),200,'handover → help');
+ assert.deepEqual(await state(),[true,'help',seller.email,seller.email]);
+ // While handed over, the admin was the responsible: every pending task she held on it goes to the seller, her own one included.
+ assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id),await taskOf(adminOwn.id)],[seller.email,seller.email,seller.email]);
+ assert.equal((await notices(/volvió a tu lista/)).length,1);
+ // Admin closes the help: nothing moves, the seller is told.
+ expectStatus(await save(admin,{action:'refer',accountId:created.id,referred:false}),200,'close help');
+ assert.deepEqual(await state(),[false,null,null,seller.email]);
+ assert.equal((await notices(/cerró la ayuda/)).length,1);
+ // «Pasárselo al admin» by the seller: the oldest active admin (never a pending invitation) gets it with the pending tasks.
+ const otherAdminTask=await db.insertInto('crmTasks').values({accountId:created.id,title:'Tarea de otro admin',typeId:'followup',assignedUserEmail:admin.email,dueDate:today,kind:'manual',origin:'admin'}).returning('id').executeTakeFirstOrThrow();
+ expectStatus(await save(seller,{action:'refer',accountId:created.id,referred:true,mode:'handover'}),200,'refer handover');
+ assert.notEqual((await state())[3],ghostAdmin.email,'a pending-invitation admin is never the referral owner');
+ assert.deepEqual(await state(),[true,'handover',seller.email,roleAdmin]);
+ assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id),await taskOf(otherAdminTask.id)],[roleAdmin,roleAdmin,admin.email],'another person\'s task stays');
+ assert.equal(expectStatus(await open(seller,created.id),403,'handed over').code,'BUSINESS_OTHER_SELLER');
+ // Admin gives it back: the seller is responsible again with the tasks the admin held.
+ expectStatus(await save(admin,{action:'refer',accountId:created.id,referred:false}),200,'give back');
+ assert.deepEqual(await state(),[false,null,null,seller.email]);
+ assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id),await taskOf(otherAdminTask.id)],[seller.email,seller.email,admin.email]);
+ assert.equal((await notices(/te devolvió/)).length,1);
+ assert.ok((await sql<{n:number}>`SELECT count(*)::int AS n FROM crm_commercial_journal WHERE account_id=${created.id} AND action='leandro_referral_changed'`.execute(db)).rows[0]!.n>=6,'every referral change is journaled');
+ // Sale attribution: in «Pedir ayuda» the sale is the seller's even when the admin registers it; a handed-over business sells for its admin.
+ const sellWith=async(user:TestUser,accountId:string)=>{expectStatus(await call(communicate,{user,body:{accountId,requestKey:randomUUID(),how:'in_person',outcome:'sold',next:{kind:'none'}}}),200,'sold');
+  return (await db.selectFrom('crmAccountSales').select('sellerEmail').where('accountId','=',accountId).where('status','=','pending').executeTakeFirstOrThrow()).sellerEmail;};
+ const helpSale=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+ expectStatus(await save(seller,{action:'refer',accountId:helpSale,referred:true,mode:'help'}),200,'help for sale');
+ assert.equal(await sellWith(admin,helpSale),seller.email,'the admin closes it, the sale is the seller\'s');
+ const handoverSale=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+ expectStatus(await save(seller,{action:'refer',accountId:handoverSale,referred:true,mode:'handover'}),200,'handover for sale');
+ assert.equal(await sellWith(admin,handoverSale),roleAdmin,'a handed-over business sells for its admin');
 
  // --- No contactar (HU-05) ---
  const dncAccount=await makeAccount({assignedUserEmail:seller.email,status:'contacted'});
@@ -169,6 +213,12 @@ try{
  expectStatus(await save(admin,{action:'account_trash',accountIds:[trashable],deleted:true,reason:'No existe'}),200,'trash with tasks and report');
  assert.deepEqual(await db.selectFrom('crmTasks').select(['status','result']).where('id','=',String(manualTask.id)).executeTakeFirstOrThrow(),{status:'cancelled',result:TRASHED_TASK_RESULT});
  assert.equal((await db.selectFrom('crmAccountReports').select('status').where('id','=',String(report.id)).executeTakeFirstOrThrow()).status,'trashed');
+ // Review of ac1001ca: restoring reopens the tasks the trash cancelled; another cancelled task and the resolved report stay.
+ const otherCancelled=await db.insertInto('crmTasks').values({accountId:trashable,title:'Cancelada antes',typeId:'followup',assignedUserEmail:seller.email,dueDate:today,kind:'manual',origin:'self',status:'cancelled',result:'Ya no hace falta'}).returning('id').executeTakeFirstOrThrow();
+ expectStatus(await save(admin,{action:'account_trash',accountIds:[trashable],deleted:false,reason:'Era válido'}),200,'restore');
+ assert.deepEqual(await db.selectFrom('crmTasks').select(['status','result']).where('id','=',String(manualTask.id)).executeTakeFirstOrThrow(),{status:'pending',result:null},'the trashed task is pending again');
+ assert.equal((await db.selectFrom('crmTasks').select('status').where('id','=',String(otherCancelled.id)).executeTakeFirstOrThrow()).status,'cancelled');
+ assert.equal((await db.selectFrom('crmAccountReports').select('status').where('id','=',String(report.id)).executeTakeFirstOrThrow()).status,'trashed','the report stays resolved');
  assert.ok(!expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'review after trash').items.some(item=>item.kind==='not_exists'&&item.reportId===String(report.id)),'the «no existe» card leaves Para revisar');
 
  // --- «Mis negocios» basic list (D10) ---
@@ -189,7 +239,7 @@ try{
 
  // --- Advanced list (/_api/leads): seller scope, export admin only, legacy filters dropped ---
  const sellerList=expectStatus(await advanced(seller,{q:word,pageSize:'50'}),200,'advanced seller');
- assert.ok(sellerList.rows.length>0&&sellerList.rows.every(r=>r.assignedUserEmail===seller.email||r.referredOriginalOwnerEmail===seller.email));
+ assert.ok(sellerList.rows.length>0&&sellerList.rows.every(r=>r.assignedUserEmail===seller.email));
  assert.equal(sellerList.rows.find(r=>r.id===replied)?.lastContactText.line.startsWith('Te respondió'),true);
  expectStatus(await advanced(seller,{exportAll:'true'}),403,'seller export');
  assert.ok(expectStatus(await advanced(admin,{exportAll:'true',q:word}),200,'admin export').rows.some(r=>r.assignedUserEmail===other.email));

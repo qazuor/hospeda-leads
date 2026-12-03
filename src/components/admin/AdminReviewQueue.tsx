@@ -16,6 +16,7 @@ import { nextBusinessDay } from '../../helpers/crmDates';
 import { SALE_REJECTED_RETAKE_HINT } from '../../helpers/communicationOutcome';
 import { CrmDateInput } from '../ui/CrmDateInput';
 import { pluralWord } from '../../content/vocabulary';
+import { endReferralLabel, switchReferralLabel } from '../../helpers/referralMode';
 import dialogStyles from '../business/Business.module.css';
 import styles from './Admin.module.css';
 
@@ -40,7 +41,12 @@ export function reviewCardText({ item }: { item: ReviewItem }): { title: string;
     const owner = item.ownerName ? `hoy lo tiene ${item.ownerName}${item.lastContactDays === null ? ', sin contactos' : ` (último contacto hace ${item.lastContactDays} ${pluralWord(item.lastContactDays, 'día', 'días')})`}` : 'hoy no tiene responsable';
     return { title: 'Pedido de negocio', detail: `${item.requesterName} lo pide · ${owner}` };
   }
-  if (item.kind === 'referral') return { title: 'Derivado al admin', detail: `${item.sellerName ? `${item.sellerName} lo derivó` : 'Lo derivaron'} al admin${item.note ? `: «${item.note}»` : ''}. Cuando termines, quitá la derivación desde el negocio.` };
+  if (item.kind === 'referral') {
+    const who = item.sellerName ?? 'Quien lo derivó', note = item.note ? `: «${item.note}»` : '';
+    return item.mode === 'help'
+      ? { title: 'Pide ayuda al admin', detail: `${who} pide ayuda${note}. Sigue a cargo con sus tareas y la venta es suya. Cuando termines, cerrá la ayuda.` }
+      : { title: 'Pasado al admin', detail: `${who} te lo pasó${note}. Está a tu cargo con sus tareas pendientes. Si se lo devolvés, vuelve con sus tareas pendientes.` };
+  }
   return { title: 'Avisan que no existe', detail: `${item.reporterName} avisa que el negocio no existe${item.note ? `: «${item.note}»` : ''}` };
 }
 
@@ -92,7 +98,10 @@ export function AdminReviewQueue() {
               <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'approve_request', requestId: item.requestId })}>{busy ? 'Creando…' : `Crearlo para ${item.requesterName}`}</Button></>}
             {item.kind === 'request' && item.requestKind === 'new_business' && !item.newBusiness &&
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_request', title: 'Rechazar pedido', label: 'Motivo (opcional, lo ve quien lo pidió)', min: 0, confirm: 'Rechazar pedido' })}>Rechazar</Button>}
-            {item.kind === 'referral' && <Button asChild variant="outline"><Link to={`/accounts/${item.account.id}`}>Abrir negocio</Link></Button>}
+            {item.kind === 'referral' && <>
+              <Button asChild variant="outline"><Link to={`/accounts/${item.account.id}`}>Abrir negocio</Link></Button>
+              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'referral_mode', accountId: item.account.id, mode: item.mode === 'help' ? 'handover' : 'help' })}>{switchReferralLabel({ mode: item.mode })}</Button>
+              <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'referral_end', accountId: item.account.id })}>{busy ? 'Guardando…' : endReferralLabel({ mode: item.mode })}</Button></>}
             {item.kind === 'not_exists' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'report_dismiss', reportId: item.reportId })}>Sí existe</Button>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'report_trash', title: 'Mandar a la Papelera', label: 'Motivo', min: 3, confirm: 'Mandar a la Papelera' })}>Papelera</Button>

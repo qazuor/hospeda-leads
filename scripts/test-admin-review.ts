@@ -95,6 +95,49 @@ try{
  const trashed=await accountOf(toTrash);assert.ok(trashed.deletedAt);assert.deepEqual(await reportStatus(toTrash),['trashed']);
  assert.equal(expectStatus(await act(admin,{action:'report_dismiss',reportId:String(trashId)}),409,'decided').code,'REPORT_ALREADY_DECIDED');
 
+ // Owner decision 2026-12-02: approving a transfer moves every pending task the previous responsible held (manual and admin-created too);
+ // another person's task stays.
+ const moving=await makeAccount({assignedUserEmail:holder.email});
+ const taskIds=await db.insertInto('crmTasks').values([
+  {accountId:moving,title:'Manual de la dueña',typeId:'followup',assignedUserEmail:holder.email,dueDate:localDay(),kind:'manual',origin:'self'},
+  {accountId:moving,title:'Del admin para la dueña',typeId:'followup',assignedUserEmail:holder.email,dueDate:localDay(),kind:'manual',origin:'admin'},
+  {accountId:moving,title:'Automática',typeId:'followup',assignedUserEmail:holder.email,dueDate:localDay(),kind:'next_contact',origin:'automatic'},
+  {accountId:moving,title:'Propia del admin',typeId:'followup',assignedUserEmail:admin.email,dueDate:localDay(),kind:'manual',origin:'admin'},
+ ]).returning('id').execute();
+ const transfer=expectStatus(await call<{id:string}>(mutateRequests,{user:seller,body:{action:'create',accountId:moving,kind:'transfer',requestKey:randomUUID()}}),200,'transfer request');
+ expectStatus(await act(admin,{action:'approve_request',requestId:transfer.id}),200,'approve transfer');
+ assert.deepEqual((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','in',taskIds.map(t=>String(t.id))).orderBy('id').execute()).map(t=>t.assignedUserEmail),[seller.email,seller.email,seller.email,admin.email]);
+
+ // Referral cards (owner decision 2026-12-02): mode on the card, close / give back and switch from the queue; sellers are refused.
+ const helped=await makeAccount({assignedUserEmail:seller.email});
+ await db.updateTable('crmAccounts').set({referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:seller.email}).where('id','=',helped).execute();
+ const helpTask=await db.insertInto('crmTasks').values({accountId:helped,title:'Seguir',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay(),kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
+ let card=expectStatus(await load(admin),200,'queue referral').items.find(i=>i.kind==='referral'&&i.account.id===helped);
+ assert.equal(card?.kind==='referral'&&card.mode,'help');assert.equal(card?.kind==='referral'&&card.sellerName,'Vendedora Revisión');
+ expectStatus(await act(seller,{action:'referral_end',accountId:helped}),403,'seller cannot close');
+ expectStatus(await act(admin,{action:'referral_mode',accountId:helped,mode:'handover'}),200,'switch to handover');
+ const helpedRow=async()=>db.selectFrom('crmAccounts').select(['referredToLeandro','referralMode','assignedUserEmail']).where('id','=',helped).executeTakeFirstOrThrow();
+ assert.deepEqual(await helpedRow(),{referredToLeandro:true,referralMode:'handover',assignedUserEmail:admin.email});
+ assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(helpTask.id)).executeTakeFirstOrThrow()).assignedUserEmail,admin.email);
+ card=expectStatus(await load(admin),200,'queue handover').items.find(i=>i.kind==='referral'&&i.account.id===helped);
+ assert.equal(card?.kind==='referral'&&card.mode,'handover');
+ expectStatus(await act(admin,{action:'referral_end',accountId:helped}),200,'give back');
+ assert.deepEqual(await helpedRow(),{referredToLeandro:false,referralMode:null,assignedUserEmail:seller.email});
+ assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(helpTask.id)).executeTakeFirstOrThrow()).assignedUserEmail,seller.email);
+ assert.equal(expectStatus(await act(admin,{action:'referral_end',accountId:helped}),409,'not referred').code,'NOT_REFERRED');
+ assert.ok(!expectStatus(await load(admin),200,'queue after give back').items.some(i=>i.kind==='referral'&&i.account.id===helped));
+
+ // Review fix: sales and requests of trashed or merged businesses leave the queue.
+ const deadSale=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+ const deadSold=expectStatus(await call<{saleId:string}>(changeStatus,{user:seller,body:{accountId:deadSale,status:'sold_pending',expectedStatus:'interested'}}),200,'sold dead');
+ const deadReq=await makeAccount({assignedUserEmail:holder.email});
+ const deadRequest=expectStatus(await call<{id:string}>(mutateRequests,{user:seller,body:{action:'create',accountId:deadReq,kind:'transfer',requestKey:randomUUID()}}),200,'request dead');
+ const survivor=await makeAccount({assignedUserEmail:holder.email});
+ await db.updateTable('crmAccounts').set({deletedAt:new Date()}).where('id','=',deadSale).execute();
+ await db.updateTable('crmAccounts').set({mergedIntoId:survivor}).where('id','=',deadReq).execute();
+ const live=expectStatus(await load(admin),200,'queue without dead businesses').items;
+ assert.ok(!live.some(i=>(i.kind==='sale'&&i.saleId===deadSold.saleId)||(i.kind==='request'&&i.requestId===deadRequest.id)),'trashed / merged businesses leave «Para revisar»');
+
  // The resolved items leave the queue.
  const after=expectStatus(await load(admin),200,'queue after').items;
  assert.ok(!after.some(i=>(i.kind==='sale'&&(i.saleId===sold.saleId||i.saleId===second.saleId))||(i.kind==='request'&&i.requestId===request.id)||(i.kind==='not_exists'&&[gone,toArchive,toTrash].includes(i.account.id))));

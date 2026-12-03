@@ -1,6 +1,6 @@
 import {sql,type Transaction} from 'kysely';
 import type {DB} from './schema';
-import {CrmForbidden,lockAccounts} from './crmPermissions';
+import {CrmForbidden,expectedRequestKind,lockAccounts} from './crmPermissions';
 import {updateBusinessFields} from './updateBusinessFields';
 import {businessCode,effectiveOwnerEmail} from './businessWorkflow';
 import {createNotice} from './notices';
@@ -9,6 +9,8 @@ import {DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check.schem
 import {storedNewBusinessSchema,type NewBusinessDraft} from '../endpoints/business_requests.schema';
 import {createAccount} from '../endpoints/commercial';
 import {findSimilarBusinesses} from './businessDuplicates';
+import {isBlockingDuplicate} from './businessDuplicateMatch';
+import {markNotDuplicates} from './businessNotDuplicates';
 
 /**
  * Spec 111 (D13, HU-08): «Pedir que me lo pasen» (`transfer`, the business has a responsible) and «Pedir que me lo asignen» (`assign`, no
@@ -28,7 +30,7 @@ export const NEW_BUSINESS_PENDING='Ya le pediste al admin que revise un negocio 
 export const REQUEST_NOT_APPLICABLE='El pedido ya no aplica';
 
 /** The kind a request on this business must have: `assign` without responsible or when archived, otherwise `transfer`. */
-export const expectedRequestKind=({account}:{account:{assignedUserEmail:string|null;archivedAt:unknown}}):'transfer'|'assign'=>!account.assignedUserEmail||account.archivedAt?'assign':'transfer';
+export {expectedRequestKind};
 
 /** Creates a pending request. Same `requestKey` → the original request. A pending request of the same user for the business → 409. */
 export async function createBusinessRequest(trx:Trx,{actor,accountId,kind,requestKey}:{actor:Actor;accountId:string;kind:'transfer'|'assign';requestKey:string}):Promise<{id:string;status:string;created:boolean}> {
@@ -90,18 +92,29 @@ export function requestDraft({request}:{request:{newBusiness:unknown}}):NewBusin
  return draft;
 }
 
+/** The seller's «¿Por qué es otro negocio?», if she wrote one. */
+function requestReason({request}:{request:{newBusiness:unknown}}):string|null {
+ const parsed=storedNewBusinessSchema.safeParse(request.newBusiness);
+ return parsed.success?parsed.data.reason??null:null;
+}
+
 /**
  * Admin approval of a `new_business` request: the business is created for the requester (responsible, verified) with
  * `confirmDuplicate`, through the same `createAccount` as «Agregar negocio»; the request is approved and the requester gets
  * `request_decided` with a link to it.
  */
-async function approveNewBusinessRequest(trx:Trx,{actor,request}:{actor:Actor&{id:number};request:{id:string|number;requesterEmail:string;requestKey:string|null;newBusiness:unknown}}):Promise<{status:'approved';message:null;accountIds:string[]}> {
+async function approveNewBusinessRequest(trx:Trx,{actor,request}:{actor:Actor&{id:number};request:{id:string|number;accountId:string|number;requesterEmail:string;requestKey:string|null;newBusiness:unknown}}):Promise<{status:'approved';message:null;accountIds:string[]}> {
  const draft=requestDraft({request});
  const requester=await trx.selectFrom('users').select(['deactivatedAt']).where('email','=',request.requesterEmail).executeTakeFirst();
  if(!requester||requester.deactivatedAt)throw new WorkflowError('Quien pidió el negocio ya no está activo.',409,'REQUESTER_INACTIVE');
+ // Owner decision 2026-12-02: the businesses it was confused with stop showing as its duplicates. The request stores the blocker; the
+ // other blocking matches found now (before the new business exists) are added.
+ const {candidates}=await findSimilarBusinesses(trx,{name:draft.nombre,phones:[draft.telefono,draft.whatsapp],instagram:draft.perfilInstagram,city:draft.ciudad,actor});
+ const confused=[String(request.accountId),...candidates.filter(candidate=>isBlockingDuplicate({candidate,city:draft.ciudad})).map(candidate=>candidate.id)];
  const created=await createAccount(trx,actor,{action:'account_save',nombre:draft.nombre,rubro:draft.rubro,ciudad:draft.ciudad,telefono:draft.telefono??null,whatsapp:draft.whatsapp??null,perfilInstagram:draft.perfilInstagram??null,
   ...(draft.personName?{personName:draft.personName,...(draft.personRole?{personRole:draft.personRole}:{})}:{}),
   assignedUserEmail:request.requesterEmail,confirmDuplicate:true,...(request.requestKey?{requestKey:request.requestKey}:{})});
+ await markNotDuplicates(trx,{accountId:String(created.id),otherIds:confused,source:'new_business_request',reason:requestReason({request}),actor});
  await trx.updateTable('crmBusinessRequests').set({status:'approved',decidedByEmail:actor.email,decidedAt:sql`now()`}).where('id','=',String(request.id)).execute();
  await createNotice(trx,{userEmail:request.requesterEmail,kind:'request_decided',accountId:created.id,link:`/accounts/${created.id}`,title:`Se creó ${draft.nombre}`,body:`${businessCode(created.id)} ya está a tu nombre.`});
  return {status:'approved',message:null,accountIds:[created.id]};

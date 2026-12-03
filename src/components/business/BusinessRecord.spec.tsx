@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -90,12 +90,45 @@ describe('BusinessRecord (desktop)', () => {
     expect((screen.getByRole('button', { name: 'Agregar nota' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('never offers Quitar derivación to a seller', async () => {
-    api.detail.mockResolvedValue(detail({ referredToLeandro: true }));
+  it('never offers the admin referral actions to a seller who asked for help', async () => {
+    api.detail.mockResolvedValue(detail({ referredToLeandro: true, referralMode: 'help' }));
     show();
-    expect(await screen.findByText('Derivado al admin')).toBeTruthy();
+    expect(await screen.findByText('Ayuda del admin')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-    expect(screen.queryByText('Quitar derivación')).toBeNull();
+    expect(screen.queryByText('Cerrar ayuda')).toBeNull();
+    expect(screen.queryByText('Derivar al admin')).toBeNull();
+  });
+
+  it('derives in the mode the seller picks, with the optional reason', async () => {
+    const save = vi.spyOn(await import('../../endpoints/commercial.schema'), 'saveCommercial').mockResolvedValue({ id: '42' });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(await screen.findByText('Derivar al admin'));
+    const dialog = await screen.findByRole('dialog');
+    const submit = within(dialog).getByRole('button', { name: 'Derivar' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByText(/Si se vende, la venta es tuya/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Pedir ayuda al admin/ }));
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Pide precio especial' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pedir ayuda al admin' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ action: 'refer', accountId: '42', referred: true, mode: 'help', note: 'Pide precio especial' }));
+    save.mockRestore();
+  });
+});
+
+describe('Referral admin actions (owner decision 2026-12-02)', () => {
+  it('an admin closes the help and switches the mode from «Más acciones»', async () => {
+    api.role = 'admin';
+    api.detail.mockResolvedValue(detail({ referredToLeandro: true, referralMode: 'handover' }));
+    const save = vi.spyOn(await import('../../endpoints/commercial.schema'), 'saveCommercial').mockResolvedValue({ id: '42' });
+    show();
+    expect(await screen.findByText('Pasado al admin')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(await screen.findByText('Cambiar a ayuda'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cambiar a ayuda' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ action: 'referral_mode', accountId: '42', mode: 'help' }));
+    save.mockRestore();
   });
 });
 

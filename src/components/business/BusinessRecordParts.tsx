@@ -1,4 +1,5 @@
 import { AtSign, Clock, Ellipsis, Instagram, MessageCircle, NotebookPen, PenLine, Phone, type LucideIcon } from 'lucide-react';
+import { referralModeOf, referralModeTag } from '../../helpers/referralMode';
 import { Button } from '../Button';
 import { CrmTag } from '../BusinessStatusChip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../DropdownMenu';
@@ -27,7 +28,7 @@ export function RecordPrimaryActions({ registerReason, noteReason, onRegister, o
 }
 
 /** Entries of the «…» menu, already filtered by role and state. */
-export type RecordMenuActions = { onVerify?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; onUnrefer?: () => void; onClearDnc?: () => void; onArchive?: () => void; onTrash?: () => void };
+export type RecordMenuActions = { onVerify?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; /** Admin, referred business: «Cerrar ayuda» / «Devolver al vendedor» and the switch to the other mode. */ referral?: { endLabel: string; onEnd: () => void; switchLabel: string; onSwitch: () => void }; onClearDnc?: () => void; onArchive?: () => void; onTrash?: () => void };
 
 /** «…» menu (spec 111 §Ficha): verify, report «no existe», «Pidió no ser contactado», «Derivar al admin» and, for admins, «Quitar No contactar», archive and trash. */
 export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuActions; archived: boolean }) {
@@ -36,7 +37,8 @@ export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuAc
     actions.onReportNotExists && <DropdownMenuItem key="report" onSelect={actions.onReportNotExists}>Avisar que no existe</DropdownMenuItem>,
     actions.onRecordDnc && <DropdownMenuItem key="dnc" onSelect={actions.onRecordDnc}>Pidió no ser contactado</DropdownMenuItem>,
     actions.onRefer && <DropdownMenuItem key="refer" onSelect={actions.onRefer}>Derivar al admin</DropdownMenuItem>,
-    actions.onUnrefer && <DropdownMenuItem key="unrefer" onSelect={actions.onUnrefer}>Quitar derivación</DropdownMenuItem>,
+    actions.referral && <DropdownMenuItem key="unrefer" onSelect={actions.referral.onEnd}>{actions.referral.endLabel}</DropdownMenuItem>,
+    actions.referral && <DropdownMenuItem key="switch-referral" onSelect={actions.referral.onSwitch}>{actions.referral.switchLabel}</DropdownMenuItem>,
   ].filter(Boolean);
   const admin = [
     actions.onClearDnc && <DropdownMenuItem key="clear-dnc" onSelect={actions.onClearDnc}>Quitar «No contactar»</DropdownMenuItem>,
@@ -48,12 +50,12 @@ export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuAc
     <DropdownMenuContent align="end">{main}{main.length > 0 && admin.length > 0 && <DropdownMenuSeparator/>}{admin}</DropdownMenuContent></DropdownMenu>;
 }
 
-/** Chips next to the status: «Sin verificar», «No contactar», «Derivado al admin», «Archivado». */
+/** Chips next to the status: «Sin verificar», «No contactar», «Ayuda del admin» / «Pasado al admin», «Archivado». */
 export function RecordFlags({ account }: { account: CommercialDetail['account'] }) {
   return <>
     {!account.verified && <CrmTag tone="unverified">{VOCAB.unverified}</CrmTag>}
     {account.doNotContact && <CrmTag tone="dnc">No contactar</CrmTag>}
-    {account.referredToLeandro && <CrmTag tone="reply">Derivado al admin</CrmTag>}
+    {referralModeOf({ account }) && <CrmTag tone="reply">{referralModeTag[referralModeOf({ account })!]}</CrmTag>}
     {account.archivedAt && <CrmTag>Archivado</CrmTag>}
   </>;
 }

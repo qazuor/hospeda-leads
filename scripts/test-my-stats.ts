@@ -48,8 +48,10 @@ try{
  const fresh=await makeAccount({assignedUserEmail:b.email});await sql`UPDATE crm_accounts SET created_at='2026-01-05T15:00:00Z' WHERE id=${fresh}`.execute(db);
  await communication(fresh,a.email,'2026-01-07T15:00:00Z');
 
- // Smoke 2: a business A referred to the admin stays in A's «Mis negocios» (list, Inicio and here), as one scope.
- const referred=await makeAccount({assignedUserEmail:admin.email,status:'client'});await sql`UPDATE crm_accounts SET referred_to_leandro=true,referred_original_owner_email=${a.email} WHERE id=${referred}`.execute(db);
+ // Smoke 2 + owner decision 2026-12-02: a business A asked the admin help for stays in A's «Mis negocios» (list, Inicio and here), as one
+ // scope; one A handed over to the admin leaves her numbers.
+ const referred=await makeAccount({assignedUserEmail:a.email,status:'client'});await sql`UPDATE crm_accounts SET referred_to_leandro=true,referral_mode='help',referred_original_owner_email=${a.email} WHERE id=${referred}`.execute(db);
+ const handedOver=await makeAccount({assignedUserEmail:admin.email,status:'client'});await sql`UPDATE crm_accounts SET referred_to_leandro=true,referral_mode='handover',referred_original_owner_email=${a.email} WHERE id=${handedOver}`.execute(db);
 
  // Validation.
  for(const query of [{...period,responsible:b.email},{...period,extra:'x'},{from:'2026-02-01',to:'2026-01-01'},{from:'2025-01-01',to:'2026-01-02'},{from:'2026-02-30',to:'2026-03-01'}])assert.equal((await read(a,query)).status,400,JSON.stringify(query));
@@ -64,7 +66,7 @@ try{
  assert.equal(aBody.series.points.reduce((n,p)=>n+p.contacts,0),6);
  assert.equal(aBody.series.points.find(p=>p.period==='2026-01-30')?.contacts,1,'23:30 ART is the same Argentine day');
  assert.equal(aBody.series.points.find(p=>p.period==='2026-01-15')?.won,1);assert.equal(aBody.series.points.reduce((n,p)=>n+p.won,0),1,'Only confirmed sales of the period');
- assert.equal(aBody.businesses.total,7,'Live, non-archived businesses (2 + 4 with sales + 1 referred to the admin)');assert.equal(aBody.businesses.byStatus.find(r=>r.status==='client')?.count,3,'The referred Cliente counts like on Inicio');assert.equal(aBody.businesses.doNotContact,1);
+ assert.equal(aBody.businesses.total,7,'Live, non-archived businesses (2 + 4 with sales + 1 in «Pedir ayuda»; the handed-over one is the admin\'s)');assert.equal(aBody.businesses.byStatus.find(r=>r.status==='client')?.count,3,'The referred Cliente counts like on Inicio');assert.equal(aBody.businesses.doNotContact,1);
  assert.deepEqual(aBody.work.completed,1);assert(aBody.work.overdue>=1,'General tasks count');
  assert.deepEqual(bBody.sales,{pending:0,confirmed:1,rejected:0});assert.equal(bBody.notInterested,1);
  assert.deepEqual(bBody.contacts,{events:1,businesses:1,firstContactAverageDays:2,firstContactSamples:1});

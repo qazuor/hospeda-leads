@@ -8,7 +8,7 @@ import {localDay} from '../helpers/workDates';
 import {SELLER_STATUS_LOCKED,canSetStatusManually,isSalePreviousStatus,type SalePreviousStatus} from '../helpers/businessStatus';
 import {acceptedInvitation} from '../helpers/operationalUsersSql';
 import {PAST_DATE_MESSAGE,dueDateForChoice} from '../helpers/communicationOutcome';
-import {createAutomaticTask,createPendingSale,decideSale,setStateChangeOrigin,taskOwnerFor,cancelTasksOfKinds,businessCode,SALE_REVIEW_TASK_KINDS,SALE_CONFIRMED_TASK_RESULT,type CreatedTask} from '../helpers/businessWorkflow';
+import {createAutomaticTask,createPendingSale,decideSale,saleOwnerFor,setStateChangeOrigin,taskOwnerFor,cancelTasksOfKinds,businessCode,SALE_REVIEW_TASK_KINDS,SALE_CONFIRMED_TASK_RESULT,type CreatedTask} from '../helpers/businessWorkflow';
 import {createNotice} from '../helpers/notices';
 import {STATUS_CHANGED_MESSAGE,WorkflowError,errorJson,jsonResponse} from '../helpers/workflowHttp';
 import {schema,type OutputType} from './business_status_POST.schema';
@@ -39,7 +39,8 @@ export async function handle(request:Request):Promise<Response> {
    if(input.sale){// Owner decision N7: the admin records a sale that is born confirmed (counts in Ganancias like a confirmed one).
     if(user.role!=='admin')throw new CrmForbidden('Solo un admin puede registrar una venta.');
     if(!isSalePreviousStatus(account.status))throw new WorkflowError(account.status==='sold_pending'?'Este negocio ya tiene una venta por confirmar: confirmala desde «Para revisar».':'Este negocio ya tiene una venta o es cliente.',400,'SALE_NOT_ALLOWED');
-    const seller=await trx.selectFrom('users').select(['email']).where('email','=',input.sale.sellerEmail).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).executeTakeFirst();
+    // An active seller, or the business's own responsible (a handed-over business sells for its admin, owner decision 2026-12-02).
+    const seller=await trx.selectFrom('users').select(['email']).where('email','=',input.sale.sellerEmail).where(eb=>eb.or([eb('role','=','user'),eb('email','=',account.assignedUserEmail??'')])).where('deactivatedAt','is',null).where(acceptedInvitation('users')).executeTakeFirst();
     if(!seller)throw new WorkflowError('Elegí una vendedora activa.',400,'SELLER_NOT_FOUND');
    }
    if(account.status==='sold_pending'){// Only an admin reaches here (canSetStatusManually). M-B: the same decision as «Para revisar».
@@ -57,7 +58,7 @@ export async function handle(request:Request):Promise<Response> {
    // M-A: becoming Cliente always cancels the contact tasks, as a confirmed sale does.
    if(input.status==='client')await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:SALE_REVIEW_TASK_KINDS,result:SALE_CONFIRMED_TASK_RESULT});
    if(input.status==='sold_pending'){
-    const sale=await createPendingSale(trx,{account,previousStatus:account.status,sellerEmail:user.email,actorEmail:user.email,today});
+    const sale=await createPendingSale(trx,{account,previousStatus:account.status,sellerEmail:saleOwnerFor({account,actorEmail:user.email}),actorEmail:user.email,today});
     saleId=sale.saleId;createdTask=sale.task;
    }
    if(input.sale){

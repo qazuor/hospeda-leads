@@ -62,7 +62,6 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
     const item="item" in target?target.item:undefined;
     const entries=item?Object.entries(item).map(([k,v])=>[k,v==null?"":String(v)]):[];
     const initial=Object.fromEntries(entries);
-    if(target.kind==='account'&&target.item?.referredToLeandro)initial.assignedUserEmail=target.item.referredOriginalOwnerEmail||'';
     return initial;
   });
   const [originalLinks]=useState<string[]>(()=>target.kind==='account'?splitOtherLinks(target.item?.verificationUrls):[]);
@@ -71,7 +70,7 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
   const [classifications,setClassifications]=useState<BusinessClassification[]>(()=>target.kind==='account'?(target.item?.classifications??(target.item?.tipo?[{tipo:target.item.tipo,subtipo:target.item.subtipo??null}]:[{tipo:'',subtipo:null}])):[]);
   const replacesPrimary=target.kind==="contact"&&!!detail?.contacts.some(c=>c.isPrimary&&!c.deletedAt&&String(c.id)!==String(target.item?.id??""));
   const [error,setError]=useState("");
-  const effectiveSeller=target.kind==='account'&&target.item?.referredToLeandro?target.item.referredOriginalOwnerEmail:target.kind==='account'?target.item?.assignedUserEmail:null;
+  const effectiveSeller=target.kind==='account'?target.item?.assignedUserEmail:null;
   const linkedResponsibleNotice=target.kind==='account'&&target.item&&!target.item.archivedAt&&!target.item.deletedAt&&!target.item.mergedIntoId&&detail?.sellerGroup&&(draft.assignedUserEmail||null)!==(effectiveSeller??null)?sellerGroupNotice(detail.sellerGroup.members,String(target.item.id)):'';
   // Decision 13B: the person's phone matching a No contactar business only warns; the seller confirms she read it.
   const wantedPhoneQuery=target.kind==="contact"&&(draft.phone||"")!==(target.item?.phone??"")&&(draft.phone||"").replace(/\D/g,"").length>=6?(draft.phone||"").trim():"null";

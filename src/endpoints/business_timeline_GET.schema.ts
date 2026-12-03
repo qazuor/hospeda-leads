@@ -28,7 +28,7 @@ export type TimelineItem=Base&(
  |{kind:'verified';verified:boolean;actorName:string|null}
  |{kind:'assignment';fromName:string|null;toName:string|null}
  |{kind:'dnc';doNotContact:boolean;reason:string|null}
- |{kind:'referral';referred:boolean}
+ |{kind:'referral';referred:boolean;/** Mode after / before the change (null on entries older than migration 077 or when not referred). */mode:'help'|'handover'|null;previousMode:'help'|'handover'|null}
  /** Smoke N4: from the commercial journal (`account_created`, `contact_created`, `contact_updated`). */
  |{kind:'business_created';actorName:string|null}
  |{kind:'person';added:boolean;personName:string|null;actorName:string|null}

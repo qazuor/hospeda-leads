@@ -25,7 +25,7 @@ export const jsonResponse=(value:unknown,status=200):Response=>new Response(supe
 /** Maps any thrown value to the `{error, code?}` contract. `DO_NOT_CONTACT_READ_ONLY` is returned as a code on its 403. */
 export function errorJson(error:unknown):Response {
  if(error instanceof NotAuthenticatedError)return jsonResponse({error:crmError(error)},401);
- if(error instanceof CrmForbidden)return jsonResponse({error:error.message,...(error.code?{code:error.code}:error.message===DO_NOT_CONTACT_READ_ONLY?{code:'DO_NOT_CONTACT_READ_ONLY'}:{})},403);
+ if(error instanceof CrmForbidden)return jsonResponse({...error.details,error:error.message,...(error.code?{code:error.code}:error.message===DO_NOT_CONTACT_READ_ONLY?{code:'DO_NOT_CONTACT_READ_ONLY'}:{})},403);
  if(error instanceof WorkflowError)return jsonResponse({error:error.message,...(error.code?{code:error.code}:{}),...(error.extra??{})},error.status);
  if(error instanceof NoResultError)return jsonResponse({error:'No encontramos ese registro. Puede que lo hayan borrado.'},404);
  if(error instanceof ZodError)return jsonResponse({error:crmError(error)},400);

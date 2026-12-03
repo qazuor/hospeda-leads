@@ -104,10 +104,10 @@ export default function BusinessNewPage() {
     },
   });
   // The search that last filled the form: going back and searching something else (e.g. after a blocked attempt) refills it, while «Volver»
-  // with the same search keeps what the seller edited.
+  // with the same search keeps what the seller edited. A fresh search also clears the landline of the previous business.
   const prefilledFrom = React.useRef<string | null>(null);
   const goToForm = () => { const prefill = prefillFromSearch({ q }), fresh = prefilledFrom.current !== null && prefilledFrom.current !== q.trim(); prefilledFrom.current = q.trim();
-    setDraft(d => fresh ? { ...d, ...prefill } : { ...d, nombre: d.nombre || prefill.nombre, whatsapp: d.whatsapp || prefill.whatsapp, instagram: d.instagram || prefill.instagram }); setStep(2); };
+    setDraft(d => fresh ? { ...d, ...prefill, telefono: '' } : { ...d, nombre: d.nombre || prefill.nombre, whatsapp: d.whatsapp || prefill.whatsapp, instagram: d.instagram || prefill.instagram }); setStep(2); };
   // A duplicate block is answered on the search step, not retried: the form keeps offering «Crear negocio».
   const duplicateBlocked = create.error instanceof CrmApiError && create.error.code === 'DUPLICATE_BLOCKED';
   const set = (key: keyof Draft) => (value: string) => setDraft(d => ({ ...d, [key]: value }));

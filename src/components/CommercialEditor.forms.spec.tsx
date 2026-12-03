@@ -61,10 +61,10 @@ describe('while the catalog is still loading (spec 104, 25; review LOW)',()=>{
  });
 });
 
-describe('referral to Leandro (spec 107, review HIGH)',()=>{
- it('starts with the effective seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
-  const referred={...account,assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;
-  const referredDetail={...detail,account:referred,sellerGroup:{id:'12',state:'consistent',members:[{id:'7',name:'Hotel Sol',city:'San Jose',status:'new',assignedUserEmail:'leandro@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false},{id:'8',name:'Hotel Norte',city:'Colón',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false}]}} as unknown as CommercialDetail;
+describe('referral to the admin (spec 107, review HIGH; owner decision 2026-12-02)',()=>{
+ it('starts a business in «Pedir ayuda» with its seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
+  const referred={...account,assignedUserEmail:'owner@example.com',referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;
+  const referredDetail={...detail,account:referred,sellerGroup:{id:'12',state:'consistent',members:[{id:'7',name:'Hotel Sol',city:'San Jose',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false},{id:'8',name:'Hotel Norte',city:'Colón',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false}]}} as unknown as CommercialDetail;
   wrap(<CommercialEditor target={{kind:'account',item:referred}} detail={referredDetail} onClose={()=>{}}/>);
   const responsible=await screen.findByRole('combobox',{name:'Responsable'}) as HTMLSelectElement;
   expect(responsible.value).toBe('owner@example.com');expect(screen.queryByRole('note')).toBeNull();

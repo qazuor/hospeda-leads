@@ -270,11 +270,13 @@ describe('Agregar negocio', () => {
     await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
     fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Uno” nuevo' }));
     fireEvent.change(screen.getByLabelText('Nombre *'), { target: { value: 'Hotel Uno SRL' } });
+    fireEvent.change(screen.getByLabelText('Teléfono fijo (opcional)'), { target: { value: '03447 42 1100' } });
     // Act: back with the same search keeps the edit
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Crear “Hotel Uno” nuevo' }));
     // Assert
     expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Uno SRL');
+    expect((screen.getByLabelText('Teléfono fijo (opcional)') as HTMLInputElement).value).toBe('03447 42 1100');
     // Act: back and search another business (e.g. after a blocked attempt)
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
     fireEvent.change(search(), { target: { value: 'Hotel Dos' } });
@@ -283,6 +285,7 @@ describe('Agregar negocio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Dos” nuevo' }));
     // Assert: the form follows the new search instead of the stale name
     expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Dos');
+    expect((screen.getByLabelText('Teléfono fijo (opcional)') as HTMLInputElement).value).toBe('');
   });
 
   it('lets an admin create anyway with confirmDuplicate', async () => {

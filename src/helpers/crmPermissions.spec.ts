@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {assertAccountNoteWritable,assertAccountReadable,assertAccountViewable,assertAccountWritable,assertBusinessAccess,assertCanRecordDoNotContact,assertContactDataWritable,canAddBusinessNote,canEditBusinessContactData,canModifyBusiness,CrmForbidden,isOwnBusiness} from './crmPermissions';
+import {assertBusinessVisible,BUSINESS_OTHER_SELLER_MESSAGE,assertAccountNoteWritable,assertAccountReadable,assertAccountViewable,assertAccountWritable,assertBusinessAccess,assertCanRecordDoNotContact,assertContactDataWritable,canAddBusinessNote,canEditBusinessContactData,canModifyBusiness,CrmForbidden,isOwnBusiness} from './crmPermissions';
 import {DO_NOT_CONTACT_RECORD_DENIED,RESTRICTION_RECORD_DENIED} from './doNotContactPermission';
 import {businessTaskAssignees,businessTaskDefaultAssignee} from './businessPermissions';
 const owner={email:'owner@example.com',role:'user' as const};
@@ -54,17 +54,20 @@ describe('CRM shared reading and owner-only modifications',()=>{
  });
 });
 
-describe('ownership (spec 111 matrix, effectiveSellerEmail)',()=>{
- const referred={assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:owner.email,archivedAt:null,mergedIntoId:null};
- it('treats the original owner of a business referred to Leandro as its owner, and Leandro too',()=>{
-  expect(isOwnBusiness(owner,referred)).toBe(true);
-  expect(isOwnBusiness({email:'leandro@example.com',role:'user'},referred)).toBe(true);
-  expect(canModifyBusiness(owner,referred)).toBe(true);
-  expect(()=>assertAccountViewable(owner,{...referred,archivedAt:new Date()})).not.toThrow();
+describe('ownership (spec 111 matrix; owner decision 2026-12-02: the responsible owns it in both referral modes)',()=>{
+ const help={assignedUserEmail:owner.email,referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:owner.email,archivedAt:null,mergedIntoId:null};
+ const handover={assignedUserEmail:admin.email,referredToLeandro:true,referralMode:'handover',referredOriginalOwnerEmail:owner.email,archivedAt:null,mergedIntoId:null};
+ it('keeps a business the seller asked help for as hers',()=>{
+  expect(isOwnBusiness(owner,help)).toBe(true);
+  expect(canModifyBusiness(owner,help)).toBe(true);
+  expect(()=>assertBusinessVisible(owner,help)).not.toThrow();
+  expect(()=>assertAccountViewable(owner,{...help,archivedAt:new Date()})).not.toThrow();
  });
- it('ignores a stale original owner once the referral is removed',()=>{
-  expect(isOwnBusiness(owner,{...referred,referredToLeandro:false})).toBe(false);
-  expect(canModifyBusiness(owner,{...referred,referredToLeandro:false})).toBe(false);
+ it('denies the seller a business she handed over to the admin, without naming who has it',()=>{
+  expect(isOwnBusiness(owner,handover)).toBe(false);
+  expect(canModifyBusiness(owner,handover)).toBe(false);
+  expect(()=>assertBusinessVisible(owner,handover)).toThrow(BUSINESS_OTHER_SELLER_MESSAGE);
+  expect(canModifyBusiness(admin,handover)).toBe(true);
  });
  it('never matches without user or email',()=>{
   expect(isOwnBusiness(undefined,business)).toBe(false);
@@ -109,8 +112,8 @@ describe('assertCanRecordDoNotContact (HU-05)',()=>{
   expect(()=>assertCanRecordDoNotContact(colleague,business,RESTRICTION_RECORD_DENIED)).toThrow(RESTRICTION_RECORD_DENIED);
   expect(()=>assertCanRecordDoNotContact(owner,{assignedUserEmail:null})).toThrow(CrmForbidden);
  });
- it('allows the original owner of a referred business',()=>{
-  expect(()=>assertCanRecordDoNotContact(owner,{assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:owner.email})).not.toThrow();
+ it('refuses the seller who handed a business over to the admin',()=>{
+  expect(()=>assertCanRecordDoNotContact(owner,{assignedUserEmail:'leandro@example.com',referredToLeandro:true,referralMode:'handover',referredOriginalOwnerEmail:owner.email} as never)).toThrow(CrmForbidden);
  });
 });
 
@@ -137,9 +140,13 @@ describe('Owner decisions N15 (notes on No contactar) and N14 (business task ass
  it('allows a business task only for its effective responsible or the acting admin',()=>{
   expect(businessTaskAssignees({account:business,actor:admin})).toEqual([owner.email,admin.email]);
   expect(businessTaskAssignees({account:business,actor:owner})).toEqual([owner.email]);
-  const referred={assignedUserEmail:admin.email,referredToLeandro:true,referredOriginalOwnerEmail:owner.email};
-  expect(businessTaskAssignees({account:referred,actor:admin}).sort()).toEqual([admin.email,owner.email].sort());
-  expect(businessTaskDefaultAssignee({account:referred,actor:admin})).toBe(owner.email);
+  // Owner decision 2026-12-02: a handed-over business is the admin's, so its tasks go to the admin, never to the seller who handed it over.
+  const handedOver={assignedUserEmail:admin.email,referredToLeandro:true,referredOriginalOwnerEmail:owner.email};
+  expect(businessTaskAssignees({account:handedOver,actor:admin})).toEqual([admin.email]);
+  expect(businessTaskDefaultAssignee({account:handedOver,actor:admin})).toBe(admin.email);
+  const help={assignedUserEmail:owner.email,referredToLeandro:true,referredOriginalOwnerEmail:owner.email};
+  expect(businessTaskAssignees({account:help,actor:admin})).toEqual([owner.email,admin.email]);
+  expect(businessTaskDefaultAssignee({account:help,actor:admin})).toBe(owner.email);
   expect(businessTaskDefaultAssignee({account:business,actor:admin})).toBe(owner.email);
   expect(businessTaskDefaultAssignee({account:{assignedUserEmail:null},actor:admin})).toBe(admin.email);
   expect(businessTaskAssignees({account:{assignedUserEmail:null},actor:admin})).toEqual([admin.email]);

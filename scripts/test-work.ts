@@ -98,11 +98,16 @@ try{
  await db.updateTable('users').set({noticePreferences:sql`'{"task_assigned":false}'::jsonb`}).where('email','=',other.email).execute();
  await write(admin,{action:'task_save',title:'Silenciada',general:true,dueDate:today,assignees:[other.email],requestKey:key()});
  assert.equal((await db.selectFrom('crmNotices').select('id').where('userEmail','=',other.email).where('kind','=','task_assigned').execute()).length,2,'A switched-off notice is not created (the two earlier ones stay)');
- // N14 while referred to the admin: the original owner still counts as responsible; any other seller is refused.
- const referred=await makeAccount({assignedUserEmail:admin.email});
- await db.updateTable('crmAccounts').set({referredToLeandro:true,referredOriginalOwnerEmail:other.email}).where('id','=',referred).execute();
+ // N14 + owner decision 2026-12-02: in «Pedir ayuda» the seller is still the responsible (the admin may add tasks for her); any other seller is refused.
+ const referred=await makeAccount({assignedUserEmail:other.email});
+ await db.updateTable('crmAccounts').set({referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:other.email}).where('id','=',referred).execute();
  await write(admin,{action:'task_save',title:'Llamar al dueño',accountId:referred,dueDate:tomorrow,assignees:[other.email],requestKey:key()});
  assert.equal((await write(admin,{action:'task_save',title:'Llamar al dueño',accountId:referred,dueDate:tomorrow,assignees:[seller.email],requestKey:key()},400)).error,BUSINESS_TASK_ASSIGNEE_MESSAGE);
+ // «Pasárselo al admin»: the admin is the responsible; the seller who handed it over can no longer receive its tasks.
+ const handedOver=await makeAccount({assignedUserEmail:admin.email});
+ await db.updateTable('crmAccounts').set({referredToLeandro:true,referralMode:'handover',referredOriginalOwnerEmail:other.email}).where('id','=',handedOver).execute();
+ await write(admin,{action:'task_save',title:'Llamar al dueño',accountId:handedOver,dueDate:tomorrow,assignees:[admin.email],requestKey:key()});
+ assert.equal((await write(admin,{action:'task_save',title:'Llamar al dueño',accountId:handedOver,dueDate:tomorrow,assignees:[other.email],requestKey:key()},400)).error,BUSINESS_TASK_ASSIGNEE_MESSAGE);
  // A task assigned before N14 to another seller still shows in the business tab (legacy data is not rewritten).
  await db.insertInto('crmTasks').values({accountId:own,title:'Tarea vieja de otra vendedora',typeId:'followup',assignedUserEmail:other.email,dueDate:addDaysTo(today,5),kind:'manual',origin:'admin'}).execute();
 

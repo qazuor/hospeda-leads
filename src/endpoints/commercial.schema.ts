@@ -4,6 +4,7 @@ import type {Selectable} from "kysely";
 import type {CrmAccounts,CrmContacts,CrmTaskKind,CrmTaskOrigin} from "../helpers/schema";
 import type {BusinessStatus} from '../helpers/businessStatus';
 import {myBusinessRubros} from '../helpers/workflowCatalogs';
+import {referralModes} from '../helpers/referralMode';
 import type {DuplicateCandidate as SimilarCandidate} from '../helpers/businessDuplicateMatch';
 
 const id=z.string().regex(/^[1-9]\d*$/);
@@ -39,7 +40,10 @@ export const commercialMutation=z.discriminatedUnion("action",[
   z.object({action:z.literal("account_archive"),accountId:id,archived:z.boolean(),reason:z.string().trim().min(3).max(1000)}).strict(),
   z.object({action:z.literal("contact_save"),accountId:id,id:id.optional(),name:z.string().trim().min(1).max(300),position:optionalText,phone:optionalText,email:storedEmail,preferredChannel:optionalText,isPrimary:z.boolean().default(false),notes:optionalText,personPhoneDncAcknowledged:z.boolean().optional()}).strict(),
   z.object({action:z.literal("contact_delete"),accountId:id,id}).strict(),
-  z.object({action:z.literal('refer'),accountId:id,referred:z.boolean(),note:z.string().trim().max(1000).optional()}).strict(),
+  /** «Derivar al admin» (`referred:true`, in `mode`, default `help`) or, admin only, end it (`referred:false`: close help / give back). */
+  z.object({action:z.literal('refer'),accountId:id,referred:z.boolean(),mode:z.enum(referralModes).optional(),note:z.string().trim().max(1000).optional()}).strict(),
+  /** Admin only: switch a referred business between «Pedir ayuda» and «Pasárselo al admin». */
+  z.object({action:z.literal('referral_mode'),accountId:id,mode:z.enum(referralModes)}).strict(),
   z.object({action:z.literal('dnc_record'),accountId:id,reason:z.string().trim().min(3).max(1000)}).strict(),
   /** Admin only: removes «No contactar» (spec 111 §Matriz, «Quitar No contactar»). The reason goes to the history. */
   z.object({action:z.literal('dnc_clear'),accountId:id,reason:z.string().trim().min(3).max(1000)}).strict(),
