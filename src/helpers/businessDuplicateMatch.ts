@@ -308,9 +308,10 @@ const editReasonText=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'v
  * and can be saved anyway (`confirmDuplicate`) by a seller or an admin. Only a No contactar match refuses a seller (not confirmable); an
  * admin may still save it. Names never count and the edited business itself is ignored. The copy promises the admin «Duplicados» review
  * only when every match is a business field and none of the pairs was already marked «No son duplicados» (`reviewedIds`), because only
- * those become a pair there. The message never names other people.
+ * those become a pair there. The message never names other people. `dncConfirmable` (default: `admin`; spec 112, MCP) set to false makes a
+ * No contactar match never confirmable, for an admin too. It never widens: a seller cannot confirm a No contactar match whatever it says.
  */
-export function editDuplicateBlock({candidates,accountId,admin,reviewedIds=new Set<string>(),failClosed=false}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean;/** The No contactar check reached its cap: a seller cannot confirm (review of 497e30c9). */failClosed?:boolean;/** Businesses already marked «No son duplicados» with the edited one. */reviewedIds?:ReadonlySet<string>}):EditDuplicateBlock {
+export function editDuplicateBlock({candidates,accountId,admin,dncConfirmable=admin,reviewedIds=new Set<string>(),failClosed=false}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean;/** An admin may confirm a No contactar match (the app); false in the MCP. */dncConfirmable?:boolean;/** The No contactar check reached its cap: a seller cannot confirm (review of 497e30c9). */failClosed?:boolean;/** Businesses already marked «No son duplicados» with the edited one. */reviewedIds?:ReadonlySet<string>}):EditDuplicateBlock {
  const all=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>Number(b.doNotContact)-Number(a.doNotContact)||Number(b.relation!=='mine')-Number(a.relation!=='mine')||reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id));
  const first=all[0];
  if(!first)return {blocked:false,confirmable:false,blockReason:null,candidates:[]};
@@ -319,6 +320,7 @@ export function editDuplicateBlock({candidates,accountId,admin,reviewedIds=new S
  if(!admin&&failClosed)return {blocked:true,confirmable:false,blockReason:EDIT_TOO_MANY_MESSAGE,candidates:matches};
  if(all.some(c=>c.doNotContact)){
   if(!admin)return {blocked:true,confirmable:false,blockReason:EDIT_DNC_DUPLICATE_MESSAGE,candidates:matches};
+  if(!dncConfirmable)return {blocked:true,confirmable:false,blockReason:`${where} pidió no ser contactado y ${editReasonText({candidate:first})}. Ese dato no se puede guardar desde acá.`,candidates:matches};
   return {blocked:true,confirmable:true,blockReason:`${where} pidió no ser contactado y ${editReasonText({candidate:first})}. Guardalo igual solo si son negocios distintos.`,candidates:matches};
  }
  const what=`${where} ${editReasonText({candidate:first})}`;

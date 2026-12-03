@@ -24,6 +24,21 @@ describe('editDuplicateBlock (owner decision «opción 4»)',()=>{
   expect(result).toMatchObject({blocked:true,confirmable:true});
   expect(result.blockReason).toBe('“Hotel Sol” (H12, Colón) pidió no ser contactado y tiene el mismo WhatsApp. Guardalo igual solo si son negocios distintos.');
  });
+ it('never lets anyone confirm a No contactar match with dncConfirmable:false (spec 112, MCP)',()=>{
+  // Arrange
+  const dnc=candidate({doNotContact:true,reason:'whatsapp'}),other=candidate({id:'20',code:'H20',name:'Posada',reason:'email'});
+  // Act
+  const admin=editDuplicateBlock({candidates:[other,dnc],accountId:'5',admin:true,dncConfirmable:false});
+  const seller=editDuplicateBlock({candidates:[dnc],accountId:'5',admin:false,dncConfirmable:true});
+  // Assert
+  expect(admin).toMatchObject({blocked:true,confirmable:false});
+  expect(admin.blockReason).toBe('“Hotel Sol” (H12, Colón) pidió no ser contactado y tiene el mismo WhatsApp. Ese dato no se puede guardar desde acá.');
+  expect(admin.candidates.map(c=>c.id)).toEqual(['12','20']);
+  expect(seller).toMatchObject({blocked:true,confirmable:false,blockReason:EDIT_DNC_DUPLICATE_MESSAGE});
+ });
+ it('dncConfirmable:false leaves matches that are not No contactar confirmable',()=>{
+  expect(editDuplicateBlock({candidates:[candidate({})],accountId:'5',admin:true,dncConfirmable:false})).toMatchObject({blocked:true,confirmable:true});
+ });
  it('tells an admin she can save anyway, strongest reason first',()=>{
   const result=editDuplicateBlock({candidates:[candidate({id:'20',code:'H20',name:'Posada',reason:'email'}),candidate({})],accountId:'5',admin:true});
   expect(result.blockReason).toBe('“Hotel Sol” (H12, Colón) tiene el mismo teléfono. Revisá el dato o guardalo igual si son negocios distintos: queda para revisar en Duplicados.');
