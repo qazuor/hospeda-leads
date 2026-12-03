@@ -13,7 +13,7 @@ vi.mock('../../helpers/useAuth', () => ({ useAuth: () => ({ authState: { type: '
 vi.mock('./BusinessTimeline', () => ({ BusinessTimeline: () => <div>Historia cargada</div>, dncSince: () => null }));
 vi.mock('../BusinessContactDialog', () => ({ BusinessContactDialog: ({ initialChannel }: { initialChannel?: string }) => { const [typed, setTyped] = React.useState(''); return <div role="dialog">Mensaje por {initialChannel}<input aria-label="Destinatario elegido" value={typed} onChange={event => setTyped(event.target.value)}/></div>; } }));
 vi.mock('./RegisterCommunicationDialog', async original => ({ ...await original<typeof import('./RegisterCommunicationDialog')>(), RegisterCommunicationDialog: ({ openedFrom }: { openedFrom: string }) => <div role="dialog">Registrar desde {openedFrom}</div> }));
-vi.mock('../CommercialEditor', () => ({ CommercialEditor: () => <div role="dialog">editor</div> }));
+vi.mock('../CommercialEditor', () => ({ CommercialEditor: ({ target }: { target: { kind: string; focus?: string } }) => <div role="dialog">editor {target.kind} {target.focus ?? 'sin foco'}</div> }));
 import { BusinessRecord } from './BusinessRecord';
 
 const account = { id: '42', code: 'H42', nombre: 'Hotel Sol', ciudad: 'Colón', status: 'contacted', verified: false, doNotContact: false, archivedAt: null, deletedAt: null, referredToLeandro: false,
@@ -41,7 +41,8 @@ describe('BusinessRecord (desktop)', () => {
     expect(screen.getAllByText('H42').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Sin verificar').length).toBeGreaterThan(0);
     expect((screen.getByRole('button', { name: 'WhatsApp' }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Email' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Agregar email' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getAllByText(/Volver a llamar/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: '+1 tarea más' })).toBeTruthy();
     expect(screen.getByText('Historia cargada')).toBeTruthy();
@@ -125,6 +126,60 @@ describe('BusinessRecord (desktop)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Pedir ayuda al admin' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ action: 'refer', accountId: '42', referred: true, mode: 'help', note: 'Pide precio especial' }));
     save.mockRestore();
+  });
+});
+
+describe('«Agregar …» instead of a disabled channel (owner request 2026-12-03)', () => {
+  it('opens the business editor focused on the missing field', async () => {
+    // Arrange
+    api.detail.mockResolvedValue(detail({ telefono: null, perfilInstagram: null }));
+    show();
+    // Act
+    fireEvent.click(await screen.findByRole('button', { name: 'Agregar WhatsApp' }));
+    // Assert
+    expect(screen.getByRole('dialog').textContent).toBe('editor account whatsapp');
+    expect(screen.getByRole('button', { name: 'Agregar teléfono fijo' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Agregar Instagram' })).toBeTruthy();
+  });
+
+  it('keeps the disabled button on someone else\'s business', async () => {
+    api.detail.mockResolvedValue({ ...detail(), canModify: false, canEditContactData: false, canAddNote: false });
+    show();
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Agregar (email|WhatsApp|teléfono fijo|Instagram)$/ })).toBeNull();
+  });
+
+  it('never turns a No contactar business into «Agregar …», not even for an admin', async () => {
+    api.role = 'admin';
+    api.detail.mockResolvedValue(detail({ doNotContact: true }));
+    show();
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Agregar (email|WhatsApp|teléfono fijo|Instagram)$/ })).toBeNull();
+  });
+
+  it('offers it on the phone layout too: the visible labelled button opens the editor, the hidden compact one carries the «+» badge', async () => {
+    api.phone = true;
+    show();
+    expect(await screen.findByRole('tab', { name: 'Historia' })).toBeTruthy();
+    // While not collapsed the compact header is aria-hidden and inert, so only the full header's button is exposed.
+    const visible = screen.getByRole('button', { name: 'Agregar email' });
+    expect(visible.closest('[inert]')).toBeNull();
+    fireEvent.click(visible);
+    expect(screen.getByText('editor account email')).toBeTruthy();
+    const compact = screen.getAllByRole('button', { name: 'Agregar email', hidden: true }).find(button => button !== visible)!;
+    expect(compact.closest('[inert]')).toBeTruthy();
+    expect(compact.querySelector('svg + span[aria-hidden="true"]')).toBeTruthy();
+  });
+
+  it('tells an admin to unarchive an archived business instead of offering «Agregar …»', async () => {
+    api.role = 'admin';
+    api.detail.mockResolvedValue(detail({ archivedAt: '2026-11-01T00:00:00Z' }));
+    show();
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Agregar email' })).toBeNull();
   });
 });
 

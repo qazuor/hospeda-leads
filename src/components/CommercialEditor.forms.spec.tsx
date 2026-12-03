@@ -199,3 +199,26 @@ describe('legacy free-text roles (smoke N3)',()=>{
   expect(screen.queryByRole('option',{name:'Dueña · no está en la lista'})).toBeNull();
  });
 });
+
+describe('«Agregar …» from the record (owner request 2026-12-03)',()=>{
+ it.each([['whatsapp','WhatsApp'],['telefono','Teléfono fijo'],['perfilInstagram','Instagram'],['email','Email']] as const)('focuses %s when the editor opens',async(focus,label)=>{
+  // Arrange
+  const scrolled:Element[]=[];
+  Element.prototype.scrollIntoView=function(this:Element){scrolled.push(this);};
+  // Act
+  wrap(<CommercialEditor target={{kind:'account',item:account,focus}} detail={detail} onClose={()=>{}}/>);
+  const input=await screen.findByLabelText(label,{selector:'input'});
+  // Assert: focused through data-autofocus, and scrolled into view once the drawer is open
+  expect(input.hasAttribute('data-autofocus')).toBe(true);
+  await waitFor(()=>expect(document.activeElement).toBe(input));
+  await waitFor(()=>expect(scrolled).toContain(input));
+ });
+ it('saves through the normal business save path',async()=>{
+  wrap(<CommercialEditor target={{kind:'account',item:account,focus:'whatsapp'}} detail={detail} onClose={()=>{}}/>);
+  const input=await screen.findByLabelText('WhatsApp',{selector:'input'});
+  fireEvent.change(input,{target:{value:'3447 421180'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
+  expect(mocks.save.mock.calls[0]![0]).toMatchObject({action:'account_save',id:'7',whatsapp:'3447 421180'});
+ });
+});

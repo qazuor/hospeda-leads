@@ -75,7 +75,7 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
         <RecordActionsMenu actions={model.menu} archived={!!account.archivedAt}/>
       </div>
       <div className={styles.flags}>{status}<RecordFlags account={account}/></div>
-      {!model.archivedReadOnly && <><div className={styles.channels}><ChannelButtons state={model.channelState} onChannel={model.openChannel}/></div>
+      {!model.archivedReadOnly && <><div className={styles.channels}><ChannelButtons state={model.channelState} add={model.channelAdd} onAdd={model.addChannel} onChannel={model.openChannel}/></div>
       <div className={styles.primary}><RecordPrimaryActions shortNote registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/></div></>}
       <RecordBanners detail={detail} dncSince={model.dncSince} mergedFromCode={model.mergedFromCode}/>
       <NextTask variant="card" tasks={detail.nextTasks} today={today} onDone={model.completeTask} onMore={() => showTab('tareas')} doneBusy={model.completing} doneReason={own ? '' : model.registerReason}/>
@@ -86,7 +86,7 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
         <div className={styles.titleBox}><b>{account.nombre}</b> <span className={styles.code}>{account.code}</span>{line && <p>{line}</p>}</div>
         {status}
       </div>
-      {!model.archivedReadOnly && <div className={styles.iconRow}><ChannelButtons variant="icon" state={model.channelState} onChannel={model.openChannel}/></div>}
+      {!model.archivedReadOnly && <div className={styles.iconRow}><ChannelButtons variant="icon" state={model.channelState} add={model.channelAdd} onAdd={model.addChannel} onChannel={model.openChannel}/></div>}
       <NextTask variant="strip" tasks={detail.nextTasks} today={today} onDone={model.completeTask} onMore={() => showTab('tareas')} doneBusy={model.completing} doneReason={own ? '' : model.registerReason}/>
     </div>
     <div ref={tabs} className={styles.tabs} role="tablist" aria-label="Secciones del negocio">

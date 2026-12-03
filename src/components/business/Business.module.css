@@ -8,9 +8,13 @@
 .muted{color:var(--muted-foreground);margin:0}.strong{color:var(--foreground)}
 .grow{flex:1}
 .actions{display:flex;flex-wrap:wrap;gap:10px}
-.act{min-width:120px}.act[data-channel="whatsapp"]:not(:disabled){color:#128C4A!important;border-color:color-mix(in srgb,#128C4A 35%,var(--border))!important}
+.act{min-width:120px}.act[data-channel="whatsapp"]:not(:disabled):not([data-add]){color:#128C4A!important;border-color:color-mix(in srgb,#128C4A 35%,var(--border))!important}
 .actMain{min-width:220px}.actNote{min-width:130px}
-.iconAction{border-color:var(--border)!important}.iconAction[data-channel="whatsapp"]:not(:disabled){color:#128C4A!important}.iconAction[data-channel="instagram"]:not(:disabled){color:var(--tone-pink-ink)!important}
+.iconAction{border-color:var(--border)!important}.iconAction[data-channel="whatsapp"]:not(:disabled):not([data-add]){color:#128C4A!important}.iconAction[data-channel="instagram"]:not(:disabled):not([data-add]){color:var(--tone-pink-ink)!important}
+/* «Agregar …»: a channel without data the viewer can fill in. Dashed and neutral so it never reads as the channel itself. */
+.addAction[data-add]:not(:disabled){border-style:dashed!important;border-color:var(--border)!important;color:var(--muted-foreground)!important}
+.iconAction.addAction{position:relative}
+.addBadge{position:absolute;right:2px;bottom:2px;display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);box-shadow:0 0 0 2px var(--background);pointer-events:none}
 .next,.nextCard{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:var(--tone-blue-soft);color:var(--tone-blue-ink);font-size:14px}
 .next[data-overdue],.nextCard[data-overdue]{background:var(--tone-red-soft);color:var(--tone-red-ink)}
 .nextText{flex:1;min-width:200px}.nextCard .nextText{min-width:0}
