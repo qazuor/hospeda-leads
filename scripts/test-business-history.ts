@@ -114,6 +114,12 @@ try{
   assert.equal(items.filter(item=>item.kind==='assignment').length,0,'its responsible change is not repeated');
   assert.ok(items.some(item=>item.kind==='channel_opened')&&expectStatus(await read(seller,extra,{limit:'100',filter:'messages'}),200,'messages filter').items.some(item=>item.kind==='channel_opened'),'attempts show under Mensajes');}
 
+ // Spec 112 D: a journal row written through the assistant carries via:'mcp' and shows as viaAssistant.
+ {const viaAccount=await makeAccount({assignedUserEmail:seller.email,verified:false});
+  await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${viaAccount},'account_updated',${seller.email},'Marta Vendedora',${JSON.stringify({via:'mcp',before:{id:viaAccount,telefono:'1'},after:{id:viaAccount,telefono:'2'}})}::text::jsonb,now()),(${viaAccount},'account_updated',${seller.email},'Marta Vendedora',${JSON.stringify({before:{id:viaAccount,telefono:'2'},after:{id:viaAccount,telefono:'3'}})}::text::jsonb,now()-interval '1 minute')`.execute(db);
+  const updates=expectStatus(await read(seller,viaAccount),200,'via timeline').items.filter((item):item is Extract<TimelineItem,{kind:'data_updated'}>=>item.kind==='data_updated');
+  assert.deepEqual(updates.map(item=>item.viaAssistant),[true,false],'only the via:mcp row is marked');}
+
  // Unknown business 404; schema errors 400.
  expectStatus(await read(admin,'999999999'),404,'missing');
  expectStatus(await read(admin,account,{limit:'500'}),400,'limit');
