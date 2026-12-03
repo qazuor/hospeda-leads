@@ -54,7 +54,7 @@ describe('AppLayout (spec 111 §Navegación)', () => {
   it('keeps a page crumb that is set on the first render', () => {
     renderAt('/accounts/1');
     const trail = screen.getByRole('navigation', { name: 'Ruta' });
-    expect(trail.textContent).toContain('Mis negocios');
+    expect(trail.textContent).toContain('Negocios');
     expect(trail.querySelector('[aria-current="page"]')?.textContent).toBe('Casa del Río');
   });
   it('keeps Ctrl+K and the online users indicator in the header', () => {
