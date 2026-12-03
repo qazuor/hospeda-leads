@@ -24,7 +24,7 @@ afterEach(cleanup);
 
 const account={id:'7',nombre:'Hotel Sol',ciudad:'Colón',tipo:'Alojamiento',subtipo:null,classifications:[{tipo:'Alojamiento',subtipo:null}],assignedUserEmail:'ana@example.com'} as unknown as Account;
 const detail={account,contacts:[],users:[],canEditContactData:true} as unknown as CommercialDetail;
-const theirs={id:'12',code:'H12',name:'Posada Río',city:'Colón',relation:'other',score:100,reason:'phone',nameMatch:false,doNotContact:false};
+const theirs={id:'12',code:'H12',name:'Posada Río',city:'Colón',relation:'other',score:100,reason:'phone',nameMatch:false,doNotContact:false,via:'business'};
 const WARN='“Posada Río” (H12, Colón) tiene el mismo teléfono. Si son negocios distintos, podés guardarlo igual: un admin lo va a revisar en Duplicados.';
 const open=()=>render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><CommercialEditor target={{kind:'account',item:account}} detail={detail} onClose={()=>{}}/></MemoryRouter></QueryClientProvider></MantineProvider>);
 const typePhone=(value:string)=>fireEvent.change(screen.getByLabelText('Teléfono fijo'),{target:{value}});

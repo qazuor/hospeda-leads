@@ -169,10 +169,12 @@ export function duplicateRelation({assignedUserEmail,archived,actorEmail}:{assig
 export type DuplicateReason='name'|'phone'|'whatsapp'|'instagram'|'email';
 /**
  * A similar business as the API returns it. `score`: 100 for an exact match, the `nameSimilarityScore` for a name (shown as «NN% parecido»).
- * `nameMatch`: that name score reaches `NAME_BLOCK_SCORE`. `ownerName` only
- * for admins.
+ * `nameMatch`: that name score reaches `NAME_BLOCK_SCORE`. `ownerName` only for admins. `via`: the value matched a field of the business
+ * itself or the phone/email of one of its persons (a person match never becomes a pair in the admin «Duplicados»).
  */
-export type DuplicateCandidate={id:string;code:string;name:string;city:string|null;relation:DuplicateRelation;score:number;reason:DuplicateReason;nameMatch:boolean;ownerName?:string;doNotContact:boolean};
+export type DuplicateCandidate={id:string;code:string;name:string;city:string|null;relation:DuplicateRelation;score:number;reason:DuplicateReason;nameMatch:boolean;ownerName?:string;doNotContact:boolean;via:DuplicateVia};
+/** Where the matched value is stored: a business field or one of its persons. */
+export type DuplicateVia='business'|'person';
 
 /** A No contactar business that shares a phone or WhatsApp line: it blocks with the No contactar message and offers no request or escape. */
 export const isDncPhoneMatch=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'doNotContact'>}):boolean=>candidate.doNotContact&&(candidate.reason==='phone'||candidate.reason==='whatsapp');
@@ -234,7 +236,7 @@ export function duplicateBlock({candidates,city,admin=false}:{candidates:readonl
  const blockers=candidates.filter(candidate=>isBlockingDuplicate({candidate,city}));
  const first=blockers.find(candidate=>isDncPhoneMatch({candidate}))??blockers[0];
  if(!first)return {blocked:false,blockReason:null,requestable:false,blocker:null,confirmable:false};
- if(!admin&&ownDuplicateOnly({blockers}))return {blocked:true,blockReason:ownDuplicateMessage({blockers}),requestable:true,blocker:first,confirmable:true};
+ if(!admin&&ownDuplicateOnly({blockers}))return {blocked:true,blockReason:ownDuplicateMessage({blockers}),requestable:false,blocker:first,confirmable:true};
  return {blocked:true,blockReason:duplicateBlockMessage({candidate:first}),requestable:!isDncPhoneMatch({candidate:first}),blocker:first,confirmable:false};
 }
 
@@ -288,25 +290,37 @@ export function duplicateFieldKey({key,value}:{key:'telefono'|'whatsapp'|'email'
 export const EDIT_DNC_DUPLICATE_MESSAGE='No podés guardar ese dato: es de un negocio que pidió no ser contactado, así que no se puede agregar. Si creés que es un error, avisale a un admin para que lo revise.';
 
 /**
- * Result of the duplicate check of a record edit. `candidates`: the other businesses that now share a value (No contactar first).
- * `blocked`: the save needs a confirmation (`confirmDuplicate`) or is refused. `confirmable`: the actor may confirm and save anyway.
+ * Result of the duplicate check of a record edit. `candidates`: the other businesses that now share a value (No contactar first, then
+ * other people's, at most 10). `blocked`: the save needs a confirmation (`confirmDuplicate`) or is refused. `confirmable`: the actor may
+ * confirm and save anyway. The decision is taken over every match given, before the list is cut.
  */
 export type EditDuplicateBlock={blocked:boolean;confirmable:boolean;blockReason:string|null;candidates:DuplicateCandidate[]};
+
+/** What matched in an edit, saying when it is a person of that business: «tiene una persona con el mismo teléfono». */
+const editReasonText=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'via'>}):string=>
+ candidate.via==='person'?(candidate.reason==='email'?'tiene una persona con el mismo email':'tiene una persona con el mismo teléfono'):duplicateReasonText({reason:candidate.reason});
+
 /**
  * Owner decision «opción 4» (2026-12-03): an edit that makes the phone, WhatsApp, Instagram or email equal to another live business warns
- * and can be saved anyway (`confirmDuplicate`) by a seller or an admin; the pair then shows in the admin «Duplicados». Only a No contactar
- * match refuses a seller (not confirmable); an admin may still save it. Names never count and the edited business itself is ignored. The
- * message never names other people.
+ * and can be saved anyway (`confirmDuplicate`) by a seller or an admin. Only a No contactar match refuses a seller (not confirmable); an
+ * admin may still save it. Names never count and the edited business itself is ignored. The copy promises the admin «Duplicados» review
+ * only when every match is a business field and none of the pairs was already marked «No son duplicados» (`reviewedIds`), because only
+ * those become a pair there. The message never names other people.
  */
-export function editDuplicateBlock({candidates,accountId,admin}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean}):EditDuplicateBlock {
- const matches=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>Number(b.doNotContact)-Number(a.doNotContact)||reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id)).slice(0,DUPLICATE_CANDIDATE_LIMIT);
- const first=matches[0];
+export function editDuplicateBlock({candidates,accountId,admin,reviewedIds=new Set<string>()}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean;/** Businesses already marked «No son duplicados» with the edited one. */reviewedIds?:ReadonlySet<string>}):EditDuplicateBlock {
+ const all=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>Number(b.doNotContact)-Number(a.doNotContact)||Number(b.relation!=='mine')-Number(a.relation!=='mine')||reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id));
+ const first=all[0];
  if(!first)return {blocked:false,confirmable:false,blockReason:null,candidates:[]};
+ const matches=all.slice(0,DUPLICATE_CANDIDATE_LIMIT);
  const where=`“${first.name}” (${[first.code,first.city].filter(Boolean).join(', ')})`;
- if(first.doNotContact){
+ if(all.some(c=>c.doNotContact)){
   if(!admin)return {blocked:true,confirmable:false,blockReason:EDIT_DNC_DUPLICATE_MESSAGE,candidates:matches};
-  return {blocked:true,confirmable:true,blockReason:`${where} pidió no ser contactado y ${duplicateReasonText({reason:first.reason})}. Guardalo igual solo si son negocios distintos.`,candidates:matches};
+  return {blocked:true,confirmable:true,blockReason:`${where} pidió no ser contactado y ${editReasonText({candidate:first})}. Guardalo igual solo si son negocios distintos.`,candidates:matches};
  }
- const what=`${where} ${duplicateReasonText({reason:first.reason})}`;
- return {blocked:true,confirmable:true,blockReason:admin?`${what}. Revisá el dato o guardalo igual si son negocios distintos: queda para revisar en Duplicados.`:`${what}. Si son negocios distintos, podés guardarlo igual: un admin lo va a revisar en Duplicados.`,candidates:matches};
+ const what=`${where} ${editReasonText({candidate:first})}`;
+ const reviewed=all.every(c=>c.via==='business'&&!reviewedIds.has(c.id));
+ const message=admin
+  ?`${what}. Revisá el dato o guardalo igual si son negocios distintos${reviewed?': queda para revisar en Duplicados':''}.`
+  :`${what}. Si son negocios distintos, podés guardarlo igual${reviewed?': un admin lo va a revisar en Duplicados':''}.`;
+ return {blocked:true,confirmable:true,blockReason:message,candidates:matches};
 }

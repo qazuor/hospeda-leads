@@ -234,7 +234,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Tené en cuenta:**
 
 - Solo el responsable del negocio o un admin pueden editarlo. Si el negocio tiene No contactar, el vendedor no puede cambiar sus datos de contacto.
-- Si el teléfono, el WhatsApp, el email o el Instagram que cargás ya están en otro negocio, el CRM te muestra con cuál coincide. Si son negocios distintos, tocá «Guardar igual»: queda guardado y un admin lo revisa en «Duplicados».
+- Si el teléfono, el WhatsApp, el email o el Instagram que cargás ya están en otro negocio, el CRM te muestra con cuál coincide. Si son negocios distintos, tocá «Guardar igual» y queda guardado. Cuando coincide con un dato del propio negocio (no con el de una de sus personas), además un admin lo revisa en «Duplicados».
 - Si ese dato es de un negocio que pidió no ser contactado, no lo podés guardar. Si creés que es un error, avisale a un admin para que lo revise.
 
 ### Agregar una nota

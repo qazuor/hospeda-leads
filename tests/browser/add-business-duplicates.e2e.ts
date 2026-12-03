@@ -39,7 +39,7 @@ test('a seller can create another business with the phone of her own business af
  await page.goto('/accounts/new');
  await page.getByPlaceholder('Ej.: Hostería del Río, 3447 421180 o @hosteriadelrio').fill(telefono);
  await page.getByRole('combobox',{name:'Ciudad',exact:true}).fill('Colón');
- await expect(page.getByRole('alert').filter({hasText:'Este dato ya está en tu negocio'})).toContainText(`Este dato ya está en tu negocio H${id} · ${nombre}. ¿Es otro negocio tuyo?`);
+ await expect(page.getByText(`Este dato ya está en tu negocio H${id} · ${nombre}. ¿Es otro negocio tuyo?`,{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Es otro negocio, pedirle al admin',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Crear igual',exact:true}).click();
  await page.getByRole('textbox',{name:'Nombre *',exact:true}).fill('Segundo propio '+stamp);

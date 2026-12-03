@@ -3,7 +3,7 @@ import {businessNamesMatch,classifyDuplicateQuery,DUPLICATE_BLOCK_REQUIRES_SAME_
 import {samePhone} from './phoneIdentity';
 import {DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check.schema';
 
-const candidate=(over:Partial<DuplicateCandidate>={}):DuplicateCandidate=>({id:'12',code:'H12',name:'Hostería del Río',city:'Colón',relation:'other',score:92,reason:'name',nameMatch:true,doNotContact:false,...over});
+const candidate=(over:Partial<DuplicateCandidate>={}):DuplicateCandidate=>({id:'12',code:'H12',name:'Hostería del Río',city:'Colón',relation:'other',score:92,reason:'name',nameMatch:true,doNotContact:false,via:'business',...over});
 
 describe('constants (owner decision on open question 2)',()=>{
  it('a similar name blocks only in the same city',()=>expect(DUPLICATE_BLOCK_REQUIRES_SAME_CITY).toBe(true));

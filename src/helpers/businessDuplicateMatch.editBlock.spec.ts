@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {duplicateBlock,duplicateFieldKey,EDIT_DNC_DUPLICATE_MESSAGE,editDuplicateBlock,ownDuplicateMessage,ownDuplicateOnly,type DuplicateCandidate} from './businessDuplicateMatch';
 
-const candidate=(over:Partial<DuplicateCandidate>):DuplicateCandidate=>({id:'12',code:'H12',name:'Hotel Sol',city:'Colón',relation:'other',score:1,reason:'phone',nameMatch:false,doNotContact:false,...over} as DuplicateCandidate);
+const candidate=(over:Partial<DuplicateCandidate>):DuplicateCandidate=>({id:'12',code:'H12',name:'Hotel Sol',city:'Colón',relation:'other',score:1,reason:'phone',nameMatch:false,doNotContact:false,via:'business',...over} as DuplicateCandidate);
 
 describe('editDuplicateBlock (owner decision «opción 4»)',()=>{
  it('ignores the edited business itself and name-only matches',()=>{
@@ -30,6 +30,23 @@ describe('editDuplicateBlock (owner decision «opción 4»)',()=>{
   expect(result.confirmable).toBe(true);
   expect(result.candidates.map(c=>c.id)).toEqual(['12','20']);
  });
+ it('decides over every match, not the 10 it lists (review of 334c7880)',()=>{
+  const own=Array.from({length:60},(_,i)=>candidate({id:String(100+i),code:`H${100+i}`,relation:'mine'}));
+  const dnc=candidate({id:'999',code:'H999',name:'Kiosco',reason:'email',doNotContact:true});
+  const result=editDuplicateBlock({candidates:[...own,dnc],accountId:'5',admin:false});
+  expect(result).toMatchObject({confirmable:false,blockReason:EDIT_DNC_DUPLICATE_MESSAGE});
+  expect(result.candidates).toHaveLength(10);expect(result.candidates[0]!.id).toBe('999');
+  // Another seller's match is listed before the own ones.
+  expect(editDuplicateBlock({candidates:[...own,candidate({id:'998',code:'H998'})],accountId:'5',admin:false}).candidates[0]!.id).toBe('998');
+ });
+ it('promises «Duplicados» only for business-field matches that were not reviewed (review of 334c7880)',()=>{
+  const person=editDuplicateBlock({candidates:[candidate({via:'person'})],accountId:'5',admin:false});
+  expect(person.blockReason).toBe('“Hotel Sol” (H12, Colón) tiene una persona con el mismo teléfono. Si son negocios distintos, podés guardarlo igual.');
+  const mixed=editDuplicateBlock({candidates:[candidate({}),candidate({id:'13',code:'H13',via:'person',reason:'email'})],accountId:'5',admin:true});
+  expect(mixed.blockReason).toBe('“Hotel Sol” (H12, Colón) tiene el mismo teléfono. Revisá el dato o guardalo igual si son negocios distintos.');
+  const reviewed=editDuplicateBlock({candidates:[candidate({})],accountId:'5',admin:false,reviewedIds:new Set(['12'])});
+  expect(reviewed.blockReason).not.toMatch(/Duplicados/);
+ });
 });
 
 describe('own-business creation (owner decision «opción 4»)',()=>{
@@ -41,7 +58,7 @@ describe('own-business creation (owner decision «opción 4»)',()=>{
    expect(ownDuplicateOnly({blockers:[mine,other]})).toBe(false);
  });
  it('gives a seller the confirmation message and keeps admins and other blockers unchanged',()=>{
-  expect(duplicateBlock({candidates:[mine],city:'Colón'})).toMatchObject({blocked:true,confirmable:true,blockReason:'Este dato ya está en tu negocio H12 · Hotel Sol. ¿Es otro negocio tuyo?'});
+  expect(duplicateBlock({candidates:[mine],city:'Colón'})).toMatchObject({blocked:true,confirmable:true,requestable:false,blockReason:'Este dato ya está en tu negocio H12 · Hotel Sol. ¿Es otro negocio tuyo?'});
   expect(duplicateBlock({candidates:[mine],city:'Colón',admin:true})).toMatchObject({blocked:true,confirmable:false,blockReason:'No podés crearlo: “Hotel Sol” (H12, Colón) tiene el mismo WhatsApp. Ya es tuyo: abrilo.'});
   expect(duplicateBlock({candidates:[mine,candidate({id:'14',code:'H14'})],city:'Colón'})).toMatchObject({confirmable:false});
   // A name match alone keeps today's block.

@@ -307,8 +307,8 @@ try{
   const refused=expectStatus(await save(seller,dncEdit),409,'edit dnc seller') as ApiError&{confirmable?:boolean;candidates?:Array<{id:string;doNotContact:boolean}>};
   assert.equal(refused.code,'DUPLICATE_BLOCKED');assert.equal(refused.confirmable,false);assert.equal(refused.error,EDIT_DNC_DUPLICATE_MESSAGE);sellerSafe(refused);
   assert.equal(refused.candidates?.find(c=>c.id===dncId)?.doNotContact,true);
-  const forced=await save(seller,{...dncEdit,confirmDuplicate:true});
-  assert.ok(forced.status===409||forced.status===403,`a seller cannot confirm a No contactar match: ${forced.status}`);sellerSafe(forced.data);
+  const forced=expectStatus(await save(seller,{...dncEdit,confirmDuplicate:true}),409,'a seller cannot confirm a No contactar match');
+  assert.equal(forced.code,'DUPLICATE_BLOCKED');sellerSafe(forced);
   assert.equal((await db.selectFrom('crmAccounts').select('telefono').where('id','=',mine3).executeTakeFirstOrThrow()).telefono,null,'nothing saved');
   const adminDnc=expectStatus(await save(admin,dncEdit),409,'edit dnc admin') as ApiError&{confirmable?:boolean};
   assert.equal(adminDnc.confirmable,true);assert.match(adminDnc.error,/pidió no ser contactado/);
@@ -333,7 +333,64 @@ try{
   await makeAccount({nombre:`Archivado ${word}`,assignedUserEmail:seller.email,telefono:archivedLine,ciudad:'Colón',archived:true});
   expectStatus(await save(seller,{action:'account_save',nombre:`Desde archivado ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:archivedLine,confirmDuplicate:true}),409,'own archived create with the flag');
   // Own + another seller's: the other one keeps the block.
-  expectStatus(await save(seller,{action:'account_save',nombre:`Mezcla ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:ownLine,telefono:theirLine,confirmDuplicate:true}),409,'own plus other create with the flag');}
+  expectStatus(await save(seller,{action:'account_save',nombre:`Mezcla ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:ownLine,telefono:theirLine,confirmDuplicate:true}),409,'own plus other create with the flag');
+  // Review of 334c7880: the decision reads every conflicting row, not the 50-row list. 55 own matches + 1 of another seller (created last).
+  const crowdLine=line(5);
+  for(let i=0;i<55;i++)await makeAccount({nombre:`Multitud ${word} ${i}`,assignedUserEmail:seller.email,telefono:crowdLine,ciudad:'Colón'});
+  await makeAccount({nombre:`Multitud ${word} ajena`,assignedUserEmail:other.email,telefono:crowdLine,ciudad:'Colón'});
+  const crowd=expectStatus(await save(seller,{action:'account_save',nombre:`Multitud ${word} nueva`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:crowdLine,confirmDuplicate:true}),409,'55 own + 1 foreign create') as ApiError&{confirmable?:boolean};
+  assert.equal(crowd.code,'DUPLICATE_BLOCKED');assert.equal(crowd.confirmable,false);sellerSafe(crowd);
+  // 55 own matches + 1 No contactar (created last) on an edit: still refused.
+  const crowdDncLine=line(6);
+  for(let i=0;i<55;i++)await makeAccount({nombre:`Gentio ${word} ${i}`,assignedUserEmail:seller.email,telefono:crowdDncLine,ciudad:'Colón'});
+  await makeAccount({nombre:`Gentio ${word} nc`,telefono:crowdDncLine,ciudad:'Colón',doNotContact:true});
+  const crowdMine=await makeAccount({nombre:`Gentio ${word} editado`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const crowdEdit={action:'account_save',id:crowdMine,nombre:`Gentio ${word} editado`,telefono:crowdDncLine};
+  const crowdRefused=expectStatus(await save(seller,crowdEdit),409,'55 own + 1 dnc edit') as ApiError&{confirmable?:boolean};
+  assert.equal(crowdRefused.confirmable,false);assert.equal(crowdRefused.error,EDIT_DNC_DUPLICATE_MESSAGE);
+  assert.equal(expectStatus(await save(seller,{...crowdEdit,confirmDuplicate:true}),409,'55 own + 1 dnc edit confirmed').code,'DUPLICATE_BLOCKED');
+  // A No contactar business with the same email refuses a seller's edit too.
+  const dncMail=`nc.${word.toLowerCase()}@example.org`;
+  const dncMailId=await makeAccount({nombre:`Correo ${word} nc`,ciudad:'Colón',doNotContact:true});
+  await db.updateTable('crmAccounts').set({email:dncMail}).where('id','=',dncMailId).execute();
+  const mailMine=await makeAccount({nombre:`Correo ${word} mio`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const mailEdit={action:'account_save',id:mailMine,nombre:`Correo ${word} mio`,email:dncMail.toUpperCase()};
+  const mailRefused=expectStatus(await save(seller,mailEdit),409,'dnc email edit') as ApiError&{confirmable?:boolean};
+  assert.equal(mailRefused.code,'DUPLICATE_BLOCKED');assert.equal(mailRefused.confirmable,false);assert.equal(mailRefused.error,EDIT_DNC_DUPLICATE_MESSAGE);
+  assert.equal(expectStatus(await save(seller,{...mailEdit,confirmDuplicate:true}),409,'dnc email edit confirmed').code,'DUPLICATE_BLOCKED');
+  // A person phone of another business: confirmable, with copy that does not promise «Duplicados» (it never becomes a pair there).
+  const personLine=line(7);
+  const personBiz=await makeAccount({nombre:`Persona ${word}`,assignedUserEmail:other.email,ciudad:'Colón'});
+  await db.insertInto('crmContacts').values({accountId:personBiz,name:'Rita',phone:personLine,isPrimary:true,updatedAt:new Date()}).execute();
+  const personMine=await makeAccount({nombre:`Persona ${word} mia`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const personEdit={action:'account_save',id:personMine,nombre:`Persona ${word} mia`,telefono:personLine};
+  const personWarn=expectStatus(await save(seller,personEdit),409,'person phone edit') as ApiError&{confirmable?:boolean;candidates?:Array<{id:string;via:string}>};
+  assert.equal(personWarn.confirmable,true);assert.equal(personWarn.candidates?.find(c=>c.id===personBiz)?.via,'person');sellerSafe(personWarn);
+  assert.equal(personWarn.error,`“Persona ${word}” (H${personBiz}, Colón) tiene una persona con el mismo teléfono. Si son negocios distintos, podés guardarlo igual.`);
+  expectStatus(await save(seller,{...personEdit,confirmDuplicate:true}),200,'person phone edit confirmed');
+  // A seller's creation with the flag stays blocked against: her own No contactar business, her own business by name+city, a person
+  // phone of another seller's business and another seller's business email.
+  const ownDncLine=line(8);
+  await makeAccount({nombre:`Propio nc ${word}`,assignedUserEmail:seller.email,telefono:ownDncLine,ciudad:'Colón',doNotContact:true});
+  const foreignMail=`ajeno.${word.toLowerCase()}@example.org`;
+  const foreignMailId=await makeAccount({nombre:`Mail ajeno ${word}`,assignedUserEmail:other.email,ciudad:'Colón'});
+  await db.updateTable('crmAccounts').set({email:foreignMail}).where('id','=',foreignMailId).execute();
+  await makeAccount({nombre:`Hostal ${word} Repetido`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  for(const [label,body] of [
+   ['own dnc',{nombre:`Nuevo nc ${word}`,ciudad:'Paraná',whatsapp:ownDncLine}],
+   ['own name+city',{nombre:`Hostal ${word} Repetido`,ciudad:'Colón'}],
+   ['foreign person phone',{nombre:`Nuevo persona ${word}`,ciudad:'Paraná',whatsapp:personLine}],
+   ['foreign email',{nombre:`Nuevo mail ${word}`,ciudad:'Paraná',email:foreignMail}],
+  ] as const){
+   const blocked=expectStatus(await save(seller,{action:'account_save',rubro:'Alojamiento',...body,confirmDuplicate:true}),409,`create with the flag: ${label}`) as ApiError&{confirmable?:boolean};
+   assert.equal(blocked.code,'DUPLICATE_BLOCKED',label);assert.equal(blocked.confirmable,false,label);sellerSafe(blocked);
+  }
+  // An admin who confirms a contact collision and renames the business to a No contactar name in the same city is refused.
+  await makeAccount({nombre:`Cerrado ${word}`,ciudad:'Colón',doNotContact:true});
+  const renameLine=line(9);
+  await makeAccount({nombre:`Renombre ${word} otro`,assignedUserEmail:other.email,telefono:renameLine,ciudad:'Colón'});
+  const renamed=await makeAccount({nombre:`Renombre ${word}`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  assert.equal(expectStatus(await save(admin,{action:'account_save',id:renamed,nombre:`Cerrado ${word}`,ciudad:'Colón',telefono:renameLine,confirmDuplicate:true}),409,'admin rename to dnc').code,'DO_NOT_CONTACT');}
 
  // --- Inicio ---
  const start=expectStatus(await call<HomeOutput&ApiError>(home,{user:seller,path:'/_api/home'}),200,'home');
