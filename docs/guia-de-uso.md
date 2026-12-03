@@ -205,7 +205,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Cuándo usarlo:** Cada vez que vas a contactar o a revisar un negocio.
 
 1. Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Ayuda del admin», «Pasado al admin» o «Archivado». También quién lo tiene a cargo.
-2. Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Se apagan si el negocio no tiene ese dato. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.
+2. Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Si al negocio le falta ese dato y lo tenés a cargo, el botón cambia a «Agregar WhatsApp», «Agregar teléfono», «Agregar Instagram» o «Agregar email»: abre «Datos del negocio» en ese campo y, al guardar, vuelve a ser el canal. Si no lo podés editar, queda apagado. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.
 3. «Registrar comunicación» es el botón principal: lo usás cada vez que hablaste o intentaste hablar con el negocio. Al lado, «Agregar nota».
 4. Si hay tareas, el aviso «Próxima tarea» muestra la más cercana, con «Cambiar fecha» y «Hecha».
 5. Abajo hay tres pestañas: «Historia» (todo lo que pasó, lo más nuevo arriba), «Datos» (personas, teléfonos, Instagram, dirección) y «Tareas».
@@ -666,7 +666,7 @@ Qué hacer cuando algo no te deja avanzar.
 **Cuándo usarlo:** Cuando un botón de contacto está apagado.
 
 1. Pasá el mouse o mantené apretado el botón: te dice por qué está apagado.
-2. Si falta el dato, cargalo en la pestaña «Datos» con «Editar».
+2. Si falta el dato y el negocio es tuyo, tocá «Agregar WhatsApp», «Agregar teléfono», «Agregar Instagram» o «Agregar email»: se abre «Datos del negocio» en ese campo. También podés cargarlo en la pestaña «Datos» con «Editar».
 3. Si el negocio tiene «No contactar», no se le puede escribir ni registrar comunicaciones. Solo un admin puede quitar la marca.
 
 **Qué queda al terminar:** Sabés si falta un dato o si el negocio no se puede contactar.

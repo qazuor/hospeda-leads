@@ -32,6 +32,42 @@ export function recordChannelState({account,contacts}:ChannelSource):Record<Reco
  };
 }
 
+/** Shown on the contact actions of someone else's business. */
+export const OTHER_OWNER_ACTION_REASON='Solo su responsable o un admin puede registrar en este negocio.';
+/** Business field the «Agregar …» action of each channel edits: Llamar edits «Teléfono fijo» (any phone of the business enables both). */
+export const RECORD_CHANNEL_FIELDS={whatsapp:'whatsapp',call:'telefono',instagram:'perfilInstagram',email:'email'} as const satisfies Record<RecordChannel,string>;
+/** A business field an «Agregar …» action focuses in the business data editor. */
+export type RecordChannelField=typeof RECORD_CHANNEL_FIELDS[RecordChannel];
+/** Label of the «Agregar …» action that replaces a channel the business has no data for. */
+export const RECORD_CHANNEL_ADD_LABELS:Readonly<Record<RecordChannel,string>>={whatsapp:'Agregar WhatsApp',call:'Agregar teléfono',instagram:'Agregar Instagram',email:'Agregar email'};
+
+type RecordGate={account:{doNotContact:boolean;archivedAt?:unknown;deletedAt?:unknown};canModify:boolean;admin:boolean};
+/** Why the record's actions are locked for this viewer (empty string = not locked): No contactar (sellers), archived or someone else's. */
+export function recordLockedReason({account,canModify,admin}:RecordGate):string {
+ if(account.doNotContact&&!admin)return DNC_ACTION_REASON;
+ if(!canModify)return account.archivedAt?ARCHIVED_ACTION_REASON:OTHER_OWNER_ACTION_REASON;
+ return '';
+}
+
+/** What one channel button does: open the channel, offer «Agregar …» for the missing data, or stay disabled with its reason. */
+export type RecordChannelAction={kind:'open'}|{kind:'add';field:RecordChannelField;label:string}|{kind:'off';reason:string};
+/**
+ * Channel buttons of the record. A channel with data opens. A channel without data becomes «Agregar …» only for someone who can edit the
+ * business (its responsible or an admin) on a business that is not archived, trashed or No contactar; adding data must never become a path
+ * to contact a No contactar business. Every other case keeps today's disabled button and reason. A person's phone or email still counts.
+ */
+export function recordChannelActions({account,contacts,canModify,admin}:ChannelSource&RecordGate):Record<RecordChannel,RecordChannelAction> {
+ const base=recordChannelState({account,contacts}),locked=recordLockedReason({account,canModify,admin});
+ const editable=canModify&&!account.doNotContact&&!account.archivedAt&&!account.deletedAt;
+ const action=(channel:RecordChannel):RecordChannelAction=>{
+  if(account.doNotContact)return {kind:'off',reason:DNC_ACTION_REASON};
+  if(locked)return {kind:'off',reason:locked};
+  if(!base[channel])return {kind:'open'};
+  return editable?{kind:'add',field:RECORD_CHANNEL_FIELDS[channel],label:RECORD_CHANNEL_ADD_LABELS[channel]}:{kind:'off',reason:base[channel]};
+ };
+ return {whatsapp:action('whatsapp'),call:action('call'),instagram:action('instagram'),email:action('email')};
+}
+
 /** Reads `?contact=` (Mis negocios) or `?register=` (user script v2): the channel action to open on load. */
 export function requestedChannel({params}:{params:URLSearchParams}):{contact:RecordChannel|null;register:'whatsapp'|'call'|null} {
  const contact=params.get('contact'),register=params.get('register');

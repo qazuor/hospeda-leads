@@ -341,7 +341,7 @@
         "when": "Cada vez que vas a contactar o a revisar un negocio.",
         "steps": [
           "Arriba ves el nombre, el código, el estado y las marcas: «Sin verificar», «No contactar», «Ayuda del admin», «Pasado al admin» o «Archivado». También quién lo tiene a cargo.",
-          "Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Se apagan si el negocio no tiene ese dato. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.",
+          "Los botones grandes son los canales: «WhatsApp», «Llamar», «Instagram» y «Email». Si al negocio le falta ese dato y lo tenés a cargo, el botón cambia a «Agregar WhatsApp», «Agregar teléfono», «Agregar Instagram» o «Agregar email»: abre «Datos del negocio» en ese campo y, al guardar, vuelve a ser el canal. Si no lo podés editar, queda apagado. «Llamar» muestra los teléfonos: en el celular cada uno abre el marcador; en la compu se ven en grande para que marques desde tu celular. Cuando cortes, «Seguir» te lleva a registrar cómo te fue.",
           "«Registrar comunicación» es el botón principal: lo usás cada vez que hablaste o intentaste hablar con el negocio. Al lado, «Agregar nota».",
           "Si hay tareas, el aviso «Próxima tarea» muestra la más cercana, con «Cambiar fecha» y «Hecha».",
           "Abajo hay tres pestañas: «Historia» (todo lo que pasó, lo más nuevo arriba), «Datos» (personas, teléfonos, Instagram, dirección) y «Tareas».",
@@ -380,7 +380,12 @@
           "Pidió no ser contactado",
           "Derivar al admin",
           "Todo",
-          "Notas"
+          "Notas",
+          "Agregar WhatsApp",
+          "Agregar teléfono",
+          "Agregar Instagram",
+          "Agregar email",
+          "Datos del negocio"
         ]
       },
       {
@@ -1211,7 +1216,7 @@
         "when": "Cuando un botón de contacto está apagado.",
         "steps": [
           "Pasá el mouse o mantené apretado el botón: te dice por qué está apagado.",
-          "Si falta el dato, cargalo en la pestaña «Datos» con «Editar».",
+          "Si falta el dato y el negocio es tuyo, tocá «Agregar WhatsApp», «Agregar teléfono», «Agregar Instagram» o «Agregar email»: se abre «Datos del negocio» en ese campo. También podés cargarlo en la pestaña «Datos» con «Editar».",
           "Si el negocio tiene «No contactar», no se le puede escribir ni registrar comunicaciones. Solo un admin puede quitar la marca."
         ],
         "result": "Sabés si falta un dato o si el negocio no se puede contactar.",
@@ -1222,7 +1227,12 @@
         "uiLabels": [
           "Datos",
           "Editar",
-          "No contactar"
+          "No contactar",
+          "Agregar WhatsApp",
+          "Agregar teléfono",
+          "Agregar Instagram",
+          "Agregar email",
+          "Datos del negocio"
         ]
       },
       {

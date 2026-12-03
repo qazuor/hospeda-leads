@@ -18,7 +18,7 @@ import { useAuth } from '../../helpers/useAuth';
 import { crmSuccess } from '../../helpers/crmFeedback';
 import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { localDay } from '../../helpers/workDates';
-import { ARCHIVED_ACTION_REASON, DNC_ACTION_REASON, mainPersonLabel, recordChannelState, requestedChannel, type RecordChannel } from '../../helpers/businessRecord';
+import { mainPersonLabel, recordChannelActions, recordChannelState, recordLockedReason, requestedChannel, type RecordChannel } from '../../helpers/businessRecord';
 import { BusinessStatusMenu } from './BusinessStatusMenu';
 import { RegisterCommunicationDialog, AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
 import { BusinessTimeline, dncSince as findDncSince } from './BusinessTimeline';
@@ -48,6 +48,8 @@ export type RecordModel = {
   /** Smoke 3 m6: code of the merged business the user opened, shown as a banner on the business that remained. */
   mergedFromCode: string | null;
   channelState: Record<RecordChannel, string>; registerReason: string; noteReason: string;
+  /** «Agregar …» label of each channel the viewer can fill in instead of opening it (see `recordChannelActions`). */
+  channelAdd: Partial<Record<RecordChannel, string>>; addChannel: (channel: RecordChannel) => void;
   menu: RecordMenuActions; dncSince: Date | null; onTimelineLoaded: (items: TimelineItem[]) => void;
   openChannel: (channel: RecordChannel) => void; openRegister: () => void; openNote: () => void;
   completeTask: (task: BusinessTask) => void; completing: boolean; postpone: (task: BusinessTask) => void; postponeReason: string;
@@ -107,12 +109,14 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   if (!detail) return <main className={styles.page}><QueryErrorNotice error={query.error!} onRetry={() => void query.refetch()} busy={query.isFetching} label="Reintentar negocio"/></main>;
   const { account } = detail;
   const id = String(account.id);
-  const dnc = account.doNotContact && !admin;
-  const lockedReason = dnc ? DNC_ACTION_REASON : !detail.canModify ? (account.archivedAt ? ARCHIVED_ACTION_REASON : 'Solo su responsable o un admin puede registrar en este negocio.') : '';
+  const lockedReason = recordLockedReason({ account, canModify: detail.canModify, admin });
   // Owner decision N15: a note is not a contact, so No contactar does not lock «Agregar nota»; archived or someone else's still does.
   const noteReason = detail.canAddNote ? '' : lockedReason || 'Solo su responsable o un admin puede agregar notas en este negocio.';
   const baseChannels = recordChannelState({ account, contacts: detail.contacts });
-  const channelState = Object.fromEntries(Object.entries(baseChannels).map(([key, reason]) => [key, account.doNotContact ? DNC_ACTION_REASON : lockedReason || reason])) as Record<RecordChannel, string>;
+  const channelActions = recordChannelActions({ account, contacts: detail.contacts, canModify: detail.canModify, admin });
+  const channelState = Object.fromEntries(Object.entries(channelActions).map(([key, action]) => [key, action.kind === 'off' ? action.reason : ''])) as Record<RecordChannel, string>;
+  const channelAdd = Object.fromEntries(Object.entries(channelActions).flatMap(([key, action]) => action.kind === 'add' ? [[key, action.label]] : [])) as Partial<Record<RecordChannel, string>>;
+  const addChannel = (channel: RecordChannel) => { const action = channelActions[channel]; if (action.kind === 'add') setDialog({ kind: 'editor', target: { kind: 'account', item: account, focus: action.field } }); };
   const findWork = (task: BusinessTask) => tasks.data?.tasks.find(t => t.id === task.id);
   const own = detail.canModify;
   const referralMode = referralModeOf({ account });
@@ -130,7 +134,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   };
   const model: RecordModel = {
     detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }), archivedReadOnly: !!account.archivedAt && !own, mergedFromCode,
-    channelState, registerReason: lockedReason, noteReason, menu, dncSince: dncDay, onTimelineLoaded,
+    channelState, channelAdd, addChannel, registerReason: lockedReason, noteReason, menu, dncSince: dncDay, onTimelineLoaded,
     openChannel, openRegister: () => setDialog({ kind: 'register', openedFrom: 'general' }), openNote: () => setDialog({ kind: 'note' }),
     completeTask: task => void complete({ id: task.id, title: task.title, updatedAt: findWork(task)?.updatedAt }), completing: !!completing,
     postpone: task => { const work = findWork(task); if (work) setDialog({ kind: 'postpone', task: work }); },
@@ -172,7 +176,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
         <RecordActionsMenu actions={menu} archived={!!account.archivedAt}/>
       </div>
       {!model.archivedReadOnly && <div className={styles.actions}>
-        <ChannelButtons state={channelState} onChannel={openChannel}/>
+        <ChannelButtons state={channelState} add={channelAdd} onAdd={addChannel} onChannel={openChannel}/>
         <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/>
       </div>}
       <RecordBanners detail={detail} dncSince={dncDay} mergedFromCode={mergedFromCode}/>

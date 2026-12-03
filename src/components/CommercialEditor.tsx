@@ -28,9 +28,13 @@ import {catalogCityNotice,cityToSave} from '../helpers/catalogCity';
 import {canModifyBusiness} from '../helpers/businessPermissions';
 import {sellerGroupNotice} from '../helpers/sellerGroupNotice';
 import {BusinessClassificationsField,type BusinessClassification} from './BusinessClassificationsField';
+import type {RecordChannelField} from '../helpers/businessRecord';
 
-/** What the editor edits. A new business is created in «Agregar negocio» (`/accounts/new`), never here. */
-export type EditorTarget={kind:"account";item:Account}|{kind:"contact";item?:Contact}|{kind:"archive"}|{kind:"delete_account"}|{kind:"delete_contact";item:Contact};
+/**
+ * What the editor edits. A new business is created in «Agregar negocio» (`/accounts/new`), never here. `focus` (the record's «Agregar …»
+ * channel actions) is the business field that gets the focus when the editor opens.
+ */
+export type EditorTarget={kind:"account";item:Account;focus?:RecordChannelField}|{kind:"contact";item?:Contact}|{kind:"archive"}|{kind:"delete_account"}|{kind:"delete_contact";item:Contact};
 /** Name and city head the business editor; the rubro (classifications) goes right after them. */
 const accountFields=[['nombre','Nombre del negocio'],['ciudad','Ciudad']];
 /** Owner decision (smoke B1): «Datos de contacto», all optional. */
@@ -105,7 +109,11 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
     onSaved?.(result.id);onClose();
   }});
   const guard=useUnsavedChanges(JSON.stringify({draft,primary,links:joinOtherLinks(links),classifications:classifications.filter(item=>item.tipo.trim())})!==baseline,onClose,mutation.isPending);
-  const field=(key:string,label:string)=> <label key={key}>{label}{key==="notes"||key==="reason"||key==="businessNotes"?<Textarea disabled={mutation.isPending} rows={3} required={key==="reason"} minLength={key==="reason"?(target.kind==="archive"||target.kind==="delete_account"?3:1):undefined} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>:key==="ciudad"?<CityInput disabled={mutation.isPending} cities={cities} value={draft.ciudad||""} onValueChange={value=>setDraft(d=>({...d,ciudad:value}))}/>:<Input disabled={mutation.isPending} type={key==="email"?"email":key==="telefono"||key==="phone"?"tel":"text"} required={["nombre","name"].includes(key)} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>}</label>;
+  const focusKey=target.kind==="account"?target.focus:undefined;
+  // «Agregar …» from the record: the field the seller came to fill gets the focus and is scrolled into view (the drawer is long).
+  const focusRef=useRef<HTMLInputElement>(null);
+  React.useEffect(()=>{if(!focusKey)return;const frame=requestAnimationFrame(()=>{focusRef.current?.focus({preventScroll:true});focusRef.current?.scrollIntoView?.({block:'center'});});return()=>cancelAnimationFrame(frame);},[focusKey]);
+  const field=(key:string,label:string)=> <label key={key}>{label}{key==="notes"||key==="reason"||key==="businessNotes"?<Textarea disabled={mutation.isPending} rows={3} required={key==="reason"} minLength={key==="reason"?(target.kind==="archive"||target.kind==="delete_account"?3:1):undefined} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>:key==="ciudad"?<CityInput disabled={mutation.isPending} cities={cities} value={draft.ciudad||""} onValueChange={value=>setDraft(d=>({...d,ciudad:value}))}/>:<Input ref={key===focusKey?focusRef:undefined} autoFocus={key===focusKey||undefined} disabled={mutation.isPending} type={key==="email"?"email":key==="telefono"||key==="phone"?"tel":"text"} required={["nombre","name"].includes(key)} value={draft[key]||""} onChange={e=>setDraft(d=>({...d,[key]:e.target.value}))}/>}</label>;
   const offList=(key:string,offListed:boolean)=>offListed?<small id={offListId+key} className={styles.fullField}>{OFF_LIST_HELP}</small>:null;
   // While the catalog loads, a stored value stays selected as itself and is not flagged (`ready` is false until its options are known).
   // Smoke N3: a legacy free-text role that clearly means a catalog role («Dueña») shows and saves as that role.

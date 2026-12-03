@@ -11,6 +11,8 @@
 .act{min-width:120px}.act[data-channel="whatsapp"]:not(:disabled){color:#128C4A!important;border-color:color-mix(in srgb,#128C4A 35%,var(--border))!important}
 .actMain{min-width:220px}.actNote{min-width:130px}
 .iconAction{border-color:var(--border)!important}.iconAction[data-channel="whatsapp"]:not(:disabled){color:#128C4A!important}.iconAction[data-channel="instagram"]:not(:disabled){color:var(--tone-pink-ink)!important}
+/* «Agregar …»: a channel without data the viewer can fill in. Dashed and neutral so it never reads as the channel itself. */
+.addAction[data-add]:not(:disabled){border-style:dashed!important;border-color:var(--border)!important;color:var(--muted-foreground)!important}
 .next,.nextCard{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:var(--tone-blue-soft);color:var(--tone-blue-ink);font-size:14px}
 .next[data-overdue],.nextCard[data-overdue]{background:var(--tone-red-soft);color:var(--tone-red-ink)}
 .nextText{flex:1;min-width:200px}.nextCard .nextText{min-width:0}
