@@ -13,8 +13,9 @@ export type {SimilarCandidate};
 /**
  * Response: at most 10 candidates (strong matches first, then score) and whether creating would be blocked (only the admin may create
  * anyway). `requestable`: the block can be answered with a request or «Es otro negocio, pedirle al admin» (false for No contactar phones).
+ * `confirmable`: a seller blocked only by her own active businesses may create anyway after confirming («Crear igual», owner decision «opción 4»).
  */
-export type OutputType={candidates:SimilarCandidate[];blocked:boolean;blockReason:string|null;requestable:boolean};
+export type OutputType={candidates:SimilarCandidate[];blocked:boolean;blockReason:string|null;requestable:boolean;confirmable:boolean};
 
 /** Searches similar businesses for «Agregar negocio». */
 export const findSimilarBusinesses=(input:InputType,init:RequestInit={}):Promise<OutputType>=>{

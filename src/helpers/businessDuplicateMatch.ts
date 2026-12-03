@@ -203,18 +203,39 @@ export function duplicateBlockMessage({candidate}:{candidate:Pick<DuplicateCandi
  return `No podés crearlo: “${candidate.name}” (${where}) ${duplicateReasonText({reason:candidate.reason})}. ${ask}`;
 }
 
-/** Result of the block decision. `blocker`: the business the message talks about. */
-export type DuplicateBlock={blocked:boolean;blockReason:string|null;requestable:boolean;blocker:DuplicateCandidate|null};
+/** Result of the block decision. `blocker`: the business the message talks about. `confirmable`: a seller may create anyway (`ownDuplicateOnly`). */
+export type DuplicateBlock={blocked:boolean;blockReason:string|null;requestable:boolean;blocker:DuplicateCandidate|null;confirmable:boolean};
+
+/**
+ * Owner decision «opción 4» (2026-12-03): a seller may create anyway, after confirming, only when every blocking match is a contact match
+ * (phone, WhatsApp, Instagram or email) with one of her own active businesses (`relation 'mine'`, so not archived) that is not No contactar.
+ * A name+city blocker, or any blocker of another seller, unassigned, archived or No contactar, keeps the block.
+ */
+export const ownDuplicateOnly=({blockers}:{blockers:readonly Pick<DuplicateCandidate,'reason'|'relation'|'doNotContact'>[]}):boolean=>
+ blockers.length>0&&blockers.every(c=>c.reason!=='name'&&c.relation==='mine'&&!c.doNotContact);
+
+/** «H12 · Hotel Sol»: how the own-business confirmation names a business. */
+const codeAndName=(c:Pick<DuplicateCandidate,'code'|'name'>):string=>`${c.code} · ${c.name}`;
+/** «a», «a y b», «a, b y c». */
+const joinList=(items:readonly string[]):string=>items.length<2?items.join(''):`${items.slice(0,-1).join(', ')} y ${items[items.length-1]}`;
+
+/** Message of the own-business confirmation: «Este dato ya está en tu negocio H12 · X. ¿Es otro negocio tuyo?» (button «Crear igual»). */
+export function ownDuplicateMessage({blockers}:{blockers:readonly Pick<DuplicateCandidate,'id'|'code'|'name'>[]}):string {
+ const unique=[...new Map(blockers.map(c=>[c.id,c])).values()];
+ return unique.length===1?`Este dato ya está en tu negocio ${codeAndName(unique[0]!)}. ¿Es otro negocio tuyo?`:`Estos datos ya están en tus negocios ${joinList(unique.map(codeAndName))}. ¿Es otro negocio tuyo?`;
+}
 
 /**
  * Block decision over the candidates. `requestable` is false when the blocker is a No contactar business with the same phone or WhatsApp (no request
- * and no «Es otro negocio» escape). Admins see the same result but may create anyway (`confirmDuplicate`); the endpoint enforces that.
+ * and no «Es otro negocio» escape). Admins see the same result but may create anyway (`confirmDuplicate`); the endpoint enforces that. A seller
+ * (`admin` false) whose blockers are all her own active businesses (`ownDuplicateOnly`) gets the own-business message and `confirmable`.
  */
-export function duplicateBlock({candidates,city}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined}):DuplicateBlock {
+export function duplicateBlock({candidates,city,admin=false}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined;admin?:boolean}):DuplicateBlock {
  const blockers=candidates.filter(candidate=>isBlockingDuplicate({candidate,city}));
  const first=blockers.find(candidate=>isDncPhoneMatch({candidate}))??blockers[0];
- if(!first)return {blocked:false,blockReason:null,requestable:false,blocker:null};
- return {blocked:true,blockReason:duplicateBlockMessage({candidate:first}),requestable:!isDncPhoneMatch({candidate:first}),blocker:first};
+ if(!first)return {blocked:false,blockReason:null,requestable:false,blocker:null,confirmable:false};
+ if(!admin&&ownDuplicateOnly({blockers}))return {blocked:true,blockReason:ownDuplicateMessage({blockers}),requestable:true,blocker:first,confirmable:true};
+ return {blocked:true,blockReason:duplicateBlockMessage({candidate:first}),requestable:!isDncPhoneMatch({candidate:first}),blocker:first,confirmable:false};
 }
 
 const reasonRank:Readonly<Record<DuplicateReason,number>>={phone:0,whatsapp:1,instagram:2,email:3,name:4};
@@ -244,15 +265,14 @@ export function mergeDuplicateCandidates({candidates,city}:{candidates:readonly 
  * The list and the block decision of a search: the block is decided over every candidate found, before the list is cut to 10, and the
  * business the block message talks about is always in the returned list.
  */
-export function similarBusinessesResult({candidates,city}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined}):{candidates:DuplicateCandidate[];block:DuplicateBlock} {
- const block=duplicateBlock({candidates:dedupeDuplicateCandidates({candidates}),city});
+export function similarBusinessesResult({candidates,city,admin=false}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined;/** The actor is an admin: no own-business confirmation (she may create anyway). */admin?:boolean}):{candidates:DuplicateCandidate[];block:DuplicateBlock} {
+ const block=duplicateBlock({candidates:dedupeDuplicateCandidates({candidates}),city,admin});
  const list=mergeDuplicateCandidates({candidates,city});
  const blocker=block.blocker;
  if(blocker&&!list.some(c=>c.id===blocker.id))list.splice(Math.min(list.length,DUPLICATE_CANDIDATE_LIMIT-1),1,blocker);
  return {candidates:list,block};
 }
 
-/** Result of the duplicate check of a record edit (smoke 3 M2). `candidates`: the other businesses that now share a value. */
 /**
  * Review of bc0f83ee: comparable form of a contact field for «did the edit change it?»: email without case, phones by their digits,
  * Instagram by its username. Null when empty.
@@ -263,17 +283,30 @@ export function duplicateFieldKey({key,value}:{key:'telefono'|'whatsapp'|'email'
  if(key==='perfilInstagram')return normalizeInstagramUsername(text)??text.toLowerCase();
  return text.replace(/\D/g,'')||text;
 }
-export type EditDuplicateBlock={blocked:boolean;blockReason:string|null;candidates:DuplicateCandidate[]};
+
+/** Seller message when an edited contact field belongs to a No contactar business: it cannot be saved, and an admin can review it. */
+export const EDIT_DNC_DUPLICATE_MESSAGE='No podés guardar ese dato: es de un negocio que pidió no ser contactado, así que no se puede agregar. Si creés que es un error, avisale a un admin para que lo revise.';
+
 /**
- * Smoke 3 M2: block decision when an edit makes the phone, WhatsApp, Instagram or email equal to another live business. Names never
- * block an edit and the edited business itself is ignored. An admin may save anyway (`confirmDuplicate`); a seller is blocked, as on
- * creation. Never names the other seller.
+ * Result of the duplicate check of a record edit. `candidates`: the other businesses that now share a value (No contactar first).
+ * `blocked`: the save needs a confirmation (`confirmDuplicate`) or is refused. `confirmable`: the actor may confirm and save anyway.
+ */
+export type EditDuplicateBlock={blocked:boolean;confirmable:boolean;blockReason:string|null;candidates:DuplicateCandidate[]};
+/**
+ * Owner decision «opción 4» (2026-12-03): an edit that makes the phone, WhatsApp, Instagram or email equal to another live business warns
+ * and can be saved anyway (`confirmDuplicate`) by a seller or an admin; the pair then shows in the admin «Duplicados». Only a No contactar
+ * match refuses a seller (not confirmable); an admin may still save it. Names never count and the edited business itself is ignored. The
+ * message never names other people.
  */
 export function editDuplicateBlock({candidates,accountId,admin}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean}):EditDuplicateBlock {
- const matches=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id)).slice(0,DUPLICATE_CANDIDATE_LIMIT);
+ const matches=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>Number(b.doNotContact)-Number(a.doNotContact)||reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id)).slice(0,DUPLICATE_CANDIDATE_LIMIT);
  const first=matches[0];
- if(!first)return {blocked:false,blockReason:null,candidates:[]};
- const what=`“${first.name}” (${[first.code,first.city].filter(Boolean).join(', ')}) ${duplicateReasonText({reason:first.reason})}`;
- return {blocked:true,blockReason:admin?`${what}. Revisá el dato o guardalo igual si son negocios distintos.`:`No podés guardarlo: ${what}. Revisá el dato; si es el mismo negocio, avisale al admin.`,candidates:matches};
+ if(!first)return {blocked:false,confirmable:false,blockReason:null,candidates:[]};
+ const where=`“${first.name}” (${[first.code,first.city].filter(Boolean).join(', ')})`;
+ if(first.doNotContact){
+  if(!admin)return {blocked:true,confirmable:false,blockReason:EDIT_DNC_DUPLICATE_MESSAGE,candidates:matches};
+  return {blocked:true,confirmable:true,blockReason:`${where} pidió no ser contactado y ${duplicateReasonText({reason:first.reason})}. Guardalo igual solo si son negocios distintos.`,candidates:matches};
+ }
+ const what=`${where} ${duplicateReasonText({reason:first.reason})}`;
+ return {blocked:true,confirmable:true,blockReason:admin?`${what}. Revisá el dato o guardalo igual si son negocios distintos: queda para revisar en Duplicados.`:`${what}. Si son negocios distintos, podés guardarlo igual: un admin lo va a revisar en Duplicados.`,candidates:matches};
 }
-

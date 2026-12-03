@@ -120,6 +120,6 @@ export async function handle(request:Request):Promise<Response>{
   const {user}=await getServerUserSession(request);
   const input=similarSchema.parse(queryParams(request));
   const {candidates,block}=await db.transaction().execute(trx=>searchSimilarBusinesses(trx,{q:input.q,city:input.city,actor:user}));
-  return jsonResponse({candidates,blocked:block.blocked,blockReason:block.blockReason,requestable:block.requestable} satisfies SimilarOutput);
+  return jsonResponse({candidates,blocked:block.blocked,blockReason:block.blockReason,requestable:block.requestable,confirmable:block.confirmable} satisfies SimilarOutput);
  }catch(error){return errorJson(error);}
 }

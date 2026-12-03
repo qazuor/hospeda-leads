@@ -25,6 +25,8 @@ try{
  assert.equal(exact.relation,'mine');assert.equal(exact.reason,'name');assert.equal(exact.nameMatch,true);assert.equal(exact.code,`H${mine}`);
  assert.equal(exact.ownerName,undefined,'sellers never see the owner name');
  assert.equal(byName.blocked,true);assert.match(byName.blockReason??'',/Ya es tuyo/);
+ // Owner decision «opción 4»: a name+city match with her own business keeps today's block (no «Crear igual»).
+ assert.equal(byName.confirmable,false);
  const sol=byName.candidates.find(c=>c.id===theirs);
  if(sol){assert.equal(sol.relation,'other');assert.equal(sol.nameMatch,false,'del Sol is not almost equal');}
  assert.equal(expectStatus(await search(seller,`Hosteria ${word} del Rio`,'Paraná'),200,'other city').blocked,false,'another city does not block by name');
@@ -62,12 +64,22 @@ try{
  const byPhone=expectStatus(await search(other,'+54 9 3447 42-1180'),200,'phone');
  const phoneHit=byPhone.candidates.find(c=>c.id===mine);
  assert.equal(phoneHit?.reason,'phone');assert.equal(phoneHit?.score,100);assert.equal(phoneHit?.relation,'other');
- assert.equal(byPhone.blocked,true);assert.match(byPhone.blockReason??'',/mismo teléfono/);
+ assert.equal(byPhone.blocked,true);assert.match(byPhone.blockReason??'',/mismo teléfono/);assert.equal(byPhone.confirmable,false,'another seller\'s business is never confirmable');
+ // Owner decision «opción 4»: the same phone only on her own active business → «Este dato ya está en tu negocio…», confirmable; never for an admin.
+ const ownLine='3447 71'+String(Date.now()).slice(-4);
+ const ownOnly=await makeAccount({nombre:`Propia ${word}`,assignedUserEmail:seller.email,ciudad:'Colón',telefono:ownLine});
+ const ownPhone=expectStatus(await search(seller,ownLine),200,'own phone');
+ assert.deepEqual(ownPhone.candidates.map(c=>[c.id,c.relation]),[[ownOnly,'mine']]);
+ assert.equal(ownPhone.blocked,true);assert.equal(ownPhone.confirmable,true);
+ assert.equal(ownPhone.blockReason,`Este dato ya está en tu negocio H${ownOnly} · Propia ${word}. ¿Es otro negocio tuyo?`);
+ assert.equal(expectStatus(await search(other,ownLine),200,'own phone, other seller').confirmable,false);
+ const adminPhone=expectStatus(await search(admin,ownLine),200,'admin phone');
+ assert.equal(adminPhone.confirmable,false);assert.match(adminPhone.blockReason??'',/mismo teléfono/);
 
  // Instagram profile; unassigned and archived relations.
  const byInstagram=expectStatus(await search(seller,`@${word.toLowerCase()}.cabanas`),200,'instagram');
  assert.deepEqual(byInstagram.candidates.map(c=>[c.id,c.reason,c.relation]),[[orphan,'instagram','unassigned']]);
- assert.equal(byInstagram.blocked,true);
+ assert.equal(byInstagram.blocked,true);assert.equal(byInstagram.confirmable,false,'unassigned is never confirmable');
  // Owner decision N1 (review): step 1 now sends the chosen city; phone and Instagram still block when it is a DIFFERENT city.
  const phoneElsewhere=expectStatus(await search(other,'+54 9 3447 42-1180','Paraná'),200,'phone, other city');
  assert.equal(phoneElsewhere.candidates.find(c=>c.id===mine)?.reason,'phone');assert.equal(phoneElsewhere.blocked,true,'a phone match blocks in any city');
@@ -88,7 +100,7 @@ try{
  const dncPhone='3447 555 019';
  await makeAccount({nombre:`Kiosco ${word}`,telefono:dncPhone,doNotContact:true});
  const dnc=expectStatus(await search(seller,dncPhone),200,'dnc');
- assert.equal(dnc.blocked,true);assert.equal(dnc.blockReason,DNC_DUPLICATE_MESSAGE);assert.equal(dnc.candidates[0]?.doNotContact,true);assert.equal(dnc.requestable,false);
+ assert.equal(dnc.blocked,true);assert.equal(dnc.blockReason,DNC_DUPLICATE_MESSAGE);assert.equal(dnc.candidates[0]?.doNotContact,true);assert.equal(dnc.requestable,false);assert.equal(dnc.confirmable,false);
 
  // Validation: 3–120 characters.
  expectStatus(await search(seller,'ab'),400,'too short');

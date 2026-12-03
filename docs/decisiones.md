@@ -9,6 +9,13 @@
 - **N2. «Es otro negocio, pedirle al admin».** Antes de enviar se abre un diálogo con «¿Por qué es otro negocio?» opcional (hasta 500 caracteres). El motivo se guarda dentro de `crm_business_requests.new_business` como `reason` (sin columna nueva; en blanco no se guarda) y el admin lo lee en la tarjeta de «Para revisar». Aprobar el pedido solo usa los datos del borrador.
 - **N16. Instagram en «¿Cómo fue?».** «Registrar comunicación» ofrece En persona / Llamada / WhatsApp / Instagram / Otro (migración 076, valor `instagram` en `crm_activities.how`, actividad tipo `message` con `channel='social'` como el resto de las actividades de Instagram, tarea «Volver a escribir por Instagram» si no atendió). En un negocio sin teléfono con Instagram viene preseleccionado Instagram; sin ninguno de los dos, «Otro». Registrar Instagram es solo lo que declara el vendedor, como las demás opciones: no prueba respuesta, interés ni pago.
 
+## Spec 111 — Duplicados al editar y negocio propio al crear — 03/12/2026 (propietario, «opción 4»)
+
+- **Editar un negocio.** Si el teléfono, WhatsApp, email o Instagram que cambió coincide con otro negocio vivo, el servidor responde 409 `DUPLICATE_BLOCKED` con la lista y `confirmable`; el vendedor o el admin pueden reenviar con `confirmDuplicate` («Guardar igual») y el par aparece en «Duplicados» del admin. El aviso nunca nombra a otras personas.
+- Excepción: si alguno de los negocios que coinciden es No contactar, el vendedor no puede confirmar (`confirmable:false`, aviso «No podés guardar ese dato: es de un negocio que pidió no ser contactado…»); el admin sí puede «Guardar igual».
+- **Crear un negocio («Agregar negocio»).** Si todos los negocios que bloquean son del propio vendedor, activos (no archivados), sin No contactar y por un dato de contacto, el aviso pasa a «Este dato ya está en tu negocio H12 · X. ¿Es otro negocio tuyo?» y puede «Crear igual» (`confirmDuplicate`). Cualquier otro bloqueo (otro vendedor, sin responsable, del admin, archivado, No contactar o nombre casi igual en la misma ciudad) sigue igual, con sus pedidos. El admin crea como antes.
+- El servidor decide quién puede confirmar (`editDuplicateBlock` y `duplicateBlock` en `src/helpers/businessDuplicateMatch.ts`); el cliente solo muestra lo que el 409 o la búsqueda dicen.
+
 ## Spec 111 — Duplicados en «Agregar negocio» — 02/12/2026 (propietario, pregunta abierta 2)
 
 - Teléfono, WhatsApp, Instagram y email iguales a los de otro negocio bloquean la creación en cualquier ciudad. El teléfono o el email de una persona del negocio cuentan como del negocio.

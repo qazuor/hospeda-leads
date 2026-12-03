@@ -133,7 +133,8 @@ export async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promis
   checkEmail(fields.email);
   if(fields.perfilInstagram){const profile=canonicalInstagramProfile(fields.perfilInstagram);if(!profile)throw new WorkflowError(INSTAGRAM_PROFILE_INVALID,400);fields.perfilInstagram=profile;}
   const {candidates,block}=await findSimilarBusinesses(trx,{name:input.nombre,phones:[fields.telefono,fields.whatsapp],instagram:fields.perfilInstagram,email:fields.email,city:fields.ciudad,actor:user});
-  if(block.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(block.blockReason??'Ya existe un negocio parecido.',409,'DUPLICATE_BLOCKED',{candidates,requestable:block.requestable});
+  // Owner decision «opción 4»: an admin may always confirm; a seller only when every blocker is her own active business (`block.confirmable`).
+  if(block.blocked&&!(input.confirmDuplicate&&(user.role==='admin'||block.confirmable)))throw new WorkflowError(block.blockReason??'Ya existe un negocio parecido.',409,'DUPLICATE_BLOCKED',{candidates,requestable:block.requestable,confirmable:block.confirmable});
   if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:fields.ciudad??null,telefono:fields.telefono??null,email:fields.email??null,whatsapp:fields.whatsapp??null,perfilInstagram:fields.perfilInstagram??null}}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
   const row=await trx.insertInto("crmAccounts").values({...fields,nombre:input.nombre,assignedUserEmail:requested,verifiedAt:sql<Date>`now()`,verifiedByEmail:user.email,updatedAt:new Date()}).returning('id').executeTakeFirstOrThrow();
   const accountId=String(row.id);
@@ -158,16 +159,22 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   const fields=sentFields(input);
   checkEmail(fields.email,existing.email);
   const pick=(key:'ciudad'|'telefono'|'email'|'whatsapp'|'perfilInstagram')=>fields[key]===undefined?existing[key]:fields[key]??null;
-  if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:pick('ciudad'),telefono:pick('telefono'),email:pick('email'),whatsapp:pick('whatsapp'),perfilInstagram:pick('perfilInstagram')},before:existing,excludeId:input.id}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
-  // Smoke 3 M2: a changed phone, WhatsApp, email or Instagram equal to another live business is checked like on creation.
+  // Owner decision «opción 4»: a changed phone, WhatsApp, email or Instagram equal to another live business asks for a confirmation
+  // (`confirmDuplicate`) and is then saved, for sellers too; a No contactar match refuses a seller (only an admin confirms it).
   // Review of bc0f83ee: «changed» compares normalized values (email without case, phone digits, Instagram username), so reformatting is not a change.
   const changed=(key:'telefono'|'email'|'whatsapp'|'perfilInstagram')=>{const next=pick(key)?.trim()||null;return next&&duplicateFieldKey({key,value:next})!==duplicateFieldKey({key,value:existing[key]})?next:null;};
   const probe={phones:[changed('telefono'),changed('whatsapp')],email:changed('email'),instagram:changed('perfilInstagram')};
+  let adminConfirmedContact=false;
   if(probe.phones.some(Boolean)||probe.email||probe.instagram){
     const {candidates}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user,excludeId:String(input.id)});
     const dup=editDuplicateBlock({candidates,accountId:input.id,admin:user.role==='admin'});
-    if(dup.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:user.role==='admin'});
+    if(dup.blocked&&!(dup.confirmable&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:dup.confirmable});
+    adminConfirmedContact=dup.blocked&&user.role==='admin';
   }
+  // Legacy No contactar guard (name+city, phones, Instagram). After an admin confirmed a contact collision only the name and city changes
+  // are checked here, so her «Guardar igual» is not refused again for the same contact data.
+  const contact=(key:'telefono'|'email'|'whatsapp'|'perfilInstagram')=>adminConfirmedContact?existing[key]:pick(key);
+  if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:pick('ciudad'),telefono:contact('telefono'),email:contact('email'),whatsapp:contact('whatsapp'),perfilInstagram:contact('perfilInstagram')},before:existing,excludeId:input.id}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
   await trx.updateTable('crmAccounts').set({...fields,nombre:input.nombre,updatedAt:new Date()}).where('id','=',input.id).execute();
   const current=await trx.selectFrom('crmAccountClassifications').select(['tipo','subtipo']).where('accountId','=',input.id).orderBy('id').execute();
   const pairs=nextClassifications(input,current);

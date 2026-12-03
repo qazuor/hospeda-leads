@@ -110,7 +110,7 @@ export async function findSimilarBusinesses(executor:Executor,{name,phones=[],in
  const username=normalizeInstagramUsername(instagram);
  if(username)out.push(...(await instagramCandidates(executor,username)).map(r=>toCandidate(r,'instagram',actor,typedName)));
  if(email?.trim())out.push(...(await emailCandidates(executor,email)).map(r=>toCandidate(r,'email',actor,typedName)));
- return similarBusinessesResult({candidates:excludeId?out.filter(c=>c.id!==excludeId):out,city});
+ return similarBusinessesResult({candidates:excludeId?out.filter(c=>c.id!==excludeId):out,city,admin:actor.role==='admin'});
 }
 
 /** Search entry for the «Agregar negocio» box: classifies `q` and searches only that mode, for `city` when known. */
