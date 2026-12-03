@@ -1,3 +1,4 @@
+import {plural} from '../content/vocabulary';
 import type {BusinessStatus} from './businessStatus';
 import {businessCode,setStateChangeOrigin} from './businessWorkflow';
 import {createNotice} from './notices';
@@ -215,7 +216,7 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
      AND (t.assigned_user_email IS NULL OR lower(t.assigned_user_email)=lower(${sourceResponsible??''}))
      AND NOT EXISTS(SELECT 1 FROM users u WHERE lower(u.email)=lower(t.assigned_user_email) AND u.role='admin') RETURNING t.id::text id,t.title`.execute(trx);
     if(moved.rows.length&&receiver!==user.email)await createNotice(trx,{userEmail:receiver,kind:'task_assigned',accountId:input.destinationId,link:'/tasks',
-     title:moved.rows.length===1?`Te pasamos una tarea: ${moved.rows[0]!.title}`:`Te pasamos ${moved.rows.length} tareas`,body:`Vienen de ${businessCode(input.sourceId)}, que se fusionó con ${businessCode(input.destinationId)}.`});
+     title:moved.rows.length===1?`Te pasamos una tarea: ${moved.rows[0]!.title}`:`Te pasamos ${plural(moved.rows.length,'tarea','tareas')}`,body:`Vienen de ${businessCode(input.sourceId)}, que se fusionó con ${businessCode(input.destinationId)}.`});
    }
    // Pending requests and reports are unique per person and business, and reads per user and business: a row that would collide stays on the merged source.
    await sql`UPDATE crm_business_requests r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT (r.status='pending' AND EXISTS(SELECT 1 FROM crm_business_requests d WHERE d.account_id=${input.destinationId}::bigint AND d.requester_email=r.requester_email AND d.status='pending'))`.execute(trx);
