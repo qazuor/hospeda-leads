@@ -28,7 +28,7 @@ describe('writeDeniedResult',()=>{
   const result=writeDeniedResult({code:'MCP_SCOPE_MISSING',origin:'https://crm.example'});
   expect(parse(result)).toMatchObject({ok:false,code:'MCP_SCOPE_MISSING'});expect(parse(result).message).toMatch(/volvé a vincular/i);
   const challenge=(result._meta?.['mcp/www_authenticate'] as string[])[0]!;
-  expect(challenge).toContain('resource_metadata="https://crm.example/.well-known/oauth-protected-resource/mcp"');expect(challenge).toContain('error="insufficient_scope"');expect(challenge).toContain('scope="crm.read crm.write"');
+  expect(challenge).toContain('resource_metadata="https://crm.example/.well-known/oauth-protected-resource/mcp"');expect(challenge).toContain('error="insufficient_scope"');expect(challenge).toContain('scope="crm.read crm.write"');expect(challenge).toMatch(/^[\x20-\x7E]+$/);expect(challenge).toContain('error_description="Re-link ChatGPT and accept write access"');
  });
 });
 
