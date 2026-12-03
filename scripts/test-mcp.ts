@@ -75,6 +75,26 @@ const email='mcp-test-'+Date.now()+'@staff-secret.example';
   assert.equal((await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).status,200,'crm.write consent is offered with the flag on');
   const scopeMissing=await client.callTool({name:'crm_create_business',arguments:{}});assert.equal(scopeMissing.isError,true);assert.equal(JSON.parse((scopeMissing.content as Array<{text:string}>)[0]!.text).code,'MCP_SCOPE_MISSING');assert.match(String((scopeMissing._meta?.['mcp/www_authenticate'] as string[]|undefined)?.[0]),/scope="crm\.read crm\.write"/);
   assert.equal((await client.listTools()).tools.length,12,'a crm.read token sees only read tools with the flag on');
+  assert.equal((await call('/mcp')).headers.get('www-authenticate'),`Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="crm.read"`,'the 401 challenge keeps crm.read with the flag on');
+  // Full write consent: page → allow → code → token with crm.write → refresh keeps it while the flag is on.
+  const writeConsent=async()=>(await (await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).text()).match(/name="consent" value="([^"]+)"/)![1]!;
+  const writePage=await (await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).text();assert.match(writePage,/crear y editar negocios/);
+  const writeApproved=await call('/mcp/oauth/authorize',{method:'POST',headers:{cookie,origin},body:new URLSearchParams({consent:await writeConsent(),decision:'allow'})});assert.equal(writeApproved.status,303);
+  const writeCode=new URL(writeApproved.headers.get('location')!).searchParams.get('code')!;
+  const writeTokens=await (await exchange({grant_type:'authorization_code',code:writeCode,redirect_uri:redirect,code_verifier:verifier})).json();assert.equal(writeTokens.scope,'crm.read crm.write');
+  assert.deepEqual(await access(config()!,writeTokens.access_token),{userId:u.id,scopes:['crm.read','crm.write']});
+  const writeStored=await sql`SELECT scopes FROM crm_mcp_credentials WHERE hash=${hash(writeTokens.refresh_token)}`;assert.equal(writeStored[0]?.scopes,'crm.read crm.write offline_access');
+  const keptWrite=await (await exchange({grant_type:'refresh_token',refresh_token:writeTokens.refresh_token})).json();assert.equal(keptWrite.scope,'crm.read crm.write','refresh keeps crm.write while the flag is on');
+  // Flag off: the consent POST of a page shown while it was on is rejected, and a refresh strips crm.write for good.
+  const pendingConsent=await writeConsent();
+  delete process.env.CRM_MCP_WRITE_ENABLED;
+  const lateApproval=await call('/mcp/oauth/authorize',{method:'POST',headers:{cookie,origin},body:new URLSearchParams({consent:pendingConsent,decision:'allow'})});assert.equal(lateApproval.status,400);assert.deepEqual(await lateApproval.json(),{error:'invalid_request'});
+  const stripped=await (await exchange({grant_type:'refresh_token',refresh_token:keptWrite.refresh_token})).json();assert.equal(stripped.scope,'crm.read','refresh with the flag off drops crm.write');
+  assert.deepEqual((await access(config()!,stripped.access_token)).scopes,['crm.read']);
+  const strippedStored=await sql`SELECT scopes FROM crm_mcp_credentials WHERE hash=${hash(stripped.refresh_token)}`;assert.equal(strippedStored[0]?.scopes,'crm.read offline_access','the rotated credential no longer holds crm.write');
+  process.env.CRM_MCP_WRITE_ENABLED='1';
+  const reenabled=await (await exchange({grant_type:'refresh_token',refresh_token:stripped.refresh_token})).json();assert.equal(reenabled.scope,'crm.read','re-enabling the flag needs a new consent');
+  await sql`DELETE FROM crm_mcp_credentials WHERE hash=${hash(reenabled.refresh_token)}`;
  }finally{delete process.env.CRM_MCP_WRITE_ENABLED;}
  const tools=await client.listTools();assert.deepEqual(tools.tools.map(tool=>tool.name).sort(),['crm_business_history','crm_business_communication','crm_business_status_history','crm_business_tasks','crm_catalogs','crm_find_business_matches','crm_get_business','crm_list_businesses','crm_list_tasks','crm_metrics','crm_overview','crm_search'].sort());assert.ok(tools.tools.every(t=>t.annotations?.readOnlyHint&&!t.annotations?.destructiveHint&&t.annotations?.idempotentHint&&!t.annotations?.openWorldHint));
  await sql.unsafe(`REVOKE SELECT ON public.crm_account_classifications FROM ${role}`);

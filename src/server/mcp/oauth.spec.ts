@@ -5,7 +5,7 @@ const chain={innerJoin:()=>chain,select:()=>chain,where:()=>chain,executeTakeFir
 vi.mock('../../helpers/db',()=>({db:{selectFrom:()=>chain}}));
 vi.mock('../../helpers/getServerUserSession',()=>({getServerUserSession:vi.fn(async()=>({user:{id:7,role:'admin'}}))}));
 import {config} from './config';
-import {access,accessScope,authMetadata,authorize,authorizeParams,resourceMetadata} from './oauth';
+import {access,accessScope,authMetadata,authorize,authorizeParams,grantableScopes,resourceMetadata} from './oauth';
 
 const secret='unit-test-client-secret-that-is-long-enough';
 const original={...process.env};
@@ -67,5 +67,37 @@ describe('MCP access token scopes',()=>{
  });
  it.each([[{kind:'access',userId:7,scope:'crm.write'}],[{kind:'access',userId:7}],[{kind:'access',userId:7,scope:['crm.read']}],[{kind:'refresh',userId:7,scope:'crm.read'}],[{kind:'access',userId:'7',scope:'crm.read'}]])('rejects %j',async payload=>{
   await expect(access(setup('1'),await signAccess(payload))).rejects.toMatchObject({code:'MCP_AUTH_INVALID'});
+ });
+});
+
+describe('MCP scope edge cases',()=>{
+ it.each(['crm.read  offline_access',' crm.read','crm.read ','','crm.read\toffline_access','CRM.READ'])('rejects malformed scope %j',requested=>{
+  expect(()=>authorizeParams(setup('1'),authorizeUrl(requested))).toThrow('Invalid scope/state');
+ });
+ it('keeps accepting duplicated scopes as before and signs them once',()=>{
+  const stored=authorizeParams(setup('1'),authorizeUrl('crm.read crm.read crm.write crm.write')).scope;
+  expect(stored).toBe('crm.read crm.read crm.write crm.write');expect(accessScope(stored)).toBe('crm.read crm.write');
+ });
+});
+
+describe('MCP write scope while the flag is off',()=>{
+ it.each([['crm.read crm.write offline_access','crm.read offline_access'],['crm.read crm.write','crm.read'],['crm.read offline_access','crm.read offline_access']])('strips crm.write from stored %s',(stored,kept)=>{
+  expect(grantableScopes(setup(),stored)).toBe(kept);expect(grantableScopes(setup('0'),stored)).toBe(kept);
+ });
+ it('keeps crm.write while the flag is on',()=>{
+  expect(grantableScopes(setup('1'),'crm.read crm.write offline_access')).toBe('crm.read crm.write offline_access');
+ });
+ const consentPost=async(cfgWrite:'1'|undefined,consentFrom:'1'|undefined)=>{
+  const page=await (await authorize(setup(consentFrom),new Request(authorizeUrl('crm.read crm.write offline_access')))).text();
+  const consent=page.match(/name="consent" value="([^"]+)"/)![1]!;
+  return authorize(setup(cfgWrite),new Request('https://crm.example/mcp/oauth/authorize',{method:'POST',headers:{origin:'https://crm.example'},body:new URLSearchParams({consent,decision:'deny'})}));
+ };
+ it('honours a write consent POST while the flag stays on',async()=>{
+  expect((await consentPost('1','1')).status).toBe(303);
+ });
+ it('rejects a write consent POST with invalid_request when the flag went off after the consent page',async()=>{
+  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  const response=await consentPost(undefined,'1');
+  expect(response.status).toBe(400);expect(await response.json()).toEqual({error:'invalid_request'});warn.mockRestore();
  });
 });

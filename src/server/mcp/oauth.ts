@@ -16,6 +16,8 @@ const html=(c:Config,body:string,status=200,title='Acceso de lectura al CRM')=>n
 const readScopes=(c:Config)=>c.writeEnabled?[scope,writeScope]:[scope];
 /** Scope signed into an access token and returned by the token endpoint: the consented resource scopes, without `offline_access`. */
 export const accessScope=(consented:string)=>{const s=consented.split(' ');return [scope,writeScope].filter(x=>s.includes(x)).join(' ');};
+/** Stored credential scopes still grantable now: with the write flag off `crm.write` is dropped, so re-enabling the flag needs a new consent. */
+export const grantableScopes=(c:Config,stored:string)=>c.writeEnabled?stored:stored.split(' ').filter(s=>s!==writeScope).join(' ');
 export function authMetadata(c:Config){return {issuer:c.origin,authorization_endpoint:c.origin+'/mcp/oauth/authorize',token_endpoint:c.origin+'/mcp/oauth/token',revocation_endpoint:c.origin+'/mcp/oauth/revoke',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['client_secret_basic','client_secret_post'],code_challenge_methods_supported:['S256'],scopes_supported:[...readScopes(c),'offline_access'],authorization_response_iss_parameter_supported:true};}
 export function resourceMetadata(c:Config){return {resource:c.resource,authorization_servers:[c.origin],scopes_supported:readScopes(c),bearer_methods_supported:['header']};}
 async function sign(c:Config,data:Record<string,unknown>,seconds:number){return new SignJWT(data).setProtectedHeader({alg:'HS256'}).setIssuer(c.origin).setAudience(c.resource).setIssuedAt().setExpirationTime(Math.floor(Date.now()/1000)+seconds).sign(new TextEncoder().encode(c.tokenSecret));}
@@ -48,6 +50,8 @@ export async function authorize(c:Config,request:Request){
   if(request.headers.get('origin')!==c.origin){logLine('warn',{event:'mcp_rejected',code:'origin_not_allowed',method:'POST',path:'/mcp/oauth/authorize',received:safeReceivedOrigin(request.headers.get('origin')??'')});return json({error:'invalid_request'},400);}
   const form=await request.formData(),p=await verify(c,String(form.get('consent')??''));
   if(p.kind!=='consent'||p.userId!==user.id||!c.redirects.includes(String(p.redirect)))throw new Error('Invalid consent');
+  // The write flag may have been turned off between the consent page and this POST.
+  if(!c.writeEnabled&&String(p.scope).split(' ').includes(writeScope))throw new Error('Invalid consent');
   const target={redirect:String(p.redirect),state:String(p.state)};
   if(form.get('decision')!=='allow')return redirect(c,target);
   const code=random();
@@ -77,9 +81,9 @@ export async function token(c:Config,request:Request,database:typeof db=db){
    const allowed=await tx.selectFrom('users').innerJoin('authorizedEmails','users.email','authorizedEmails.email').select('users.id').where('users.id','=',row.userId).where('users.role','=','admin').where('users.deactivatedAt','is',null).where('authorizedEmails.active','=',true).executeTakeFirst();
    if(!allowed){logLine('warn',{event:'mcp_oauth_failure',code:'admin_denied',method:'POST',path:'/mcp/oauth/token'});return json({error:'invalid_grant'},400);}
    await sql`DELETE FROM crm_mcp_credentials WHERE hash=${hash(credential)}`.execute(tx);
-   const granted=accessScope(row.scopes),accessToken=await sign(c,{kind:'access',userId:row.userId,scope:granted},3600);
+   const stored=grantableScopes(c,row.scopes),granted=accessScope(stored),accessToken=await sign(c,{kind:'access',userId:row.userId,scope:granted},3600);
    let refresh:string|undefined;
-   if(row.scopes.split(' ').includes('offline_access')){refresh=random();await sql`INSERT INTO crm_mcp_credentials(hash,kind,user_id,client_id,scopes,expires_at) VALUES(${hash(refresh)},'refresh',${row.userId},${c.clientId},${row.scopes},now()+interval '30 days')`.execute(tx);}
+   if(stored.split(' ').includes('offline_access')){refresh=random();await sql`INSERT INTO crm_mcp_credentials(hash,kind,user_id,client_id,scopes,expires_at) VALUES(${hash(refresh)},'refresh',${row.userId},${c.clientId},${stored},now()+interval '30 days')`.execute(tx);}
    await sql`INSERT INTO app_settings(key,value,updated_at) VALUES('crm_mcp_last_token_issued_at',now()::text,now()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`.execute(tx);
    return json({access_token:accessToken,token_type:'Bearer',expires_in:3600,scope:granted,...(refresh?{refresh_token:refresh}:{})});
   });
