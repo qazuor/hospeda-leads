@@ -19,10 +19,11 @@ import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,setStateChan
 import {endReferral,referBusiness,switchReferralMode} from '../helpers/businessReferral';
 import {saleMarkerEmailSql} from '../helpers/saleMarker';
 import {editDuplicateBlock,findSimilarBusinesses} from '../helpers/businessDuplicates';
-import {duplicateFieldKey} from '../helpers/businessDuplicateMatch';
+import {duplicateFieldKey,duplicateRelation,type DuplicateCandidate} from '../helpers/businessDuplicateMatch';
 import {localDay} from '../helpers/workDates';
 import {WorkflowError,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
-import {findNewDncBlocker,findDncPhoneBusinessesForPeople,DNC_DUPLICATE_MESSAGE} from './business_duplicate_check';
+import {findNewDncBlocker,findNewDncMatches,findDncPhoneBusinessesForPeople,DNC_DUPLICATE_MESSAGE,INSTAGRAM_SHARED} from './business_duplicate_check';
+import {loadNotDuplicatePairs,notDuplicatePairKey} from '../helpers/businessNotDuplicates';
 import {commercialQuery,commercialMutation,type BusinessTask,type CommercialDetail,type CommercialMutation,type CommercialResult} from "./commercial.schema";
 
 type Trx=Transaction<DB>;
@@ -132,8 +133,10 @@ export async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promis
   const fields=sentFields(input);
   checkEmail(fields.email);
   if(fields.perfilInstagram){const profile=canonicalInstagramProfile(fields.perfilInstagram);if(!profile)throw new WorkflowError(INSTAGRAM_PROFILE_INVALID,400);fields.perfilInstagram=profile;}
-  const {candidates,block}=await findSimilarBusinesses(trx,{name:input.nombre,phones:[fields.telefono,fields.whatsapp],instagram:fields.perfilInstagram,email:fields.email,city:fields.ciudad,actor:user});
-  if(block.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(block.blockReason??'Ya existe un negocio parecido.',409,'DUPLICATE_BLOCKED',{candidates,requestable:block.requestable});
+  // Reviews of 334c7880 and 497e30c9: for a seller, the rows that are not her own active contactable business are read by exact keys (capped, failing closed), so `confirmable` holds.
+  const {candidates,block}=await findSimilarBusinesses(trx,{name:input.nombre,phones:[fields.telefono,fields.whatsapp],instagram:fields.perfilInstagram,email:fields.email,city:fields.ciudad,actor:user,...(user.role==='admin'?{}:{conflicts:'not_own' as const})});
+  // Owner decision «opción 4»: an admin may always confirm; a seller only when every blocker is her own active business (`block.confirmable`).
+  if(block.blocked&&!(input.confirmDuplicate&&(user.role==='admin'||block.confirmable)))throw new WorkflowError(block.blockReason??'Ya existe un negocio parecido.',409,'DUPLICATE_BLOCKED',{candidates,requestable:block.requestable,confirmable:block.confirmable});
   if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:fields.ciudad??null,telefono:fields.telefono??null,email:fields.email??null,whatsapp:fields.whatsapp??null,perfilInstagram:fields.perfilInstagram??null}}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
   const row=await trx.insertInto("crmAccounts").values({...fields,nombre:input.nombre,assignedUserEmail:requested,verifiedAt:sql<Date>`now()`,verifiedByEmail:user.email,updatedAt:new Date()}).returning('id').executeTakeFirstOrThrow();
   const accountId=String(row.id);
@@ -147,6 +150,12 @@ export async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promis
   return {id:accountId,created:true};
 }
 
+/** A No contactar business the legacy guard found by a shared phone, WhatsApp or Instagram, as a warned candidate of the record edit. */
+const dncCandidate=({account,reasons,actor}:{account:AccountRow;reasons:readonly string[];actor:Actor}):DuplicateCandidate=>({
+  id:String(account.id),code:`H${account.id}`,name:account.nombre,city:account.ciudad,score:100,nameMatch:false,doNotContact:true,via:'business',
+  relation:duplicateRelation({assignedUserEmail:account.assignedUserEmail,archived:!!account.archivedAt,actorEmail:actor.email}),
+  reason:reasons.includes('WhatsApp compartido')&&!reasons.includes('Teléfono compartido')?'whatsapp':reasons.includes(INSTAGRAM_SHARED)&&!reasons.includes('Teléfono compartido')?'instagram':'phone',
+});
 /** «Editar» of the Datos tab: owner or admin; only the admin changes the responsible (linked seller groups move together). */
 async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Promise<CommercialResult> {
   const existing=await lockedAccount(trx,input.id);
@@ -158,15 +167,24 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   const fields=sentFields(input);
   checkEmail(fields.email,existing.email);
   const pick=(key:'ciudad'|'telefono'|'email'|'whatsapp'|'perfilInstagram')=>fields[key]===undefined?existing[key]:fields[key]??null;
-  if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:pick('ciudad'),telefono:pick('telefono'),email:pick('email'),whatsapp:pick('whatsapp'),perfilInstagram:pick('perfilInstagram')},before:existing,excludeId:input.id}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
-  // Smoke 3 M2: a changed phone, WhatsApp, email or Instagram equal to another live business is checked like on creation.
+  // Owner decision «opción 4»: a changed phone, WhatsApp, email or Instagram equal to another live business asks for a confirmation
+  // (`confirmDuplicate`) and is then saved, for sellers too; a No contactar match refuses a seller (only an admin confirms it).
   // Review of bc0f83ee: «changed» compares normalized values (email without case, phone digits, Instagram username), so reformatting is not a change.
   const changed=(key:'telefono'|'email'|'whatsapp'|'perfilInstagram')=>{const next=pick(key)?.trim()||null;return next&&duplicateFieldKey({key,value:next})!==duplicateFieldKey({key,value:existing[key]})?next:null;};
   const probe={phones:[changed('telefono'),changed('whatsapp')],email:changed('email'),instagram:changed('perfilInstagram')};
-  if(probe.phones.some(Boolean)||probe.email||probe.instagram){
-    const {candidates}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user,excludeId:String(input.id)});
-    const dup=editDuplicateBlock({candidates,accountId:input.id,admin:user.role==='admin'});
-    if(dup.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:user.role==='admin'});
+  // No contactar guard with the new values (name+city, phones, Instagram). A name+city match always refuses, for admins too. A contact
+  // match is one more warned candidate below, so nobody (an admin included) confirms without having been shown it.
+  const dncMatches=await findNewDncMatches(trx,{after:{nombre:input.nombre,ciudad:pick('ciudad'),telefono:pick('telefono'),email:pick('email'),whatsapp:pick('whatsapp'),perfilInstagram:pick('perfilInstagram')},before:existing,excludeId:input.id});
+  if(dncMatches.some(m=>m.byName))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
+  const dncContact=dncMatches.map(m=>dncCandidate({account:m.account,reasons:m.reasons,actor:user}));
+  if(probe.phones.some(Boolean)||probe.email||probe.instagram||dncContact.length){
+    // Reviews of 334c7880 and 497e30c9: `conflicts:'dnc'` reads the No contactar rows of the changed values by exact keys (persons included), capped and failing closed.
+    const {candidates,conflictsTruncated}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user,excludeId:String(input.id),conflicts:'dnc'});
+    const all=[...dncContact,...candidates];
+    const reviewed=all.length?await loadNotDuplicatePairs(trx):new Set<string>();
+    const reviewedIds=new Set(all.filter(c=>reviewed.has(notDuplicatePairKey(input.id,c.id))).map(c=>c.id));
+    const dup=editDuplicateBlock({candidates:all,accountId:input.id,admin:user.role==='admin',reviewedIds,failClosed:!!conflictsTruncated});
+    if(dup.blocked&&!(dup.confirmable&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:dup.confirmable});
   }
   await trx.updateTable('crmAccounts').set({...fields,nombre:input.nombre,updatedAt:new Date()}).where('id','=',input.id).execute();
   const current=await trx.selectFrom('crmAccountClassifications').select(['tipo','subtipo']).where('accountId','=',input.id).orderBy('id').execute();

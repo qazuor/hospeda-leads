@@ -8,7 +8,7 @@ export type HelpHintKey=HelpTopic|PlacementHint;
 /** Short guidance grounded in the user guide articles (spec 111) and the current UI behaviour; the key is the placement, not the guide article. */
 export const HELP_HINTS:Record<HelpHintKey,string>={
  // Page-level topics (also the default text when a placement has no specific hint).
- duplicates:'El mismo teléfono, WhatsApp, Instagram o email no te deja crear el negocio en ninguna ciudad. Un nombre con 85% de parecido o más no te deja crearlo en la misma ciudad. Abrí la guía para ver cómo se calcula.',
+ duplicates:'El mismo teléfono, WhatsApp, Instagram o email no te deja crear el negocio en ninguna ciudad, salvo que sea de un negocio tuyo: ahí podés crearlo igual después de confirmar. Un nombre con 85% de parecido o más no te deja crearlo en la misma ciudad. Abrí la guía para ver cómo se calcula.',
  businesses:'Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin; los que le pasaste al admin ya no aparecen. Usá los filtros rápidos para elegir a quién contactar y abrí la ficha para registrar cada comunicación.',
  filters:'Los filtros cambian solo la regla de su propio campo: las demás reglas y exclusiones se conservan. Para un vendedor, «Responsable: vos» no se puede quitar.',
  tasks:'Tus tareas vencidas, de hoy y próximas. Tocá «Hecha» cuando la termines o «Posponer» con un motivo si no llegás.',

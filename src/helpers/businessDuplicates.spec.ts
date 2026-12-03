@@ -3,7 +3,7 @@ import {businessNamesMatch,classifyDuplicateQuery,DUPLICATE_BLOCK_REQUIRES_SAME_
 import {samePhone} from './phoneIdentity';
 import {DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check.schema';
 
-const candidate=(over:Partial<DuplicateCandidate>={}):DuplicateCandidate=>({id:'12',code:'H12',name:'Hostería del Río',city:'Colón',relation:'other',score:92,reason:'name',nameMatch:true,doNotContact:false,...over});
+const candidate=(over:Partial<DuplicateCandidate>={}):DuplicateCandidate=>({id:'12',code:'H12',name:'Hostería del Río',city:'Colón',relation:'other',score:92,reason:'name',nameMatch:true,doNotContact:false,via:'business',...over});
 
 describe('constants (owner decision on open question 2)',()=>{
  it('a similar name blocks only in the same city',()=>expect(DUPLICATE_BLOCK_REQUIRES_SAME_CITY).toBe(true));
@@ -138,11 +138,11 @@ describe('relation and block decision',()=>{
  });
  it('HU-07: a casi igual name in the same city blocks with a request; a No contactar phone or WhatsApp blocks without one',()=>{
   const name=candidate();
-  expect(duplicateBlock({candidates:[name],city:'Colón'})).toEqual({blocked:true,blockReason:'No podés crearlo: “Hostería del Río” (H12, Colón) tiene un nombre casi igual en la misma ciudad. Si es el mismo, pedí que te lo pasen.',requestable:true,blocker:name});
+  expect(duplicateBlock({candidates:[name],city:'Colón'})).toEqual({blocked:true,blockReason:'No podés crearlo: “Hostería del Río” (H12, Colón) tiene un nombre casi igual en la misma ciudad. Si es el mismo, pedí que te lo pasen.',requestable:true,blocker:name,confirmable:false});
   const dnc=candidate({id:'13',reason:'phone',score:100,doNotContact:true});
-  expect(duplicateBlock({candidates:[name,dnc],city:'Colón'})).toEqual({blocked:true,blockReason:DNC_DUPLICATE_MESSAGE,requestable:false,blocker:dnc});
+  expect(duplicateBlock({candidates:[name,dnc],city:'Colón'})).toEqual({blocked:true,blockReason:DNC_DUPLICATE_MESSAGE,requestable:false,blocker:dnc,confirmable:false});
   expect(duplicateBlock({candidates:[candidate({reason:'whatsapp',doNotContact:true})],city:null})).toMatchObject({blocked:true,blockReason:DNC_DUPLICATE_MESSAGE,requestable:false});
-  expect(duplicateBlock({candidates:[candidate({nameMatch:false})],city:'Colón'})).toEqual({blocked:false,blockReason:null,requestable:false,blocker:null});
+  expect(duplicateBlock({candidates:[candidate({nameMatch:false})],city:'Colón'})).toEqual({blocked:false,blockReason:null,requestable:false,blocker:null,confirmable:false});
   expect(duplicateBlock({candidates:[],city:'Colón'}).blocked).toBe(false);
   expect(isDncPhoneMatch({candidate:candidate({reason:'email',doNotContact:true})})).toBe(false);
  });

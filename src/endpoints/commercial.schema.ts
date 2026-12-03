@@ -33,7 +33,7 @@ export const commercialMutation=z.discriminatedUnion("action",[
     perfilAirbnb:optionalText,perfilBooking:optionalText,perfilTurismoEntreRios:optionalText,perfilMercadoLibre:optionalText,
     /** «Otros links»: HTTP(S) URLs, one per line (the stored `verification_urls` format). */verificationUrls:otherLinks,
     /** Admin only. A new business created by a seller is always hers. */assignedUserEmail:email,
-    /** Admin only: create, or save an edit (smoke 3 M2), although a similar business blocks it. */confirmDuplicate:z.boolean().optional()}).strict(),
+    /** Create or save an edit although a similar business blocks it. The server decides who may (owner decision «opción 4»): an admin always except a No contactar creation; a seller on an edit unless a match is No contactar, and on a creation only when every match is her own active business. */confirmDuplicate:z.boolean().optional()}).strict(),
   z.object({action:z.literal('account_link'),accountIds:z.array(id).min(2).max(10),sellerEmail:z.string().trim().email().max(320).optional(),note:z.string().trim().max(500).optional()}).strict(),
   z.object({action:z.literal('account_unlink'),accountId:id,reason:z.string().trim().max(1000).optional()}).strict(),
   z.object({action:z.literal("account_trash"),accountIds:z.array(id).min(1).max(1000),deleted:z.boolean(),reason:z.string().trim().min(3).max(1000)}).strict(),
@@ -71,7 +71,7 @@ export type CommercialDetail={
 };
 /** POST response. `duplicates` only with a 409 `DUPLICATE_BLOCKED`. */
 export type CommercialResult={id:string;created?:boolean};
-/** Body of a 409 `DUPLICATE_BLOCKED`. `confirmable`: a record edit an admin may save anyway with `confirmDuplicate` (smoke 3 M2). */
+/** Body of a 409 `DUPLICATE_BLOCKED`. `confirmable`: the same request may be resent with `confirmDuplicate` (an edit, or a seller's creation that only matches her own businesses). */
 export type DuplicateBlockedError={error:string;code:'DUPLICATE_BLOCKED';candidates:SimilarCandidate[];requestable:boolean;confirmable?:boolean};
 
 /** Loads the detail of a business. */

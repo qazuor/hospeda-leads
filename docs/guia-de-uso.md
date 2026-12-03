@@ -167,7 +167,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Tené en cuenta:**
 
-- El mismo teléfono, WhatsApp, Instagram o email bloquea en cualquier ciudad. Un nombre bloquea solo si es casi igual (aunque tenga un error de tipeo, una abreviatura o las palabras en otro orden) y está en la misma ciudad. Así no hay dos vendedores con el mismo negocio.
+- El mismo teléfono, WhatsApp, Instagram o email bloquea en cualquier ciudad. Un nombre bloquea solo si es casi igual (aunque tenga un error de tipeo, una abreviatura o las palabras en otro orden) y está en la misma ciudad. Así no hay dos vendedores con el mismo negocio. Si coincide solo con un negocio tuyo, podés crearlo igual después de confirmar que es otro.
 - El email, la dirección y la web los completás después en la ficha.
 
 **Dónde ir:** Agregar negocio (/accounts/new)
@@ -196,6 +196,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 - Si te frena pero es otro negocio, usá «Es otro negocio, pedirle al admin» y, si querés, contá por qué es otro: el admin lo lee en el pedido. Si el que te frena es un negocio No contactar con el mismo teléfono, no se puede pedir.
 - El aviso nunca muestra quién es el responsable del otro negocio.
+- Si el dato que coincide es de un negocio tuyo (activo y sin No contactar), el aviso dice “Este dato ya está en tu negocio H12 · …. ¿Es otro negocio tuyo?”. Si es otro negocio tuyo, tocá «Crear igual». Si también coincide con un negocio de otra persona, sin responsable, archivado o No contactar, sigue frenando.
 
 **Dónde ir:** Agregar negocio (/accounts/new)
 
@@ -233,6 +234,8 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Tené en cuenta:**
 
 - Solo el responsable del negocio o un admin pueden editarlo. Si el negocio tiene No contactar, el vendedor no puede cambiar sus datos de contacto.
+- Si el teléfono, el WhatsApp, el email o el Instagram que cargás ya están en otro negocio, el CRM te muestra con cuál coincide. Si son negocios distintos, tocá «Guardar igual» y queda guardado. Cuando coincide con un dato del propio negocio (no con el de una de sus personas), además un admin lo revisa en «Duplicados».
+- Si ese dato es de un negocio que pidió no ser contactado, no lo podés guardar. Si creés que es un error, avisale a un admin para que lo revise.
 
 ### Agregar una nota
 

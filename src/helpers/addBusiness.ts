@@ -58,3 +58,10 @@ export function createLabel({q}:{q:string}):string {
  if(searchKind({q:text})==='phone')return 'Crear negocio nuevo';// Smoke cosmetic: a phone is not a name.
  return `Crear “${text.length>18?text.slice(0,17).trimEnd()+'…':text}” nuevo`;
 }
+
+/** Form values a «Crear igual» is tied to. */
+type ConfirmedValues={telefono:string;whatsapp:string;instagram:string;nombre:string;ciudad:string};
+/** Review of 334c7880: the contact data a step-1 «Crear igual» confirmed; changing the phone, WhatsApp or Instagram on the form drops it. */
+export const confirmedContact=(d:Pick<ConfirmedValues,'telefono'|'whatsapp'|'instagram'>):string=>JSON.stringify([d.telefono.trim(),d.whatsapp.trim(),d.instagram.trim()]);
+/** The sent form values a 409 «Crear igual» covers (contact data, name and city); changing any of them drops the confirmation. */
+export const confirmedDraft=(d:ConfirmedValues):string=>JSON.stringify([d.telefono.trim(),d.whatsapp.trim(),d.instagram.trim(),d.nombre.trim(),d.ciudad.trim()]);

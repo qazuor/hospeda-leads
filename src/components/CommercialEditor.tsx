@@ -4,7 +4,8 @@ import { Input } from './Input';
 import { NativeSelect } from './NativeSelect';
 import { Checkbox } from './Checkbox';
 import {PersonPhoneDncWarning} from './PersonPhoneDncWarning';
-import {findSimilarBusinesses,type DuplicateCandidate as LegacyDuplicateCandidate} from '../endpoints/business_duplicate_check.schema';
+import {EditDuplicateWarning} from './EditDuplicateWarning';
+import {findSimilarBusinesses,type DuplicateCandidate as LegacyDuplicateCandidate,type SimilarCandidate} from '../endpoints/business_duplicate_check.schema';
 import {isDncPhoneMatch} from '../helpers/businessDuplicateMatch';
 import {useDebounce} from '../helpers/useDebounce';
 import {useUnsavedChanges} from "./UnsavedChanges";
@@ -71,9 +72,10 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
   const [classifications,setClassifications]=useState<BusinessClassification[]>(()=>target.kind==='account'?(target.item?.classifications??(target.item?.tipo?[{tipo:target.item.tipo,subtipo:target.item.subtipo??null}]:[{tipo:'',subtipo:null}])):[]);
   const replacesPrimary=target.kind==="contact"&&!!detail?.contacts.some(c=>c.isPrimary&&!c.deletedAt&&String(c.id)!==String(target.item?.id??""));
   const [error,setError]=useState("");
-  // Smoke 3 M2: the draft an admin may save anyway after the server reported another business with the same contact data.
-  const [duplicateConfirmDraft,setDuplicateConfirmDraft]=useState<string|null>(null);
-  const draftKey=JSON.stringify(draft),confirmDuplicate=admin&&duplicateConfirmDraft===draftKey;
+  // Owner decision «opción 4»: the businesses the server reported with the same contact data, for the draft that was sent. While the
+  // draft is unchanged it is listed and, when the server allows it (`confirmable`), the next save is «Guardar igual» (seller or admin).
+  const [duplicateWarning,setDuplicateWarning]=useState<{draftKey:string;candidates:SimilarCandidate[];confirmable:boolean}|null>(null);
+  const draftKey=JSON.stringify(draft),currentDuplicate=duplicateWarning?.draftKey===draftKey?duplicateWarning:null,confirmDuplicate=!!currentDuplicate?.confirmable;
   const effectiveSeller=target.kind==='account'?target.item?.assignedUserEmail:null;
   const linkedResponsibleNotice=target.kind==='account'&&target.item&&!target.item.archivedAt&&!target.item.deletedAt&&!target.item.mergedIntoId&&detail?.sellerGroup&&(draft.assignedUserEmail||null)!==(effectiveSeller??null)?sellerGroupNotice(detail.sellerGroup.members,String(target.item.id)):'';
   // Decision 13B: the person's phone matching a No contactar business only warns; the seller confirms she read it.
@@ -116,7 +118,7 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
     const accountId=String(detail?.account.id??"");
     const textFields=(fields:string[][])=>Object.fromEntries(fields.map(([k])=>[k,draft[k]||null]));
     try{
-      if(target.kind==="account"&&contactOnly)await mutation.mutateAsync({action:"account_save",id:String(target.item!.id),nombre:target.item!.nombre,...textFields([['telefono'],['email'],['whatsapp']])});
+      if(target.kind==="account"&&contactOnly)await mutation.mutateAsync({action:"account_save",id:String(target.item!.id),nombre:target.item!.nombre,...textFields([['telefono'],['email'],['whatsapp']]),...(confirmDuplicate?{confirmDuplicate:true}:{})});
       else if(target.kind==="account"){
         // B-3: only rows the user typed are checked (a stored legacy link never blocks other fields), and the links go only when they changed.
         const badLink=editedOtherLinks({links,original:originalLinks}).find(link=>!isWebLink(link));
@@ -128,7 +130,7 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
       if(target.kind==="delete_account")await mutation.mutateAsync({action:"account_trash",accountIds:[accountId],deleted:true,reason:draft.reason||""});
       if(target.kind==="archive")await mutation.mutateAsync({action:"account_archive",accountId,archived:!detail?.account.archivedAt,reason:draft.reason||""});
       if(target.kind==="delete_contact")await mutation.mutateAsync({action:"contact_delete",accountId,id:String(target.item.id)});
-    }catch(e){setError(crmError(e));if(admin&&e instanceof CrmApiError&&e.code==='DUPLICATE_BLOCKED'&&(e.body as DuplicateBlockedError|undefined)?.confirmable)setDuplicateConfirmDraft(draftKey);}finally{submitting.current=false;}
+    }catch(e){setError(crmError(e));if(e instanceof CrmApiError&&e.code==='DUPLICATE_BLOCKED'){const body=e.body as DuplicateBlockedError|undefined;setDuplicateWarning({draftKey,candidates:body?.candidates??[],confirmable:!!body?.confirmable});}}finally{submitting.current=false;}
   };
   return <Dialog open onOpenChange={open=>{if(!open&&!mutation.isPending)guard.requestClose()}}><DialogContent side={target.kind==='account'||target.kind==='contact'} className={styles.editor}>
     <DialogTitle>{target.kind==="archive"&&detail?.account.archivedAt?"Desarchivar negocio":contactOnly&&target.kind==="account"?"Corregir datos de contacto":titles[target.kind]}</DialogTitle><DialogDescription>{target.kind==="delete_account"?"Mandar a la Papelera es para un registro inválido o cargado por error. El negocio dejará de aparecer en las listas habituales; se cancelan sus tareas pendientes y se conservan sus personas e historial. Solo un administrador puede restaurarlo desde Papelera, y al restaurarlo sus tareas vuelven a quedar pendientes. Si el negocio es válido y solo dejaste de trabajarlo, usá Archivar.":target.kind==="archive"?detail?.account.archivedAt?"El negocio volverá a aparecer en la lista, con su información, sus tareas pendientes y su historial; las tareas que se cancelaron al archivarlo no vuelven. Solo un administrador puede desarchivarlo.":"Archivar es para un negocio válido que no vas a trabajar por ahora. Lo oculta de la lista activa y cancela sus tareas automáticas de contacto pendientes; conserva sus personas, sus otras tareas y su historial. No lo envía a Papelera; solo un administrador puede recuperarlo desde Negocios archivados.":target.kind==="delete_contact"?"Conservaremos el historial. Deja de ser la persona principal si lo era.":contactOnly&&target.kind==="account"?"Podés corregir teléfono, email y WhatsApp del negocio. Queda registrado en el historial.":target.kind==="account"?"Los cambios quedan registrados en la historia del negocio.":"Cada persona tiene sus propios datos. Los teléfonos y emails genéricos del negocio se editan por separado."}</DialogDescription>
@@ -144,6 +146,7 @@ function CommercialEditorForm({target,detail,onClose,onSaved,onTrashed}:EditorPr
       {target.kind==="delete_account"&&field("reason","Motivo para mandar a la Papelera (al menos 3 caracteres)")}{target.kind==="archive"&&<>{field("reason",detail?.account.archivedAt?"Motivo para desarchivar (al menos 3 caracteres)":"Motivo para archivar (al menos 3 caracteres)")}<p>{detail?.account.archivedAt?"El negocio volverá a la lista activa.":"Se conserva el negocio; se cancelan sus tareas automáticas de contacto pendientes. No se envía a Papelera."}</p></>}
       {target.kind==="delete_contact"&&<p>{target.item.name}</p>}
       {(error||mutation.error)&&<p role="alert" className={styles.error}>{error||crmError(mutation.error)}</p>}
+      {target.kind==="account"&&currentDuplicate&&<EditDuplicateWarning candidates={currentDuplicate.candidates} admin={admin}/>}
       <div className={styles.actions}><Button variant="ghost" disabled={mutation.isPending} disabledReason="La operación está en curso. Esperá a que termine para continuar." onClick={guard.requestClose}>Cancelar</Button><Button type="submit" variant={target.kind==="delete_account"?"destructive":"primary"} disabled={mutation.isPending||!!phoneReviewReason} disabledReason={mutation.isPending?"La operación está en curso. Esperá a que termine para continuar.":phoneReviewReason}>{target.kind==="delete_account"?(mutation.isPending?"Mandando a la Papelera…":"Mandar a la Papelera"):mutation.isPending?target.kind==="contact"?"Guardando contacto…":target.kind==="delete_contact"?"Quitando persona…":target.kind==="archive"?detail?.account.archivedAt?"Desarchivando negocio…":"Archivando negocio…":"Guardando negocio…":target.kind==="archive"?detail?.account.archivedAt?"Desarchivar negocio":"Archivar negocio":target.kind==="delete_contact"?"Confirmar y quitar":target.kind==="account"?confirmDuplicate?"Guardar igual":"Guardar cambios":"Guardar"}</Button></div>
     </form>
   </DialogContent>{guard.confirmation}</Dialog>;

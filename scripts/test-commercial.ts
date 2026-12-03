@@ -13,6 +13,8 @@ import {localDay} from '../src/helpers/workDates';
 import {ARCHIVED_TASK_RESULT} from '../src/endpoints/commercial';
 import {TRASHED_TASK_RESULT} from '../src/helpers/businessWorkflow';
 import {get as review} from '../src/endpoints/admin_review';
+import {handle as duplicates} from '../src/endpoints/leads_duplicates_GET';
+import {EDIT_DNC_DUPLICATE_MESSAGE} from '../src/helpers/businessDuplicateMatch';
 import type {OutputType as ReviewOutput} from '../src/endpoints/admin_review.schema';
 import {handle as decideSaleEndpoint} from '../src/endpoints/business_sale_POST';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
@@ -273,21 +275,122 @@ try{
  assert.ok(expectStatus(await advanced(admin,{exportAll:'true',q:word}),200,'admin export').rows.some(r=>r.assignedUserEmail===other.email));
  assert.equal(expectStatus(await advanced(seller,{estados:JSON.stringify(['Nuevo'])}),200,'legacy').removedLegacyFilters,true);
 
- // --- Smoke 3 M2: an edit that copies another business's phone is blocked for a seller; an admin confirms and saves ---
- {const phone=`+54934470${String(Date.now()).slice(-5)}`;
-  await makeAccount({nombre:`Duplicado ${word} uno`,assignedUserEmail:other.email,telefono:phone,ciudad:'Colón'});
+ // --- Owner decision «opción 4»: an edit that copies another business's contact data warns and saves after confirming; only a
+ // No contactar match refuses a seller. A seller creates over her own active business only after confirming. ---
+ {const tail=String(Date.now()).slice(-5),line=(k:number)=>`+5493447${k}${tail}`;
+  const sellerSafe=(body:unknown)=>{const text=JSON.stringify(body);assert.doesNotMatch(text,/cm-other|cm-admin|@example\.com/,'no other people in a seller response');
+   for(const c of ((body as {candidates?:Array<Record<string,unknown>>}).candidates??[]))assert.equal(c.ownerName??null,null,'no ownerName for a seller');};
+  const phone=line(0);
+  const theirsId=await makeAccount({nombre:`Duplicado ${word} uno`,assignedUserEmail:other.email,telefono:phone,ciudad:'Colón'});
   const mineId=await makeAccount({nombre:`Duplicado ${word} dos`,assignedUserEmail:seller.email,ciudad:'Colón'});
-  const blocked=expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone}),409,'edit duplicate seller') as ApiError&{code?:string;confirmable?:boolean;candidates?:unknown[]};
-  assert.equal(blocked.code,'DUPLICATE_BLOCKED');assert.equal(blocked.confirmable,false);
-  // Review of bc0f83ee: the seller's 409 never carries the other seller's name.
-  assert.ok((blocked.candidates??[]).length>0);for(const c of blocked.candidates as Array<Record<string,unknown>>)assert.equal(c.ownerName??null,null,'no ownerName for a seller');assert.doesNotMatch(JSON.stringify(blocked),/cm-other/);assert.match(blocked.error,/^No podés guardarlo: /);assert.doesNotMatch(blocked.error,/cm-other|@example/);
-  const adminBlocked=expectStatus(await save(admin,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone}),409,'edit duplicate admin') as ApiError&{confirmable?:boolean};
-  assert.equal(adminBlocked.confirmable,true);
-  expectStatus(await save(admin,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone,confirmDuplicate:true}),200,'admin saves anyway');
+  const edit={action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone};
+  const warned=expectStatus(await save(seller,edit),409,'edit duplicate seller') as ApiError&{code?:string;confirmable?:boolean;candidates?:Array<{id:string}>};
+  assert.equal(warned.code,'DUPLICATE_BLOCKED');assert.equal(warned.confirmable,true,'a seller may confirm');
+  assert.ok((warned.candidates??[]).some(c=>c.id===theirsId));sellerSafe(warned);
+  assert.equal(warned.error,`“Duplicado ${word} uno” (H${theirsId}, Colón) tiene el mismo teléfono. Si son negocios distintos, podés guardarlo igual: un admin lo va a revisar en Duplicados.`);
+  assert.equal((await db.selectFrom('crmAccounts').select('telefono').where('id','=',mineId).executeTakeFirstOrThrow()).telefono,null,'nothing saved before confirming');
+  expectStatus(await save(seller,{...edit,confirmDuplicate:true}),200,'seller saves anyway');
+  assert.equal((await db.selectFrom('crmAccounts').select('telefono').where('id','=',mineId).executeTakeFirstOrThrow()).telefono,phone);
+  // The saved collision shows in the admin «Duplicados».
+  const pairs=expectStatus(await call<{groups:Array<{key:string;reason:string;leads:Array<{id:string}>}>}&ApiError>(duplicates,{user:admin,path:'/_api/leads/duplicates'}),200,'admin duplicates').groups;
+  const pair=pairs.find(g=>g.leads.some(l=>l.id===theirsId)&&g.leads.some(l=>l.id===mineId));
+  assert.ok(pair,'the pair is listed in Duplicados');assert.match(pair.reason,/Teléfono compartido/);
   // Review of bc0f83ee: the same number written another way is not a change, so it is not re-checked.
-  expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone.replace('+54','+54 ')}),200,'reformatted phone');
+  expectStatus(await save(seller,{...edit,telefono:phone.replace('+54','+54 ')}),200,'reformatted phone');
   // Saving again without touching the phone never re-checks it.
-  expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos editado`,telefono:phone}),200,'unchanged phone');}
+  expectStatus(await save(seller,{...edit,nombre:`Duplicado ${word} dos editado`}),200,'unchanged phone');
+  // No contactar: a seller is refused and cannot confirm; an admin may.
+  const dncLine=line(1);
+  const dncId=await makeAccount({nombre:`Duplicado ${word} nc`,telefono:dncLine,ciudad:'Colón',doNotContact:true});
+  const mine3=await makeAccount({nombre:`Duplicado ${word} tres`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const dncEdit={action:'account_save',id:mine3,nombre:`Duplicado ${word} tres`,telefono:dncLine};
+  const refused=expectStatus(await save(seller,dncEdit),409,'edit dnc seller') as ApiError&{confirmable?:boolean;candidates?:Array<{id:string;doNotContact:boolean}>};
+  assert.equal(refused.code,'DUPLICATE_BLOCKED');assert.equal(refused.confirmable,false);assert.equal(refused.error,EDIT_DNC_DUPLICATE_MESSAGE);sellerSafe(refused);
+  assert.equal(refused.candidates?.find(c=>c.id===dncId)?.doNotContact,true);
+  const forced=expectStatus(await save(seller,{...dncEdit,confirmDuplicate:true}),409,'a seller cannot confirm a No contactar match');
+  assert.equal(forced.code,'DUPLICATE_BLOCKED');sellerSafe(forced);
+  assert.equal((await db.selectFrom('crmAccounts').select('telefono').where('id','=',mine3).executeTakeFirstOrThrow()).telefono,null,'nothing saved');
+  const adminDnc=expectStatus(await save(admin,dncEdit),409,'edit dnc admin') as ApiError&{confirmable?:boolean};
+  assert.equal(adminDnc.confirmable,true);assert.match(adminDnc.error,/pidió no ser contactado/);
+  expectStatus(await save(admin,{...dncEdit,confirmDuplicate:true}),200,'admin saves a No contactar collision anyway');
+  // Creation over the seller's own active business: blocked without the confirmation, created with it.
+  const ownLine=line(2);
+  const ownId=await makeAccount({nombre:`Propio ${word}`,assignedUserEmail:seller.email,telefono:ownLine,ciudad:'Colón'});
+  const ownCreate={action:'account_save',nombre:`Otro propio ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:ownLine};
+  const own=expectStatus(await save(seller,ownCreate),409,'own duplicate create') as ApiError&{confirmable?:boolean};
+  assert.equal(own.code,'DUPLICATE_BLOCKED');assert.equal(own.confirmable,true);sellerSafe(own);
+  assert.equal(own.error,`Este dato ya está en tu negocio H${ownId} · Propio ${word}. ¿Es otro negocio tuyo?`);
+  const ownCreated=expectStatus(await save(seller,{...ownCreate,confirmDuplicate:true}),200,'own duplicate confirmed');
+  assert.equal(ownCreated.created,true);
+  // Another seller's business keeps blocking even with the flag; so does the seller's own archived business.
+  const theirLine=line(3);
+  await makeAccount({nombre:`Ajeno ${word}`,assignedUserEmail:other.email,telefono:theirLine,ciudad:'Colón'});
+  const theirCreate={action:'account_save',nombre:`Mio nuevo ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:theirLine};
+  const theirBlock=expectStatus(await save(seller,theirCreate),409,'other seller create') as ApiError&{confirmable?:boolean};
+  assert.equal(theirBlock.confirmable,false);assert.equal(theirBlock.requestable,true);sellerSafe(theirBlock);
+  sellerSafe(expectStatus(await save(seller,{...theirCreate,confirmDuplicate:true}),409,'other seller create with the flag'));
+  const archivedLine=line(4);
+  await makeAccount({nombre:`Archivado ${word}`,assignedUserEmail:seller.email,telefono:archivedLine,ciudad:'Colón',archived:true});
+  expectStatus(await save(seller,{action:'account_save',nombre:`Desde archivado ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:archivedLine,confirmDuplicate:true}),409,'own archived create with the flag');
+  // Own + another seller's: the other one keeps the block.
+  expectStatus(await save(seller,{action:'account_save',nombre:`Mezcla ${word}`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:ownLine,telefono:theirLine,confirmDuplicate:true}),409,'own plus other create with the flag');
+  // Review of 334c7880: the decision reads every conflicting row, not the 50-row list. 55 own matches + 1 of another seller (created last).
+  const crowdLine=line(5);
+  for(let i=0;i<55;i++)await makeAccount({nombre:`Multitud ${word} ${i}`,assignedUserEmail:seller.email,telefono:crowdLine,ciudad:'Colón'});
+  await makeAccount({nombre:`Multitud ${word} ajena`,assignedUserEmail:other.email,telefono:crowdLine,ciudad:'Colón'});
+  const crowd=expectStatus(await save(seller,{action:'account_save',nombre:`Multitud ${word} nueva`,rubro:'Alojamiento',ciudad:'Paraná',whatsapp:crowdLine,confirmDuplicate:true}),409,'55 own + 1 foreign create') as ApiError&{confirmable?:boolean};
+  assert.equal(crowd.code,'DUPLICATE_BLOCKED');assert.equal(crowd.confirmable,false);sellerSafe(crowd);
+  // 55 own matches + 1 No contactar (created last) on an edit: still refused.
+  const crowdDncLine=line(6);
+  for(let i=0;i<55;i++)await makeAccount({nombre:`Gentio ${word} ${i}`,assignedUserEmail:seller.email,telefono:crowdDncLine,ciudad:'Colón'});
+  await makeAccount({nombre:`Gentio ${word} nc`,telefono:crowdDncLine,ciudad:'Colón',doNotContact:true});
+  const crowdMine=await makeAccount({nombre:`Gentio ${word} editado`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const crowdEdit={action:'account_save',id:crowdMine,nombre:`Gentio ${word} editado`,telefono:crowdDncLine};
+  const crowdRefused=expectStatus(await save(seller,crowdEdit),409,'55 own + 1 dnc edit') as ApiError&{confirmable?:boolean};
+  assert.equal(crowdRefused.confirmable,false);assert.equal(crowdRefused.error,EDIT_DNC_DUPLICATE_MESSAGE);
+  assert.equal(expectStatus(await save(seller,{...crowdEdit,confirmDuplicate:true}),409,'55 own + 1 dnc edit confirmed').code,'DUPLICATE_BLOCKED');
+  // A No contactar business with the same email refuses a seller's edit too.
+  const dncMail=`nc.${word.toLowerCase()}@example.org`;
+  const dncMailId=await makeAccount({nombre:`Correo ${word} nc`,ciudad:'Colón',doNotContact:true});
+  await db.updateTable('crmAccounts').set({email:dncMail}).where('id','=',dncMailId).execute();
+  const mailMine=await makeAccount({nombre:`Correo ${word} mio`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const mailEdit={action:'account_save',id:mailMine,nombre:`Correo ${word} mio`,email:dncMail.toUpperCase()};
+  const mailRefused=expectStatus(await save(seller,mailEdit),409,'dnc email edit') as ApiError&{confirmable?:boolean};
+  assert.equal(mailRefused.code,'DUPLICATE_BLOCKED');assert.equal(mailRefused.confirmable,false);assert.equal(mailRefused.error,EDIT_DNC_DUPLICATE_MESSAGE);
+  assert.equal(expectStatus(await save(seller,{...mailEdit,confirmDuplicate:true}),409,'dnc email edit confirmed').code,'DUPLICATE_BLOCKED');
+  // A person phone of another business: confirmable, with copy that does not promise «Duplicados» (it never becomes a pair there).
+  const personLine=line(7);
+  const personBiz=await makeAccount({nombre:`Persona ${word}`,assignedUserEmail:other.email,ciudad:'Colón'});
+  await db.insertInto('crmContacts').values({accountId:personBiz,name:'Rita',phone:personLine,isPrimary:true,updatedAt:new Date()}).execute();
+  const personMine=await makeAccount({nombre:`Persona ${word} mia`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const personEdit={action:'account_save',id:personMine,nombre:`Persona ${word} mia`,telefono:personLine};
+  const personWarn=expectStatus(await save(seller,personEdit),409,'person phone edit') as ApiError&{confirmable?:boolean;candidates?:Array<{id:string;via:string}>};
+  assert.equal(personWarn.confirmable,true);assert.equal(personWarn.candidates?.find(c=>c.id===personBiz)?.via,'person');sellerSafe(personWarn);
+  assert.equal(personWarn.error,`“Persona ${word}” (H${personBiz}, Colón) tiene una persona con el mismo teléfono. Si son negocios distintos, podés guardarlo igual.`);
+  expectStatus(await save(seller,{...personEdit,confirmDuplicate:true}),200,'person phone edit confirmed');
+  // A seller's creation with the flag stays blocked against: her own No contactar business, her own business by name+city, a person
+  // phone of another seller's business and another seller's business email.
+  const ownDncLine=line(8);
+  await makeAccount({nombre:`Propio nc ${word}`,assignedUserEmail:seller.email,telefono:ownDncLine,ciudad:'Colón',doNotContact:true});
+  const foreignMail=`ajeno.${word.toLowerCase()}@example.org`;
+  const foreignMailId=await makeAccount({nombre:`Mail ajeno ${word}`,assignedUserEmail:other.email,ciudad:'Colón'});
+  await db.updateTable('crmAccounts').set({email:foreignMail}).where('id','=',foreignMailId).execute();
+  await makeAccount({nombre:`Hostal ${word} Repetido`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  for(const [label,body] of [
+   ['own dnc',{nombre:`Nuevo nc ${word}`,ciudad:'Paraná',whatsapp:ownDncLine}],
+   ['own name+city',{nombre:`Hostal ${word} Repetido`,ciudad:'Colón'}],
+   ['foreign person phone',{nombre:`Nuevo persona ${word}`,ciudad:'Paraná',whatsapp:personLine}],
+   ['foreign email',{nombre:`Nuevo mail ${word}`,ciudad:'Paraná',email:foreignMail}],
+  ] as const){
+   const blocked=expectStatus(await save(seller,{action:'account_save',rubro:'Alojamiento',...body,confirmDuplicate:true}),409,`create with the flag: ${label}`) as ApiError&{confirmable?:boolean};
+   assert.equal(blocked.code,'DUPLICATE_BLOCKED',label);assert.equal(blocked.confirmable,false,label);sellerSafe(blocked);
+  }
+  // An admin who confirms a contact collision and renames the business to a No contactar name in the same city is refused.
+  await makeAccount({nombre:`Cerrado ${word}`,ciudad:'Colón',doNotContact:true});
+  const renameLine=line(9);
+  await makeAccount({nombre:`Renombre ${word} otro`,assignedUserEmail:other.email,telefono:renameLine,ciudad:'Colón'});
+  const renamed=await makeAccount({nombre:`Renombre ${word}`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  assert.equal(expectStatus(await save(admin,{action:'account_save',id:renamed,nombre:`Cerrado ${word}`,ciudad:'Colón',telefono:renameLine,confirmDuplicate:true}),409,'admin rename to dnc').code,'DO_NOT_CONTACT');}
 
  // --- Inicio ---
  const start=expectStatus(await call<HomeOutput&ApiError>(home,{user:seller,path:'/_api/home'}),200,'home');

@@ -304,4 +304,95 @@ describe('Agregar negocio', () => {
     expect(api.save.mock.calls[1]![0]).toMatchObject({ confirmDuplicate: true });
     expect(api.save.mock.calls[1]![0].requestKey).toBe(api.save.mock.calls[0]![0].requestKey);
   });
+
+  it('lets a seller blocked only by her own business create it after «Crear igual» (owner decision «opción 4»)', async () => {
+    // Arrange: the same phone is on one of her own active businesses
+    const ownPhone = { ...samePhone, relation: 'mine', ownerName: undefined };
+    const OWN = 'Este dato ya está en tu negocio H8 · Cabañas del Río. ¿Es otro negocio tuyo?';
+    api.similar.mockResolvedValue({ candidates: [ownPhone], blocked: true, blockReason: OWN, requestable: false, confirmable: true });
+    api.save.mockResolvedValue({ id: '99', created: true });
+    show();
+    // Act
+    fireEvent.change(search(), { target: { value: '3447 421180' } });
+    pickCity();
+    expect(await screen.findByText(OWN)).toBeTruthy();
+    // Assert: no request escape; the explicit confirmation opens the form and the create carries confirmDuplicate
+    expect(screen.queryByRole('button', { name: 'Es otro negocio, pedirle al admin' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear igual' }));
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    expect(await screen.findByText('Ficha abierta')).toBeTruthy();
+    expect(api.save.mock.calls[0]![0]).toMatchObject({ confirmDuplicate: true });
+  });
+
+  it('asks a seller to confirm on the form when the create hits only her own business', async () => {
+    // Arrange: the search found nothing; the WhatsApp of the form is on her own business
+    const OWN = 'Este dato ya está en tu negocio H8 · Cabañas del Río. ¿Es otro negocio tuyo?';
+    api.save.mockRejectedValueOnce(new CrmApiError(OWN, 409, { code: 'DUPLICATE_BLOCKED', candidates: [{ ...samePhone, relation: 'mine' }], requestable: false, confirmable: true })).mockResolvedValueOnce({ id: '99', created: true });
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Nuevo' } });
+    pickCity();
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: /^Crear/ }));
+    fillForm();
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    // Assert: she stays on the form, reads which business, and «Crear igual» resends with confirmDuplicate
+    expect(await screen.findByText(`${OWN} Si es otro, tocá «Crear igual».`)).toBeTruthy();
+    expect(api.save.mock.calls[0]![0]).not.toHaveProperty('confirmDuplicate');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear igual' }));
+    expect(await screen.findByText('Ficha abierta')).toBeTruthy();
+    expect(api.save.mock.calls[1]![0]).toMatchObject({ confirmDuplicate: true });
+  });
+
+  it('never offers «Crear igual» to a seller blocked by another seller\'s business', async () => {
+    api.similar.mockResolvedValue({ candidates: [samePhone], blocked: true, blockReason: 'No podés crearlo: “Cabañas del Río” (H8, Colón) tiene el mismo teléfono. Si es el mismo, pedí que te lo pasen.', requestable: true, confirmable: false });
+    show();
+    fireEvent.change(search(), { target: { value: '3447 421180' } });
+    pickCity();
+    expect(await screen.findByText(/tiene el mismo teléfono/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Crear igual' })).toBeNull();
+    expect((screen.getByRole('button', { name: /^Crear/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Marta/)).toBeNull();
+  });
+
+  it('drops a step-1 «Crear igual» when the WhatsApp changes on the form (review of 334c7880)', async () => {
+    const OWN = 'Este dato ya está en tu negocio H8 · Cabañas del Río. ¿Es otro negocio tuyo?';
+    api.similar.mockResolvedValue({ candidates: [{ ...samePhone, relation: 'mine' }], blocked: true, blockReason: OWN, requestable: false, confirmable: true });
+    api.save.mockResolvedValue({ id: '99', created: true });
+    show();
+    fireEvent.change(search(), { target: { value: '3447 421180' } });
+    pickCity();
+    expect(await screen.findByText(OWN)).toBeTruthy();
+    expect(screen.getByText(OWN).closest('[role="alert"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear igual' }));
+    fillForm();
+    // Act: another WhatsApp than the one she confirmed
+    fireEvent.change(screen.getByLabelText('WhatsApp o celular'), { target: { value: '3447 999999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    // Assert
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(api.save.mock.calls[0]![0]).not.toHaveProperty('confirmDuplicate');
+  });
+
+  it('drops a form «Crear igual» when a sent value changes (review of 334c7880)', async () => {
+    const OWN = 'Este dato ya está en tu negocio H8 · Cabañas del Río. ¿Es otro negocio tuyo?';
+    api.save.mockRejectedValueOnce(new CrmApiError(OWN, 409, { code: 'DUPLICATE_BLOCKED', candidates: [{ ...samePhone, relation: 'mine' }], requestable: false, confirmable: true })).mockResolvedValue({ id: '99', created: true });
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Nuevo' } });
+    pickCity();
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: /^Crear/ }));
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    expect(await screen.findByRole('button', { name: 'Crear igual' })).toBeTruthy();
+    expect(screen.getByText(`${OWN} Si es otro, tocá «Crear igual».`).closest('[role="alert"]')).toBeNull();
+    // Act
+    fireEvent.change(screen.getByLabelText('WhatsApp o celular'), { target: { value: '3447 999999' } });
+    // Assert: back to a plain create, without the confirmation
+    expect(screen.queryByRole('button', { name: 'Crear igual' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    expect(api.save.mock.calls[1]![0]).not.toHaveProperty('confirmDuplicate');
+  });
 });

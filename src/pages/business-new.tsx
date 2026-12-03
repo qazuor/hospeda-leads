@@ -15,7 +15,7 @@ import { saveCommercial, type DuplicateBlockedError } from '../endpoints/commerc
 import { saveBusinessRequest } from '../endpoints/business_requests.schema';
 import { getSettings } from '../endpoints/settings_GET.schema';
 import { CrmApiError } from '../helpers/apiClient';
-import { candidateAction, canSearch, createLabel, isStrongMatch, matchLabel, prefillFromSearch, relationLabel, REQUEST_STATE_CODES, showRequestHint } from '../helpers/addBusiness';
+import { candidateAction, canSearch, confirmedContact, confirmedDraft, createLabel, isStrongMatch, matchLabel, prefillFromSearch, relationLabel, REQUEST_STATE_CODES, showRequestHint } from '../helpers/addBusiness';
 import { isDncPhoneMatch } from '../helpers/businessDuplicateMatch';
 import { cityToSave } from '../helpers/catalogCity';
 import { crmSuccess } from '../helpers/crmFeedback';
@@ -27,7 +27,6 @@ import { VOCAB } from '../content/vocabulary';
 import styles from './business-new.module.css';
 
 type Draft = { nombre: string; ciudad: string; rubro: string; whatsapp: string; telefono: string; instagram: string; personName: string; personRole: string };
-
 /** One similar business with its action («Abrir», «Pedir que me lo pasen», «Pedir que me lo asignen»). Each request has its own key. */
 function CandidateRow({ candidate, admin }: { candidate: SimilarCandidate; admin: boolean }) {
   const [requestKey] = React.useState(() => crypto.randomUUID());
@@ -55,7 +54,9 @@ function CandidateRow({ candidate, admin }: { candidate: SimilarCandidate; admin
  * and the city carries into the form; phone, WhatsApp, email and Instagram block in any city) and lists similar businesses; when the server says creating would be blocked, the button
  * stays off with the reason (which business and what matched) and the candidates offer «Pedir que me lo pasen / asignen» (the other
  * seller is never named). If it is a different business, «Es otro negocio, pedirle al admin» sends the form to an admin (owner decision
- * 2026-12-02) after an optional «¿Por qué es otro negocio?» (owner decision N2); without a complete form it opens step 2 to fill it first. An admin sees the warning and may create anyway. Step 2 creates
+ * 2026-12-02) after an optional «¿Por qué es otro negocio?» (owner decision N2); without a complete form it opens step 2 to fill it first. An admin sees the warning and may create anyway.
+ * A seller blocked only by contact data of her own active businesses (owner decision «opción 4») reads «Este dato ya está en tu negocio…» and may
+ * «Crear igual»: creating then sends `confirmDuplicate`, which the server accepts only in that case. Step 2 creates
  * the business, hers and Verificado, and opens its record. The server repeats the check: a 409 `DUPLICATE_BLOCKED` brings the candidates
  * back to step 1. One `requestKey` per screen, so a retry never creates twice; the admin request has its own key.
  */
@@ -69,7 +70,10 @@ export default function BusinessNewPage() {
   const [q, setQ] = React.useState(() => (params.get('telefono') ?? params.get('instagram') ?? '').trim());
   const [step, setStep] = React.useState<1 | 2>(1);
   const [draft, setDraft] = React.useState<Draft>({ nombre: '', ciudad: '', rubro: '', whatsapp: '', telefono: '', instagram: '', personName: '', personRole: '' });
-  const [blockedOnCreate, setBlockedOnCreate] = React.useState<{ message: string; candidates: SimilarCandidate[]; requestable: boolean } | null>(null);
+  const [blockedOnCreate, setBlockedOnCreate] = React.useState<{ message: string; candidates: SimilarCandidate[]; requestable: boolean; confirmable: boolean; sig: string } | null>(null);
+  // Owner decision «opción 4»: the seller read «Este dato ya está en tu negocio…» and chose «Crear igual»: the contact data she confirmed
+  // (`confirmedContact`). Creating sends `confirmDuplicate` only while the form still has that data.
+  const [ownConfirmed, setOwnConfirmed] = React.useState<string | null>(null);
   const [requestKey] = React.useState(() => crypto.randomUUID());
   // «Es otro negocio, pedirle al admin»: its own key (a new one per search), and whether step 2 sends the form to the admin instead.
   const [adminKey, setAdminKey] = React.useState(() => crypto.randomUUID());
@@ -89,6 +93,8 @@ export default function BusinessNewPage() {
   const candidates = blockedOnCreate?.candidates ?? data?.candidates ?? [];
   const dncBlock = candidates.some(candidate => isDncPhoneMatch({ candidate }));
   const blockMessage = blockedOnCreate?.message ?? (dncBlock ? DNC_DUPLICATE_MESSAGE : data?.blocked ? data.blockReason ?? 'Ya existe un negocio parecido.' : null);
+  // Owner decision «opción 4»: blocked only by her own active businesses, a seller may create anyway after confirming. The server checks it again.
+  const ownConfirmable = !admin && !!blockMessage && !dncBlock && (blockedOnCreate ? blockedOnCreate.confirmable : !!data?.confirmable);
   const create = useGuardedMutation({
     mutationFn: (confirmDuplicate: boolean) => saveCommercial({ action: 'account_save', requestKey, nombre: draft.nombre.trim(), rubro: draft.rubro as (typeof myBusinessRubros)[number],
       ciudad: cityToSave({ name: draft.ciudad, cities }).city, whatsapp: draft.whatsapp.trim() || null, telefono: draft.telefono.trim() || null, perfilInstagram: draft.instagram.trim() || null,
@@ -100,14 +106,18 @@ export default function BusinessNewPage() {
       navigate(`/accounts/${result.id}`, { replace: true });
     },
     onError: (error: Error) => {
-      if (error instanceof CrmApiError && error.code === 'DUPLICATE_BLOCKED') { const body = error.body as DuplicateBlockedError; setBlockedOnCreate({ message: error.message, candidates: body.candidates ?? [], requestable: body.requestable ?? false }); if (!admin) setStep(1); }
+      if (error instanceof CrmApiError && error.code === 'DUPLICATE_BLOCKED') { const body = error.body as DuplicateBlockedError; const confirmable = !admin && !!body.confirmable; setBlockedOnCreate({ message: error.message, candidates: body.candidates ?? [], requestable: body.requestable ?? false, confirmable, sig: confirmedDraft(draft) }); if (!admin && !confirmable) { setOwnConfirmed(null); setStep(1); } }
     },
   });
   // The search that last filled the form: going back and searching something else (e.g. after a blocked attempt) refills it, while «Volver»
   // with the same search keeps what the seller edited. A fresh search also clears the landline of the previous business.
   const prefilledFrom = React.useRef<string | null>(null);
-  const goToForm = () => { const prefill = prefillFromSearch({ q }), fresh = prefilledFrom.current !== null && prefilledFrom.current !== q.trim(); prefilledFrom.current = q.trim();
-    setDraft(d => fresh ? { ...d, ...prefill, telefono: '' } : { ...d, nombre: d.nombre || prefill.nombre, whatsapp: d.whatsapp || prefill.whatsapp, instagram: d.instagram || prefill.instagram }); setStep(2); };
+  const goToForm = (): Draft => { const prefill = prefillFromSearch({ q }), fresh = prefilledFrom.current !== null && prefilledFrom.current !== q.trim(); prefilledFrom.current = q.trim();
+    const next = fresh ? { ...draft, ...prefill, telefono: '' } : { ...draft, nombre: draft.nombre || prefill.nombre, whatsapp: draft.whatsapp || prefill.whatsapp, instagram: draft.instagram || prefill.instagram };
+    setDraft(next); setStep(2); return next; };
+  // A confirmation counts only while the values it covered are unchanged (like `draftKey` in the business editor).
+  const ownConfirmedValid = ownConfirmed !== null && ownConfirmed === confirmedContact(draft);
+  const createConfirmValid = !admin && !!blockedOnCreate?.confirmable && blockedOnCreate.sig === confirmedDraft(draft);
   // A duplicate block is answered on the search step, not retried: the form keeps offering «Crear negocio».
   const duplicateBlocked = create.error instanceof CrmApiError && create.error.code === 'DUPLICATE_BLOCKED';
   const set = (key: keyof Draft) => (value: string) => setDraft(d => ({ ...d, [key]: value }));
@@ -119,12 +129,12 @@ export default function BusinessNewPage() {
     onSuccess: () => { crmSuccess('Pedido enviado', undefined, 'Un admin revisa si es otro negocio. Te avisamos en Inicio cuando responda.'); setReasonOpen(false); setReason(''); setAskAdmin(false); setStep(1); },
   });
   // The escape is offered to a seller blocked by a business she can request (never for a No contactar phone).
-  const canAskAdmin = !admin && !!blockMessage && !dncBlock && (blockedOnCreate ? blockedOnCreate.requestable : !!data?.requestable);
+  const canAskAdmin = !admin && !!blockMessage && !dncBlock && !ownConfirmable && (blockedOnCreate ? blockedOnCreate.requestable : !!data?.requestable);
   // Sent at once only when the form was filled from this same search; otherwise the form opens (refilled from the new search) to review it.
   const startAskAdmin = () => { if (!formBlocked && prefilledFrom.current === q.trim()) { setReasonOpen(true); return; } goToForm(); setAskAdmin(true); };
   // A new search or city is a new attempt: the block of the old one goes away and «pedirle al admin» gets a new key.
-  const newAttempt = () => { setBlockedOnCreate(null); if (!askAdminRequest.isPending) { askAdminRequest.reset(); setAdminKey(crypto.randomUUID()); } };
-  const searchBlocked = !q.trim() ? 'Escribí el nombre, teléfono o Instagram.' : !draft.ciudad.trim() ? 'Elegí la ciudad.' : !current || similar.isFetching ? 'Estamos buscando si ya está cargado.' : similar.error ? 'No pudimos revisar si ya existe. Reintentá la búsqueda.' : blockMessage && !admin ? blockMessage : '';
+  const newAttempt = () => { setBlockedOnCreate(null); setOwnConfirmed(null); if (!askAdminRequest.isPending) { askAdminRequest.reset(); setAdminKey(crypto.randomUUID()); } };
+  const searchBlocked = !q.trim() ? 'Escribí el nombre, teléfono o Instagram.' : !draft.ciudad.trim() ? 'Elegí la ciudad.' : !current || similar.isFetching ? 'Estamos buscando si ya está cargado.' : similar.error ? 'No pudimos revisar si ya existe. Reintentá la búsqueda.' : blockMessage && !admin && !ownConfirmable ? blockMessage : '';
   return <main className={styles.page}>
     <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>{VOCAB.myBusinesses}</Link>
     {step === 1 ? <section className={styles.card} aria-labelledby="add-title">
@@ -140,7 +150,7 @@ export default function BusinessNewPage() {
         <ul className={styles.candidates}>{candidates.map(c => <CandidateRow key={c.id} candidate={c} admin={admin}/>)}</ul>
       </>}
       {current && data && !candidates.length && <p className={styles.muted}>No encontramos negocios parecidos. Podés crearlo.</p>}
-      {blockMessage && <p className={`${styles.banner} ${styles.bannerDnc}`} role="alert"><Info size={18} aria-hidden="true"/><span>{admin ? `Aviso para el admin: ${blockMessage}` : blockMessage}</span></p>}
+      {blockMessage && <p className={`${styles.banner} ${ownConfirmable ? styles.bannerInfo : styles.bannerDnc}`} role={ownConfirmable ? undefined : 'alert'}><Info size={18} aria-hidden="true"/><span>{admin ? `Aviso para el admin: ${blockMessage}` : blockMessage}</span></p>}
       {blockMessage && showRequestHint({ candidates, admin }) && <p className={`${styles.banner} ${styles.bannerInfo}`}><Info size={18} aria-hidden="true"/><span>Al pedirlo, un admin decide. Te avisamos en Inicio cuando responda.</span></p>}
       {canAskAdmin && (askAdminRequest.isSuccess
         ? <p className={styles.sent} role="status">Pedido enviado al admin. Te avisamos en Inicio cuando responda.</p>
@@ -150,12 +160,12 @@ export default function BusinessNewPage() {
         </div>)}
       <footer className={styles.foot}>
         <span className={styles.muted}>Si no comparte teléfono, WhatsApp, Instagram ni email, y el nombre no es casi igual a otro de la misma ciudad, podés crearlo.</span>
-        <Button size="lg" disabled={!!searchBlocked} disabledReason={searchBlocked} onClick={goToForm}>{q.trim() ? createLabel({ q }) : 'Crear negocio nuevo'}</Button>
+        <Button size="lg" disabled={!!searchBlocked} disabledReason={searchBlocked} onClick={() => { const next = goToForm(); if (ownConfirmable) setOwnConfirmed(confirmedContact(next)); }}>{ownConfirmable ? 'Crear igual' : q.trim() ? createLabel({ q }) : 'Crear negocio nuevo'}</Button>
       </footer>
     </section>
     : <section className={styles.card} aria-labelledby="new-title">
       <header><h1 id="new-title">{askAdmin ? 'Pedirle al admin que lo cree' : 'Nuevo negocio'}</h1><p className={styles.muted}>{askAdmin ? 'Completá los datos: si el admin ve que es otro negocio, lo crea a tu nombre' : 'Queda a tu nombre'}</p></header>
-      <form className={styles.form} onSubmit={event => { event.preventDefault(); if (formBlocked) return; if (askAdmin) setReasonOpen(true); else create.mutate(admin && !!blockedOnCreate); }}>
+      <form className={styles.form} onSubmit={event => { event.preventDefault(); if (formBlocked) return; if (askAdmin) setReasonOpen(true); else create.mutate(admin ? !!blockedOnCreate : ownConfirmedValid || createConfirmValid); }}>
         <label className={styles.field}>Nombre *<Input value={draft.nombre} maxLength={300} onChange={event => set('nombre')(event.target.value)} disabled={create.isPending} required/></label>
         <div className={styles.grid2}>
           <label className={styles.field}>Ciudad *<CityInput value={draft.ciudad} onValueChange={set('ciudad')} cities={cities} disabled={create.isPending}/></label>
@@ -172,13 +182,14 @@ export default function BusinessNewPage() {
         </div>
         <p className={styles.muted}>El resto (email, dirección, web) lo podés completar después en la ficha.</p>
         {blockedOnCreate && admin && <p className={`${styles.banner} ${styles.bannerDnc}`} role="alert"><Info size={18} aria-hidden="true"/><span>{blockedOnCreate.message} Como admin podés crearlo igual.</span></p>}
+        {createConfirmValid && blockedOnCreate && <p className={`${styles.banner} ${styles.bannerInfo}`}><Info size={18} aria-hidden="true"/><span>{blockedOnCreate.message} Si es otro, tocá «Crear igual».</span></p>}
         {!askAdmin && create.error && !duplicateBlocked && <p role="alert" className={styles.error}>{create.error.message}</p>}
         {askAdmin && askAdminRequest.error && !reasonOpen && <p role="alert" className={styles.error}>{askAdminRequest.error.message}</p>}
         <footer className={styles.foot}>
           <Button variant="outline" size="lg" onClick={() => { setStep(1); setAskAdmin(false); }} disabled={create.isPending || askAdminRequest.isPending} disabledReason="Estamos guardando.">Volver</Button>
           {askAdmin
             ? <Button type="submit" size="lg" disabled={!!formBlocked || askAdminRequest.isPending} disabledReason={askAdminRequest.isPending ? 'Estamos enviando el pedido.' : formBlocked}>{askAdminRequest.isPending ? 'Enviando…' : askAdminRequest.error ? 'Reintentar' : 'Pedirle al admin'}</Button>
-            : <Button type="submit" size="lg" disabled={!!formBlocked || create.isPending} disabledReason={create.isPending ? 'Estamos creando el negocio.' : formBlocked}>{create.isPending ? 'Creando…' : blockedOnCreate && admin ? 'Crear igual' : create.error && !duplicateBlocked ? 'Reintentar' : 'Crear negocio'}</Button>}
+            : <Button type="submit" size="lg" disabled={!!formBlocked || create.isPending} disabledReason={create.isPending ? 'Estamos creando el negocio.' : formBlocked}>{create.isPending ? 'Creando…' : blockedOnCreate && (admin || createConfirmValid) ? 'Crear igual' : create.error && !duplicateBlocked ? 'Reintentar' : 'Crear negocio'}</Button>}
         </footer>
       </form>
     </section>}
