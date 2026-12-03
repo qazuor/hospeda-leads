@@ -26,14 +26,14 @@ export type TimelineItem=Base&(
  |{kind:'note';noteId:string;body:string;authorName:string|null;byAdmin:boolean;canDelete:boolean}
  |{kind:'status_change';from:BusinessStatus|null;to:BusinessStatus;origin:TimelineStatusOrigin;/** Only when `origin='seller'`. */actorName?:string|null;/** Rejection reason or the reason of a manual change. */reason:string|null}
  |{kind:'verified';verified:boolean;actorName:string|null}
- |{kind:'assignment';fromName:string|null;toName:string|null}
+ |{kind:'assignment';fromName:string|null;toName:string|null;viaAssistant?:boolean}
  |{kind:'dnc';doNotContact:boolean;reason:string|null}
  |{kind:'referral';referred:boolean;/** Mode after / before the change (null on entries older than migration 077 or when not referred). */mode:'help'|'handover'|null;previousMode:'help'|'handover'|null}
  /** Smoke N4: from the commercial journal (`account_created`, `contact_created`, `contact_updated`). */
- |{kind:'business_created';actorName:string|null}
- |{kind:'person';added:boolean;personName:string|null;actorName:string|null}
+ |{kind:'business_created';actorName:string|null;viaAssistant?:boolean}
+ |{kind:'person';added:boolean;personName:string|null;actorName:string|null;viaAssistant?:boolean}
  /** Smoke 2: an «Editar» of the business data (`account_updated` without a responsible change); `fields` are keys of `BUSINESS_DATA_FIELD_LABELS`. */
- |{kind:'data_updated';fields:string[];actorName:string|null}
+ |{kind:'data_updated';fields:string[];actorName:string|null;viaAssistant?:boolean}
  |{kind:'task_created';taskId:string;title:string;dueDate:string;taskKind:string}
  |{kind:'task_postponed';taskId:string;title:string;fromDate:string;toDate:string;reasonCode:string;reasonText:string|null}
  /** Smoke 3 m5: archived / unarchived, with the reason. */

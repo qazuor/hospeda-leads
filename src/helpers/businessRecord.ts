@@ -148,6 +148,9 @@ export function statusOriginLabel({origin,actorName,reason}:{origin:'automatic'|
  }
 }
 
+/** Subtitle of a line written by the assistant: «{actor} · vía asistente», or «vía asistente» alone when the actor name is hidden. */
+const viaLabel=({actor,via}:{actor:string|null|undefined;via?:boolean}):string|null=>via?(actor?`${actor} · vía asistente`:'vía asistente'):actor??null;
+
 /** Maps one timeline item to its row. */
 export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
  const base={tag:null,tagTone:'plain' as const,subtitle:null,text:null,bubble:null};
@@ -160,12 +163,12 @@ export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
   case 'status_change':return {...base,tone:'system',title:`Estado: ${item.from?businessStatusLabels[item.from]+' → ':''}${businessStatusLabels[item.to]}`,
    subtitle:statusOriginLabel({origin:item.origin,actorName:item.actorName,reason:item.reason}),text:item.origin!=='sale_rejected'&&item.reason?`Motivo: ${item.reason}`:null};
   case 'verified':return {...base,tone:'system',title:item.verified?'Marcado como verificado':'Se quitó la marca de verificado',subtitle:item.actorName};
-  case 'assignment':return {...base,tone:'system',title:item.toName?`Negocio asignado a ${item.toName}`:'El negocio quedó sin responsable',subtitle:item.fromName?`Antes: ${item.fromName}`:null};
+  case 'assignment':return {...base,tone:'system',title:item.toName?`Negocio asignado a ${item.toName}`:'El negocio quedó sin responsable',subtitle:viaLabel({actor:item.fromName?`Antes: ${item.fromName}`:null,via:item.viaAssistant})};
   case 'dnc':return {...base,tone:'system',title:item.doNotContact?'Pidió que no lo contactemos más':'Se quitó la marca No contactar',text:item.reason};
   case 'referral':return {...base,tone:'system',title:referralTimelineTitle({item})};
-  case 'business_created':return {...base,tone:'system',title:'Negocio cargado',subtitle:item.actorName};
-  case 'person':return {...base,tone:'system',title:`${item.added?'Persona agregada':'Persona editada'}${item.personName?`: ${item.personName}`:''}`,subtitle:item.actorName};
-  case 'data_updated':return {...base,tone:'system',title:`Datos actualizados: ${item.fields.map(field=>BUSINESS_DATA_FIELD_LABELS[field]??field).join(', ')}`,subtitle:item.actorName};
+  case 'business_created':return {...base,tone:'system',title:'Negocio cargado',subtitle:viaLabel({actor:item.actorName,via:item.viaAssistant})};
+  case 'person':return {...base,tone:'system',title:`${item.added?'Persona agregada':'Persona editada'}${item.personName?`: ${item.personName}`:''}`,subtitle:viaLabel({actor:item.actorName,via:item.viaAssistant})};
+  case 'data_updated':return {...base,tone:'system',title:`Datos actualizados: ${item.fields.map(field=>BUSINESS_DATA_FIELD_LABELS[field]??field).join(', ')}`,subtitle:viaLabel({actor:item.actorName,via:item.viaAssistant})};
   case 'task_created':return {...base,tone:'system',title:`Tarea creada: ${item.title}`,subtitle:`Para el ${shortDay({day:item.dueDate})}`};
   case 'task_postponed':return {...base,tone:'system',title:`Pospuesta: ${postponeReasonLabels[item.reasonCode as keyof typeof postponeReasonLabels]??item.reasonCode}`,
    subtitle:`${item.title}: del ${shortDay({day:item.fromDate})} al ${shortDay({day:item.toDate})}`,text:item.reasonText};
