@@ -138,7 +138,7 @@ describe('«Agregar …» instead of a disabled channel (owner request 2026-12-0
     fireEvent.click(await screen.findByRole('button', { name: 'Agregar WhatsApp' }));
     // Assert
     expect(screen.getByRole('dialog').textContent).toBe('editor account whatsapp');
-    expect(screen.getByRole('button', { name: 'Agregar teléfono' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Agregar teléfono fijo' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Agregar Instagram' })).toBeTruthy();
   });
 
@@ -147,7 +147,7 @@ describe('«Agregar …» instead of a disabled channel (owner request 2026-12-0
     show();
     expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole('button', { name: /^Agregar (email|WhatsApp|teléfono|Instagram)$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Agregar (email|WhatsApp|teléfono fijo|Instagram)$/ })).toBeNull();
   });
 
   it('never turns a No contactar business into «Agregar …», not even for an admin', async () => {
@@ -156,17 +156,30 @@ describe('«Agregar …» instead of a disabled channel (owner request 2026-12-0
     show();
     expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole('button', { name: /^Agregar (email|WhatsApp|teléfono|Instagram)$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Agregar (email|WhatsApp|teléfono fijo|Instagram)$/ })).toBeNull();
   });
 
-  it('offers it on the phone layout too, labelled and icon-only', async () => {
+  it('offers it on the phone layout too: the visible labelled button opens the editor, the hidden compact one carries the «+» badge', async () => {
     api.phone = true;
     show();
     expect(await screen.findByRole('tab', { name: 'Historia' })).toBeTruthy();
-    // The compact header is inert while not collapsed, so the visible labelled button is the one that answers.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Agregar email', hidden: true })[0]!);
+    // While not collapsed the compact header is aria-hidden and inert, so only the full header's button is exposed.
+    const visible = screen.getByRole('button', { name: 'Agregar email' });
+    expect(visible.closest('[inert]')).toBeNull();
+    fireEvent.click(visible);
     expect(screen.getByText('editor account email')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Agregar email', hidden: true })).toHaveLength(2);
+    const compact = screen.getAllByRole('button', { name: 'Agregar email', hidden: true }).find(button => button !== visible)!;
+    expect(compact.closest('[inert]')).toBeTruthy();
+    expect(compact.querySelector('svg + span[aria-hidden="true"]')).toBeTruthy();
+  });
+
+  it('tells an admin to unarchive an archived business instead of offering «Agregar …»', async () => {
+    api.role = 'admin';
+    api.detail.mockResolvedValue(detail({ archivedAt: '2026-11-01T00:00:00Z' }));
+    show();
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Email' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Agregar email' })).toBeNull();
   });
 });
 

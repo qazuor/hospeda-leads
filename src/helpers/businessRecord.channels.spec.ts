@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {ARCHIVED_ACTION_REASON,DNC_ACTION_REASON,OTHER_OWNER_ACTION_REASON,recordChannelActions,recordLockedReason} from './businessRecord';
+import {ARCHIVED_ACTION_REASON,ARCHIVED_ADD_REASON,DNC_ACTION_REASON,OTHER_OWNER_ACTION_REASON,recordChannelActions,recordLockedReason} from './businessRecord';
 
 const account=(over:Record<string,unknown>={})=>({telefono:null,whatsapp:null,perfilInstagram:null,email:null,doNotContact:false,archivedAt:null,deletedAt:null,...over});
 const gate={canModify:true,admin:false};
@@ -15,7 +15,7 @@ describe('recordChannelActions',()=>{
  it('offers «Agregar …» on the business field when the data is missing and the viewer can edit',()=>{
   const actions=recordChannelActions({account:account(),contacts:[],...gate});
   expect(actions).toEqual({
-   whatsapp:{kind:'add',field:'whatsapp',label:'Agregar WhatsApp'},call:{kind:'add',field:'telefono',label:'Agregar teléfono'},
+   whatsapp:{kind:'add',field:'whatsapp',label:'Agregar WhatsApp'},call:{kind:'add',field:'telefono',label:'Agregar teléfono fijo'},
    instagram:{kind:'add',field:'perfilInstagram',label:'Agregar Instagram'},email:{kind:'add',field:'email',label:'Agregar email'},
   });
  });
@@ -40,10 +40,10 @@ describe('recordChannelActions',()=>{
   expect(actions.instagram).toEqual({kind:'off',reason:ARCHIVED_ACTION_REASON});
  });
 
- it('never offers «Agregar …» on an archived business, even to an admin who can edit it',()=>{
+ it('never offers «Agregar …» on an archived business; an admin who can edit it is told to unarchive it',()=>{
   const actions=recordChannelActions({account:account({archivedAt:'2026-11-01',whatsapp:'3447 1'}),contacts:[],canModify:true,admin:true});
   expect(actions.whatsapp.kind).toBe('open');
-  expect(actions.email).toEqual({kind:'off',reason:'El negocio no tiene email cargado.'});
+  expect(actions.email).toEqual({kind:'off',reason:ARCHIVED_ADD_REASON});
  });
 
  it('blocks every channel of a No contactar business, with or without data, for sellers and admins',()=>{

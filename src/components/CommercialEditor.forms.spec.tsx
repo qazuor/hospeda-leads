@@ -202,11 +202,16 @@ describe('legacy free-text roles (smoke N3)',()=>{
 
 describe('«Agregar …» from the record (owner request 2026-12-03)',()=>{
  it.each([['whatsapp','WhatsApp'],['telefono','Teléfono fijo'],['perfilInstagram','Instagram'],['email','Email']] as const)('focuses %s when the editor opens',async(focus,label)=>{
-  // Arrange + Act
+  // Arrange
+  const scrolled:Element[]=[];
+  Element.prototype.scrollIntoView=function(this:Element){scrolled.push(this);};
+  // Act
   wrap(<CommercialEditor target={{kind:'account',item:account,focus}} detail={detail} onClose={()=>{}}/>);
   const input=await screen.findByLabelText(label,{selector:'input'});
-  // Assert
+  // Assert: focused through data-autofocus, and scrolled into view once the drawer is open
+  expect(input.hasAttribute('data-autofocus')).toBe(true);
   await waitFor(()=>expect(document.activeElement).toBe(input));
+  await waitFor(()=>expect(scrolled).toContain(input));
  });
  it('saves through the normal business save path',async()=>{
   wrap(<CommercialEditor target={{kind:'account',item:account,focus:'whatsapp'}} detail={detail} onClose={()=>{}}/>);
