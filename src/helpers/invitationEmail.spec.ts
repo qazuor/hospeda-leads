@@ -11,4 +11,9 @@ describe('invitationFailureMessage (smoke 2)',()=>{
   expect(messages[2]).toContain('sigue inactivo');
   for(const message of messages)expect(message).not.toMatch(/Brevo|unauthorized|Key not found/i);
  });
+ it('does not say «quedó creado» for an email that already had a user (review of bc0f83ee)',()=>{
+  const message=invitationFailureMessage({action:'invite_existing'});
+  expect(message).not.toContain('quedó creado');
+  expect(message).toContain('«Reenviar invitación»');
+ });
 });

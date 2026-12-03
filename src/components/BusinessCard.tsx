@@ -28,6 +28,8 @@ const labels=new Map(BUSINESS_COLUMNS.map(column=>[column.key,column.label]));
 
 function hasCardValue(row:Business,key:string,groups:BusinessColumnGroup[]=[]):boolean{
  const group=groups.find(item=>'group:'+item.id===key);if(group)return true;
+ // Smoke 3 m12: «Teléfono» falls back to the WhatsApp number (new businesses store their phone there).
+ if(key==='telefono')return !!(row.telefono?.trim()||row.whatsapp?.trim());
  const value=row[key as keyof Business];
  // False and zero are meaningful values; only absent data is omitted.
  return value!==null&&value!==undefined&&(typeof value!=='string'||value.trim()!=='')&&(!Array.isArray(value)||value.some(item=>item!==null&&item!==undefined&&String(item).trim()!==''));

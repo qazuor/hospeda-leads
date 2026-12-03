@@ -68,6 +68,7 @@ export interface WorkTask {
   */
  assignedUserEmail:string|null;assigneeName:string|null;mine:boolean;assigneeKind:'mine'|'admin'|'seller'|'none';completedAt:Date|null;result:string|null;
  /** Version token sent back as `expectedUpdatedAt`. */updatedAt:Date;postponedCount:number;
+ /** Smoke 3 m11: the viewer can open the task's business (a seller only her own). Optional for older payloads. */canOpenAccount?:boolean;
 }
 /** Counts of the header («N pendientes · N vencidas») and the list groups, always over the pending tasks of the scope. */
 export type WorkCounts={pending:number;overdue:number;today:number;thisWeek:number;later:number;general:number;withBusiness:number};

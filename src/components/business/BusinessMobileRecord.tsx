@@ -1,4 +1,5 @@
 import React from 'react';
+import { LIST_RETURN_STATE, listReturnPath } from '../../helpers/listReturn';
 import { Link } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { VOCAB } from '../../content/vocabulary';
@@ -69,23 +70,23 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
     <header className={styles.full}>
       <span ref={sentinel} className={styles.sentinel} style={{ top: 48 }} aria-hidden="true"/>
       <div className={styles.top}>
-        <Link to="/accounts" className={styles.back} aria-label={`Volver a ${admin ? VOCAB.businesses : VOCAB.myBusinesses}`}><ChevronLeft size={22} aria-hidden="true"/></Link>
+        <Link to={listReturnPath()} state={LIST_RETURN_STATE} className={styles.back} aria-label={`Volver a ${admin ? VOCAB.businesses : VOCAB.myBusinesses}`}><ChevronLeft size={22} aria-hidden="true"/></Link>
         <div className={styles.titleBox}><h1>{account.nombre} <span className={styles.code}>{account.code}</span></h1>{line && <p>{line}</p>}</div>
         <RecordActionsMenu actions={model.menu} archived={!!account.archivedAt}/>
       </div>
       <div className={styles.flags}>{status}<RecordFlags account={account}/></div>
-      <div className={styles.channels}><ChannelButtons state={model.channelState} onChannel={model.openChannel}/></div>
-      <div className={styles.primary}><RecordPrimaryActions shortNote registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/></div>
-      <RecordBanners detail={detail} dncSince={model.dncSince}/>
+      {!model.archivedReadOnly && <><div className={styles.channels}><ChannelButtons state={model.channelState} onChannel={model.openChannel}/></div>
+      <div className={styles.primary}><RecordPrimaryActions shortNote registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/></div></>}
+      <RecordBanners detail={detail} dncSince={model.dncSince} mergedFromCode={model.mergedFromCode}/>
       <NextTask variant="card" tasks={detail.nextTasks} today={today} onDone={model.completeTask} onMore={() => showTab('tareas')} doneBusy={model.completing} doneReason={own ? '' : model.registerReason}/>
     </header>
     <div ref={compact} className={styles.compact} aria-hidden={!collapsed} inert={!collapsed || undefined}>
       <div className={styles.compactTop}>
-        <Link to="/accounts" className={styles.back} aria-label={`Volver a ${admin ? VOCAB.businesses : VOCAB.myBusinesses}`}><ChevronLeft size={20} aria-hidden="true"/></Link>
+        <Link to={listReturnPath()} state={LIST_RETURN_STATE} className={styles.back} aria-label={`Volver a ${admin ? VOCAB.businesses : VOCAB.myBusinesses}`}><ChevronLeft size={20} aria-hidden="true"/></Link>
         <div className={styles.titleBox}><b>{account.nombre}</b> <span className={styles.code}>{account.code}</span>{line && <p>{line}</p>}</div>
         {status}
       </div>
-      <div className={styles.iconRow}><ChannelButtons variant="icon" state={model.channelState} onChannel={model.openChannel}/></div>
+      {!model.archivedReadOnly && <div className={styles.iconRow}><ChannelButtons variant="icon" state={model.channelState} onChannel={model.openChannel}/></div>}
       <NextTask variant="strip" tasks={detail.nextTasks} today={today} onDone={model.completeTask} onMore={() => showTab('tareas')} doneBusy={model.completing} doneReason={own ? '' : model.registerReason}/>
     </div>
     <div ref={tabs} className={styles.tabs} role="tablist" aria-label="Secciones del negocio">

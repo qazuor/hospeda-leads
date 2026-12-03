@@ -41,12 +41,13 @@ export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup'] as c
 const AUTOMATIC_TASK_TYPE='followup';
 
 /** A task as returned by the workflow endpoints. */
-export type CreatedTask={id:string;title:string;dueDate:string};
+/** A task a write created. `forActor` (smoke 3 m1): false when it is someone else's (an admin acting on a seller's business), so the toast does not say «Te agendamos». */
+export type CreatedTask={id:string;title:string;dueDate:string;forActor?:boolean};
 
 /** Inserts an automatic task (`origin='automatic'`). `requestKey` ties it to the request that created it (replays find it). */
 export async function createAutomaticTask(trx:Trx,{accountId,title,kind,dueDate,assigneeEmail,actorEmail,requestKey=null}:{accountId:string;title:string;kind:'next_contact'|'retake'|'sold_followup';dueDate:string;assigneeEmail:string;actorEmail:string;requestKey?:string|null}):Promise<CreatedTask> {
  const row=await trx.insertInto('crmTasks').values({accountId,title,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:assigneeEmail,dueDate,kind,origin:'automatic',createdByEmail:actorEmail,requestKey}).returning(['id','title','dueDate']).executeTakeFirstOrThrow();
- return {id:String(row.id),title:row.title,dueDate:dayText(row.dueDate)};
+ return {id:String(row.id),title:row.title,dueDate:dayText(row.dueDate),forActor:assigneeEmail.toLowerCase()===actorEmail.toLowerCase()};
 }
 
 /** YYYY-MM-DD of a `date` column (postgres.js returns it as a UTC-midnight Date or as text). */
@@ -207,9 +208,9 @@ export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:t
  if(existing&&fromDay&&retakeOn!>fromDay)await trx.insertInto('crmTaskPostponements').values({taskId:String(existing.id),accountId:String(account.id),fromDate:fromDay,toDate:retakeOn!,reasonCode:'other',reasonText:`Se rechazó la venta. ${why}`.slice(0,300),actorEmail:actor.email}).execute();
  const movedEarlier=existing&&fromDay&&retakeOn!<fromDay?`Estaba para el ${formatTaskDay({day:fromDay})}; se adelantó al rechazar la venta.`:null;
  const row=existing
-  ?await trx.updateTable('crmTasks').set({dueDate:retakeOn!,description:[existing.description?.trim(),why,movedEarlier].filter(Boolean).join('\n'),updatedAt:sql`now()`}).where('id','=',existing.id).returning(['id','title','dueDate']).executeTakeFirstOrThrow()
-  :await trx.insertInto('crmTasks').values({accountId:String(account.id),title:SALE_REJECTED_RETAKE_TITLE,description:why,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:owner,dueDate:retakeOn!,kind:'manual',origin:'admin',createdByEmail:actor.email}).returning(['id','title','dueDate']).executeTakeFirstOrThrow();
- const retakeTask:CreatedTask={id:String(row.id),title:row.title,dueDate:dayText(row.dueDate)};
+  ?await trx.updateTable('crmTasks').set({dueDate:retakeOn!,description:[existing.description?.trim(),why,movedEarlier].filter(Boolean).join('\n'),updatedAt:sql`now()`}).where('id','=',existing.id).returning(['id','title','dueDate','assignedUserEmail']).executeTakeFirstOrThrow()
+  :await trx.insertInto('crmTasks').values({accountId:String(account.id),title:SALE_REJECTED_RETAKE_TITLE,description:why,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:owner,dueDate:retakeOn!,kind:'manual',origin:'admin',createdByEmail:actor.email}).returning(['id','title','dueDate','assignedUserEmail']).executeTakeFirstOrThrow();
+ const retakeTask:CreatedTask={id:String(row.id),title:row.title,dueDate:dayText(row.dueDate),forActor:(row.assignedUserEmail??'').toLowerCase()===actor.email.toLowerCase()};
  // Owner decision 2026-12-02: the decision is told to the seller of the sale (the responsible when the sale has none).
  const told=sale.sellerEmail??owner;
  if(told)await createNotice(trx,{userEmail:told,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin rechazó la venta de ${account.nombre}`,

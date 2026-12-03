@@ -60,13 +60,18 @@ export function RecordFlags({ account }: { account: CommercialDetail['account'] 
   </>;
 }
 
+/** Smoke 3 m5: why an archived record is read-only, and who can bring it back. */
+export const archivedBanner = ({ canModify }: { canModify: boolean }): string => canModify ? 'Este negocio está archivado. Lo podés desarchivar desde «Más acciones».' : 'Este negocio está archivado. Pedile al admin que lo reactive.';
+
 /** Special-case banners (tablero 6 C, 6 D) and a pending «no existe» report. */
-export function RecordBanners({ detail, dncSince }: { detail: CommercialDetail; dncSince: Date | null }) {
-  const sold = detail.pendingSale ? soldPendingBanner({ soldAt: detail.pendingSale.soldAt, previousStatus: detail.pendingSale.previousStatus }) : null;
+export function RecordBanners({ detail, dncSince, mergedFromCode = null }: { detail: CommercialDetail; dncSince: Date | null; mergedFromCode?: string | null }) {
+  const sold = detail.pendingSale ? soldPendingBanner({ soldAt: detail.pendingSale.soldAt, previousStatus: detail.pendingSale.previousStatus, mine: detail.pendingSale.mine ?? true, markedByMe: detail.pendingSale.markedByMe ?? true, sellerName: detail.pendingSale.sellerName }) : null;
   const dnc = detail.account.doNotContact ? dncBanner({ since: dncSince }) : null;
   return <>
     {sold && <div className={`${styles.banner} ${styles.bannerWarn}`} role="status"><div>{sold.title}<small>{sold.detail}</small></div></div>}
     {dnc && <div className={`${styles.banner} ${styles.bannerDnc}`} role="status"><div>{dnc.title}<small>{dnc.detail}</small></div></div>}
+    {mergedFromCode && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>{`El negocio ${mergedFromCode} se fusionó con ${detail.account.code}. Su historial ahora está acá.`}</div></div>}
+    {detail.account.archivedAt && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>{archivedBanner({ canModify: detail.canModify })}</div></div>}
     {detail.pendingReport && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>Avisaste que este negocio no existe. Un admin lo está revisando.</div></div>}
   </>;
 }

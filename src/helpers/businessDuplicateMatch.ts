@@ -251,3 +251,29 @@ export function similarBusinessesResult({candidates,city}:{candidates:readonly D
  if(blocker&&!list.some(c=>c.id===blocker.id))list.splice(Math.min(list.length,DUPLICATE_CANDIDATE_LIMIT-1),1,blocker);
  return {candidates:list,block};
 }
+
+/** Result of the duplicate check of a record edit (smoke 3 M2). `candidates`: the other businesses that now share a value. */
+/**
+ * Review of bc0f83ee: comparable form of a contact field for «did the edit change it?»: email without case, phones by their digits,
+ * Instagram by its username. Null when empty.
+ */
+export function duplicateFieldKey({key,value}:{key:'telefono'|'whatsapp'|'email'|'perfilInstagram';value:string|null|undefined}):string|null {
+ const text=value?.trim();if(!text)return null;
+ if(key==='email')return text.toLowerCase();
+ if(key==='perfilInstagram')return normalizeInstagramUsername(text)??text.toLowerCase();
+ return text.replace(/\D/g,'')||text;
+}
+export type EditDuplicateBlock={blocked:boolean;blockReason:string|null;candidates:DuplicateCandidate[]};
+/**
+ * Smoke 3 M2: block decision when an edit makes the phone, WhatsApp, Instagram or email equal to another live business. Names never
+ * block an edit and the edited business itself is ignored. An admin may save anyway (`confirmDuplicate`); a seller is blocked, as on
+ * creation. Never names the other seller.
+ */
+export function editDuplicateBlock({candidates,accountId,admin}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean}):EditDuplicateBlock {
+ const matches=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id)).slice(0,DUPLICATE_CANDIDATE_LIMIT);
+ const first=matches[0];
+ if(!first)return {blocked:false,blockReason:null,candidates:[]};
+ const what=`“${first.name}” (${[first.code,first.city].filter(Boolean).join(', ')}) ${duplicateReasonText({reason:first.reason})}`;
+ return {blocked:true,blockReason:admin?`${what}. Revisá el dato o guardalo igual si son negocios distintos.`:`No podés guardarlo: ${what}. Revisá el dato; si es el mismo negocio, avisale al admin.`,candidates:matches};
+}
+

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { LIST_RETURN_STATE, listReturnPath } from '../../helpers/listReturn';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMediaQuery } from '@mantine/hooks';
 import { ChevronLeft } from 'lucide-react';
@@ -28,7 +29,8 @@ import { ChannelButtons, NextTask, RecordActionsMenu, RecordBanners, RecordFlags
 import { BusinessMobileRecord } from './BusinessMobileRecord';
 import { ReferDialog, ReferralAdminDialog } from './ReferDialog';
 import { endReferralLabel, referralModeOf, switchReferralLabel, type ReferralMode } from '../../helpers/referralMode';
-import { BusinessAccessRequest, businessAccessAccountId, businessAccessCode, businessAccessRequestKind } from './BusinessAccessRequest';
+import { BusinessAccessRequest, businessAccessAccountId, businessAccessCode, businessAccessFacts, businessAccessRequestKind } from './BusinessAccessRequest';
+import { forgetBusinessQueries } from '../../helpers/businessQueries';
 import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
 
@@ -41,6 +43,10 @@ type Dialog =
 /** Everything both layouts of the record need: data, derived reasons and the actions that open dialogs. */
 export type RecordModel = {
   detail: CommercialDetail; admin: boolean; today: string; person: string | null;
+  /** Smoke 3 m5: archived and not writable by the viewer: the banner explains and the contact actions are hidden. */
+  archivedReadOnly: boolean;
+  /** Smoke 3 m6: code of the merged business the user opened, shown as a banner on the business that remained. */
+  mergedFromCode: string | null;
   channelState: Record<RecordChannel, string>; registerReason: string; noteReason: string;
   menu: RecordMenuActions; dncSince: Date | null; onTimelineLoaded: (items: TimelineItem[]) => void;
   openChannel: (channel: RecordChannel) => void; openRegister: () => void; openNote: () => void;
@@ -61,8 +67,10 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const navigate = useNavigate();
   const phone = useMediaQuery('(max-width: 767px)', false, { getInitialValueInEffect: false });
   const query = useQuery({ queryKey: ['commercial-detail', accountId], queryFn: ({ signal }) => getCommercialDetail(accountId, { signal }) });
-  const tasks = useQuery({ queryKey: businessTasksKey(accountId), queryFn: () => loadBusinessTasks(accountId), enabled: !!query.data });
-  usePageCrumb(query.data?.account.nombre);
+  const accessCode = !admin ? businessAccessCode({ error: query.error }) : null;
+  const tasks = useQuery({ queryKey: businessTasksKey(accountId), queryFn: () => loadBusinessTasks(accountId), enabled: !!query.data && !accessCode });
+  React.useEffect(() => { if (accessCode) forgetBusinessQueries({ queryClient, accountId, keepDetail: true }); }, [accessCode, queryClient, accountId]);
+  usePageCrumb(accessCode ? undefined : query.data?.account.nombre);
   const [dialog, setDialog] = React.useState<Dialog | null>(null);
   const [dncDay, setDncDay] = React.useState<Date | null>(null);
   const [params, setParams] = useSearchParams();
@@ -85,10 +93,17 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     else if (contact && !blocked && !state[contact]) openChannel(contact);
     const next = new URLSearchParams(params); next.delete('contact'); next.delete('register'); setParams(next, { replace: true });
   }, [detail, params, setParams, openChannel]);
+  // Smoke 3 m6: an id merged into another business moves to the business that remained, which says so.
+  const location = useLocation();
+  const mergedFromState = (location.state as { mergedFrom?: unknown } | null)?.mergedFrom;
+  const mergedFromCode = typeof mergedFromState === 'string' ? mergedFromState : null;
+  React.useEffect(() => {
+    if (detail?.mergedFrom && String(detail.account.id) !== accountId) navigate(`/accounts/${detail.account.id}${window.location.search}`, { replace: true, state: { mergedFrom: detail.mergedFrom.code } });
+  }, [detail, accountId, navigate]);
   const onTimelineLoaded = React.useCallback((items: TimelineItem[]) => setDncDay(findDncSince({ items })), []);
   if (!detail && query.isPending) return <main className={styles.page}><QueryLoadingNotice>Cargando negocio…</QueryLoadingNotice></main>;
-  const accessCode = !detail && !admin ? businessAccessCode({ error: query.error }) : null;
-  if (!detail && accessCode) return <main className={styles.page}><BusinessAccessRequest accountId={businessAccessAccountId({ error: query.error }) ?? accountId} code={accessCode} requestKind={businessAccessRequestKind({ error: query.error })}/></main>;
+  // Smoke 3 m7: an access error wins over stale cached data, so the record (and its task and history queries) never mounts without access.
+  if (accessCode) return <main className={styles.page}><BusinessAccessRequest accountId={businessAccessAccountId({ error: query.error }) ?? accountId} code={accessCode} requestKind={businessAccessRequestKind({ error: query.error })} facts={businessAccessFacts({ error: query.error })}/></main>;
   if (!detail) return <main className={styles.page}><QueryErrorNotice error={query.error!} onRetry={() => void query.refetch()} busy={query.isFetching} label="Reintentar negocio"/></main>;
   const { account } = detail;
   const id = String(account.id);
@@ -105,7 +120,8 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     onVerify: own && !account.verified ? () => verifyMutation.mutate() : undefined,
     onReportNotExists: own && !detail.pendingReport && !admin ? () => setDialog({ kind: 'not_exists' }) : undefined,
     onRecordDnc: own && !account.doNotContact ? () => setDialog({ kind: 'dnc' }) : undefined,
-    onRefer: !account.referredToLeandro && !account.deletedAt ? () => setDialog({ kind: 'refer' }) : undefined,
+    // Smoke 3 C10/m5: «Derivar al admin» is the seller's action, and an archived business cannot be referred.
+    onRefer: !admin && !account.referredToLeandro && !account.deletedAt && !account.archivedAt ? () => setDialog({ kind: 'refer' }) : undefined,
     referral: admin && referralMode && !account.deletedAt ? { endLabel: endReferralLabel({ mode: referralMode }), onEnd: () => setDialog({ kind: 'referral', mode: referralMode, action: 'end' }),
       switchLabel: switchReferralLabel({ mode: referralMode }), onSwitch: () => setDialog({ kind: 'referral', mode: referralMode, action: 'switch' }) } : undefined,
     onClearDnc: admin && account.doNotContact && !account.deletedAt ? () => setDialog({ kind: 'dnc_clear' }) : undefined,
@@ -113,7 +129,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     onTrash: admin ? () => setDialog({ kind: 'editor', target: { kind: 'delete_account' } }) : undefined,
   };
   const model: RecordModel = {
-    detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }),
+    detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }), archivedReadOnly: !!account.archivedAt && !own, mergedFromCode,
     channelState, registerReason: lockedReason, noteReason, menu, dncSince: dncDay, onTimelineLoaded,
     openChannel, openRegister: () => setDialog({ kind: 'register', openedFrom: 'general' }), openNote: () => setDialog({ kind: 'note' }),
     completeTask: task => void complete({ id: task.id, title: task.title, updatedAt: findWork(task)?.updatedAt }), completing: !!completing,
@@ -141,10 +157,11 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     {dialog?.kind === 'refer' && <ReferDialog accountId={id} name={account.nombre} code={account.code} onClose={close} onHandedOver={admin ? undefined : () => navigate('/accounts', { replace: true })}/>}
     {dialog?.kind === 'referral' && <ReferralAdminDialog accountId={id} name={account.nombre} code={account.code} mode={dialog.mode} action={dialog.action} onClose={close}/>}
   </>;
-  if (phone) return <>{<BusinessMobileRecord model={model}/>}{dialogs}</>;
+  // Smoke 3 m8: the dialogs keep the same place in the tree in both layouts, so crossing the breakpoint does not reset an open composer.
+  if (phone) return <><BusinessMobileRecord model={model}/>{dialogs}</>;
   const subtitle = [account.ciudad, ...account.classifications.slice(0, 1).flatMap(c => [c.tipo, c.subtipo]).filter(Boolean)].filter(Boolean).join(' · ');
-  return <main className={styles.page}>
-    <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>{admin ? VOCAB.businesses : VOCAB.myBusinesses}</Link>
+  return <><main className={styles.page}>
+    <Link to={listReturnPath()} state={LIST_RETURN_STATE} className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>{admin ? VOCAB.businesses : VOCAB.myBusinesses}</Link>
     <section className={styles.head}>
       <div className={styles.headTop}>
         <div className={styles.headTitle}>
@@ -154,11 +171,11 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
         </div>
         <RecordActionsMenu actions={menu} archived={!!account.archivedAt}/>
       </div>
-      <div className={styles.actions}>
+      {!model.archivedReadOnly && <div className={styles.actions}>
         <ChannelButtons state={channelState} onChannel={openChannel}/>
         <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/>
-      </div>
-      <RecordBanners detail={detail} dncSince={dncDay}/>
+      </div>}
+      <RecordBanners detail={detail} dncSince={dncDay} mergedFromCode={mergedFromCode}/>
       <NextTask tasks={detail.nextTasks} today={model.today} onDone={model.completeTask} onPostpone={model.postpone} onMore={model.showTasks} doneBusy={model.completing} postponeReason={model.postponeReason} doneReason={own ? '' : lockedReason}/>
     </section>
     <div className={styles.columns}>
@@ -169,6 +186,5 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
         <ResponsibleCard detail={detail}/>
       </div>
     </div>
-    {dialogs}
-  </main>;
+  </main>{dialogs}</>;
 }

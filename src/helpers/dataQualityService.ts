@@ -1,6 +1,8 @@
+import {plural} from '../content/vocabulary';
 import type {BusinessStatus} from './businessStatus';
-import {setStateChangeOrigin} from './businessWorkflow';
-import {assertActiveAssignee} from './activeAssignee';
+import {businessCode,setStateChangeOrigin} from './businessWorkflow';
+import {createNotice} from './notices';
+import {activeAssigneeOrNull,assertActiveAssignee} from './activeAssignee';
 import {cancelRecontactTaskFor} from './recontactTask';
 import {assertAccountWritable,lockAccounts} from './crmPermissions';
 import {createHash,randomUUID} from 'node:crypto';
@@ -200,7 +202,22 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    // Spec 111: one pending sale per business. Two pending sales must be decided before merging; nothing else blocks.
    const pendingSales=await sql<{n:number}>`SELECT count(*)::int n FROM crm_account_sales WHERE account_id IN (${input.sourceId}::bigint,${input.destinationId}::bigint) AND status='pending'`.execute(trx);
    if((pendingSales.rows[0]?.n??0)>1)throw new QualityConflict('Los dos negocios tienen una venta pendiente. Decidí una antes de fusionar.');
+   const sourcePendingTasks=(await trx.selectFrom('crmTasks').select('id').where('accountId','=',input.sourceId).where('status','=','pending').where('deletedAt','is',null).execute()).map(row=>String(row.id));
    for(const table of ['crmTasks','crmActivities','crmDataEvidence','crmAccountNotes','crmAccountSales','crmTaskPostponements','crmNotices'] as const)await trx.updateTable(table).set({accountId:input.destinationId}).where('accountId','=',input.sourceId).execute();
+   // Smoke 3 m11 + review of bc0f83ee: the pending tasks the source's responsible held (and unassigned ones) go to the responsible of the
+   // business that remains, or to the admin merging when it has none, so nothing stays on a business nobody can open. Tasks held by an
+   // admin or by a third seller stay with them. The crm_task_audit trigger journals each change with this actor (setWorkActor above).
+   const destinationResponsible=(await trx.selectFrom('crmAccounts').select('assignedUserEmail').where('id','=',input.destinationId).executeTakeFirstOrThrow()).assignedUserEmail;
+   const receiver=(await activeAssigneeOrNull(trx,destinationResponsible))??user.email;
+   const sourceResponsible=p.source.assignedUserEmail;
+   if(sourcePendingTasks.length){
+    const moved=await sql<{id:string;title:string}>`UPDATE crm_tasks t SET assigned_user_email=${receiver},updated_at=now() WHERE t.id IN (${sql.join(sourcePendingTasks.map(id=>sql`${id}::bigint`))})
+     AND t.assigned_user_email IS DISTINCT FROM ${receiver}
+     AND (t.assigned_user_email IS NULL OR lower(t.assigned_user_email)=lower(${sourceResponsible??''}))
+     AND NOT EXISTS(SELECT 1 FROM users u WHERE lower(u.email)=lower(t.assigned_user_email) AND u.role='admin') RETURNING t.id::text id,t.title`.execute(trx);
+    if(moved.rows.length&&receiver!==user.email)await createNotice(trx,{userEmail:receiver,kind:'task_assigned',accountId:input.destinationId,link:'/tasks',
+     title:moved.rows.length===1?`Te pasamos una tarea: ${moved.rows[0]!.title}`:`Te pasamos ${plural(moved.rows.length,'tarea','tareas')}`,body:`Vienen de ${businessCode(input.sourceId)}, que se fusionó con ${businessCode(input.destinationId)}.`});
+   }
    // Pending requests and reports are unique per person and business, and reads per user and business: a row that would collide stays on the merged source.
    await sql`UPDATE crm_business_requests r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT (r.status='pending' AND EXISTS(SELECT 1 FROM crm_business_requests d WHERE d.account_id=${input.destinationId}::bigint AND d.requester_email=r.requester_email AND d.status='pending'))`.execute(trx);
    await sql`UPDATE crm_account_reports r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT (r.status='pending' AND EXISTS(SELECT 1 FROM crm_account_reports d WHERE d.account_id=${input.destinationId}::bigint AND d.reporter_email=r.reporter_email AND d.status='pending'))`.execute(trx);

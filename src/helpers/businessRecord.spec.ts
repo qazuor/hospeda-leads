@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {dncBanner,mainPersonLabel,nextTaskBanner,recordChannelState,relativeTaskDay,requestedChannel,soldPendingBanner,statusMenuOptions,statusOriginLabel,timelineLine,timelineWhen} from './businessRecord';
+import {createdTaskSentence,dncBanner,mainPersonLabel,nextTaskBanner,recordChannelState,relativeTaskDay,requestedChannel,soldPendingBanner,statusMenuOptions,statusOriginLabel,timelineLine,timelineWhen} from './businessRecord';
 import type {TimelineItem} from '../endpoints/business_timeline_GET.schema';
 
 const empty={telefono:null,whatsapp:null,perfilInstagram:null,email:null};
@@ -113,5 +113,35 @@ describe('banners',()=>{
  it('adds the No contactar day only when it is known',()=>{
   expect(dncBanner({since:'2026-11-20T15:00:00Z'}).title).toContain('(20/11)');
   expect(dncBanner({since:null}).title).not.toContain('(');
+ });
+});
+
+describe('actor-aware copy (smoke 3 m1)',()=>{
+ it('says «Te agendamos» only for the actor\'s own task',()=>{
+  expect(createdTaskSentence({task:{title:'Llamar',dueDate:'2026-12-04',forActor:true}})).toMatch(/^Te agendamos “Llamar” para el /);
+  expect(createdTaskSentence({task:{title:'Llamar',dueDate:'2026-12-04'}})).toMatch(/^Te agendamos /);
+  expect(createdTaskSentence({task:{title:'Preguntarle cómo le va',dueDate:'2026-12-04',forActor:false}})).toMatch(/^Le quedó agendada al responsable “Preguntarle cómo le va” para el /);
+ });
+ it('does not tell the admin about «tus ganancias» on a seller\'s pending sale',()=>{
+  const now=new Date('2026-12-02T15:00:00Z');
+  const admin=soldPendingBanner({soldAt:now,previousStatus:'interested',now,mine:false,sellerName:'Vendedora Test'});
+  expect(admin.title).not.toMatch(/tus ganancias|Marcaste/);
+  expect(admin.title).toMatch(/Vendedora Test/);
+  expect(soldPendingBanner({soldAt:now,previousStatus:'interested',now,mine:true,markedByMe:false}).title).toMatch(/^El admin marcó este negocio como vendido hoy\. .*tus ganancias/);
+  expect(soldPendingBanner({soldAt:now,previousStatus:'interested',now}).title).toMatch(/^Marcaste/);
+ });
+});
+
+
+describe('smoke 3 history lines',()=>{
+ it('shows archive, cancelled tasks and channel attempts, never an attempt as a contact (m5, C11)',()=>{
+  const at=new Date('2026-12-02T15:00:00Z');
+  expect(timelineLine({item:{id:'a',at,kind:'archived',archived:true,reason:'Cerró por temporada',actorName:null,byAdmin:true}}).title).toBe('Negocio archivado');
+  expect(timelineLine({item:{id:'a',at,kind:'archived',archived:true,reason:'Cerró por temporada',actorName:null,byAdmin:true}}).subtitle).toBe('Por el admin');
+  expect(timelineLine({item:{id:'u',at,kind:'archived',archived:false,reason:null,actorName:'Ana',byAdmin:false}}).title).toBe('Negocio desarchivado');
+  expect(timelineLine({item:{id:'t',at,kind:'task_cancelled',taskId:'9',title:'Volver a contactar',reason:'El negocio se archivó'}})).toMatchObject({title:'Tarea cancelada: Volver a contactar',text:'El negocio se archivó'});
+  const attempt=timelineLine({item:{id:'w',at,kind:'channel_opened',channel:'whatsapp',actorName:'Ana'}});
+  expect(attempt.title).toBe('WhatsApp abierto · envío no confirmado');
+  expect(attempt.subtitle).toBe('Intento: no cuenta como contacto');
  });
 });

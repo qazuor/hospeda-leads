@@ -101,7 +101,7 @@ export type SimilarBusinesses={candidates:DuplicateCandidate[];block:DuplicateBl
  * the classified query; creation passes the final name, phone, WhatsApp, Instagram, email and city (step 7). Must run inside a
  * transaction for the trigram threshold to stay local.
  */
-export async function findSimilarBusinesses(executor:Executor,{name,phones=[],instagram,email,city,actor}:{name?:string|null;phones?:readonly (string|null|undefined)[];instagram?:string|null;email?:string|null;city?:string|null;actor:Actor}):Promise<SimilarBusinesses> {
+export async function findSimilarBusinesses(executor:Executor,{name,phones=[],instagram,email,city,actor,excludeId}:{name?:string|null;phones?:readonly (string|null|undefined)[];instagram?:string|null;email?:string|null;city?:string|null;actor:Actor;/** Business being edited: dropped before the candidate limit so it never takes another one's place. */excludeId?:string}):Promise<SimilarBusinesses> {
  const out:DuplicateCandidate[]=[];
  const typedName=name?.trim()||null;
  // A row the SQL prefilter found but whose name scores 0 (no word in common, or a one-word name against a longer one) is not similar.
@@ -110,7 +110,7 @@ export async function findSimilarBusinesses(executor:Executor,{name,phones=[],in
  const username=normalizeInstagramUsername(instagram);
  if(username)out.push(...(await instagramCandidates(executor,username)).map(r=>toCandidate(r,'instagram',actor,typedName)));
  if(email?.trim())out.push(...(await emailCandidates(executor,email)).map(r=>toCandidate(r,'email',actor,typedName)));
- return similarBusinessesResult({candidates:out,city});
+ return similarBusinessesResult({candidates:excludeId?out.filter(c=>c.id!==excludeId):out,city});
 }
 
 /** Search entry for the «Agregar negocio» box: classifies `q` and searches only that mode, for `city` when known. */

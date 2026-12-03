@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {formatDate,formatDateShort,formatDateTime,formatDay,formatTime,relativeAgo,overdueLabel,nextActionInfo} from './crmDates';
+import {isCalendarDayValue,journalValue,formatDate,formatDateShort,formatDateTime,formatDay,formatTime,relativeAgo,overdueLabel,nextActionInfo} from './crmDates';
 
 describe('Argentina date and time formatting',()=>{
  it('renders 24-hour Argentina time',()=>{
@@ -43,5 +43,29 @@ describe('Argentina date and time formatting',()=>{
   expect(overdueLabel('2026-10-20',now)).toBeNull();
   expect(overdueLabel(null,now)).toBeNull();
   expect(nextActionInfo('2000-01-01').label).toMatch(/^Vencida hace \d+ días$/);
+ });
+ it('labels late-evening instants with their Argentina day, not the next UTC day (smoke 3 M1)',()=>{
+  // 2 Dec 23:30 ART = 3 Dec 02:30 UTC; 3 Dec 00:30 ART = 3 Dec 03:30 UTC.
+  expect(formatDate(new Date('2026-12-03T02:30:00Z'))).toMatch(/^2 de dic\.? de 2026$/);
+  expect(formatDate('2026-12-03T02:30:00.000Z')).toMatch(/^2 de dic\.? de 2026$/);
+  expect(formatDay(new Date('2026-12-03T02:30:00Z'))).toMatch(/^2 de dic\.? de 2026$/);
+  expect(formatDate(new Date('2026-12-03T03:30:00Z'))).toMatch(/^3 de dic\.? de 2026$/);
+  expect(formatDay(new Date('2026-12-03T03:30:00Z'))).toMatch(/^3 de dic\.? de 2026$/);
+ });
+ it('keeps SQL DATE values on their calendar day at any hour (smoke 3 M1)',()=>{
+  expect(formatDate(new Date('2026-12-03T00:00:00Z'))).toMatch(/^3 de dic\.? de 2026$/);
+  expect(formatDate('2026-12-03')).toMatch(/^3 de dic\.? de 2026$/);
+  expect(isCalendarDayValue(new Date('2026-12-03T00:00:00Z'))).toBe(true);
+  expect(isCalendarDayValue(new Date('2026-12-03T02:30:00Z'))).toBe(false);
+  expect(isCalendarDayValue('2026-12-03T02:30:00Z')).toBe(false);
+ });
+ it('formats journal timestamps on the Argentina day and journal DATE fields on their own day (smoke 3 M1)',()=>{
+  expect(journalValue('createdAt','2026-12-03T02:30:00.000Z')).toMatch(/^2 de dic\.? de 2026$/);
+  expect(journalValue('fechaProximaAccion','2026-12-03')).toMatch(/^3 de dic\.? de 2026$/);
+  // Review of bc0f83ee: a serialized SQL DATE string is a calendar day; legacy «fechaCreacion» keeps its day.
+  expect(isCalendarDayValue('2026-12-03T00:00:00Z')).toBe(true);expect(isCalendarDayValue('2026-12-03T00:00:00.000Z')).toBe(true);
+  expect(formatDate('2026-12-03T00:00:00.000Z')).toMatch(/^3 de dic/);
+  expect(journalValue('fechaCreacion','2026-12-03')).toMatch(/^3 de dic\.? de 2026$/);
+  expect(journalValue('fechaCreacion','2026-12-03T00:00:00.000Z')).toMatch(/^3 de dic\.? de 2026$/);
  });
 });

@@ -5,3 +5,6 @@
 @media(max-width:767px){.bulkBar{width:calc(100vw - 24px);bottom:calc(72px + env(safe-area-inset-bottom,0px));max-height:48vh}.bulkBar :global(.toolbar){flex-wrap:wrap}}
 @media(max-width:767px){.views{grid-template-columns:minmax(0,1fr) auto auto auto;gap:2px}.views>button{width:40px;min-width:40px;height:40px}}
 @media(max-width:767px){.views :global([role="group"]):has(.empty){display:none}.views :global([role="group"]):first-child{min-height:44px}}
+/* Smoke 3 C3: business code next to each duplicate candidate. */
+.duplicateCode{color:var(--muted-foreground);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.notDupField{display:grid;gap:6px;font-size:14px;font-weight:600}

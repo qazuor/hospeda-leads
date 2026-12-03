@@ -51,6 +51,12 @@ const WEEKDAYS=['dom','lun','mar','mié','jue','vie','sáb'] as const;
 const addDays=(day:string,days:number):string=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
 /** «vie 4/12». */
 export const shortDay=({day}:{day:string}):string=>{const d=new Date(`${day}T12:00:00Z`);return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth()+1}`;};
+/**
+ * Toast sentence of a task a write created (smoke 3 m1): «Te agendamos …» when it is the actor's, «Le quedó agendada al responsable …»
+ * when it is someone else's (an admin acting on a seller's business). Never names the other person.
+ */
+export const createdTaskSentence=({task}:{task:{title:string;dueDate:string;forActor?:boolean}}):string=>
+ task.forActor===false?`Le quedó agendada al responsable “${task.title}” para el ${shortDay({day:task.dueDate})}.`:`Te agendamos “${task.title}” para el ${shortDay({day:task.dueDate})}.`;
 
 /** Due day in words for the «Próxima tarea» banner: «hoy», «mañana», «ayer», «vencida desde lun 30/11» or «vie 4/12». */
 export function relativeTaskDay({day,today}:{day:string;today:string}):string {
@@ -123,6 +129,9 @@ export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
   case 'task_created':return {...base,tone:'system',title:`Tarea creada: ${item.title}`,subtitle:`Para el ${shortDay({day:item.dueDate})}`};
   case 'task_postponed':return {...base,tone:'system',title:`Pospuesta: ${postponeReasonLabels[item.reasonCode as keyof typeof postponeReasonLabels]??item.reasonCode}`,
    subtitle:`${item.title}: del ${shortDay({day:item.fromDate})} al ${shortDay({day:item.toDate})}`,text:item.reasonText};
+  case 'archived':return {...base,tone:'system',title:item.archived?'Negocio archivado':'Negocio desarchivado',subtitle:item.byAdmin?'Por el admin':item.actorName,text:item.reason?`Motivo: ${item.reason}`:null};
+  case 'task_cancelled':return {...base,tone:'system',title:`Tarea cancelada: ${item.title}`,text:item.reason};
+  case 'channel_opened':return {...base,tone:channelTone(item.channel),title:`${channelName(item.channel)} abierto · envío no confirmado`,subtitle:'Intento: no cuenta como contacto',tag:'Intento',tagTone:'plain'};
  }
 }
 
@@ -153,8 +162,10 @@ export function bannerDay({at,now=new Date()}:{at:Date|string;now?:Date}):string
 }
 
 /** Banner of a sale waiting for the admin (tablero 6 C). */
-export function soldPendingBanner({soldAt,previousStatus,now}:{soldAt:Date|string;previousStatus:BusinessStatus;now?:Date}):{title:string;detail:string} {
- return {title:`Marcaste este negocio como vendido ${bannerDay({at:soldAt,now})}. Un admin lo tiene que confirmar para que cuente en tus ganancias.`,
+export function soldPendingBanner({soldAt,previousStatus,now,mine=true,markedByMe=true,sellerName=null}:{soldAt:Date|string;previousStatus:BusinessStatus;now?:Date;/** Smoke 3 m1: the viewer is the seller the sale counts for. */mine?:boolean;/** Smoke 3 m1: the viewer marked it. */markedByMe?:boolean;sellerName?:string|null}):{title:string;detail:string} {
+ if(!mine)return {title:`Este negocio se marcó como vendido ${bannerDay({at:soldAt,now})}. Falta confirmar la venta para que cuente en las ganancias de ${sellerName||'su vendedor'}.`,
+  detail:`Se confirma o se rechaza desde «Para revisar». Si se rechaza, vuelve a ${businessStatusLabels[previousStatus]} y se le avisa al vendedor por qué.`};
+ return {title:`${markedByMe?'Marcaste':'El admin marcó'} este negocio como vendido ${bannerDay({at:soldAt,now})}. Un admin lo tiene que confirmar para que cuente en tus ganancias.`,
   detail:`Si el admin lo rechaza, vuelve a ${businessStatusLabels[previousStatus]} y te avisamos por qué.`};
 }
 

@@ -11,7 +11,7 @@ import { getServerUserSession } from "../helpers/getServerUserSession";
 import { schema, type OutputType } from "./settings_save_POST.schema";
 import { validateMessageVariables } from "../helpers/messageVariables";
 import {errorResponse} from '../helpers/errorResponse';
-import {invitationFailureMessage,type InvitationAction} from '../helpers/invitationEmail';
+import {InvitationSendError,invitationFailureMessage,type InvitationAction} from '../helpers/invitationEmail';
 import {parseBody} from '../helpers/parseBody';
 import {validateTemplateMaterials} from '../helpers/templateMaterialService';
 import {findCityRow} from '../helpers/catalogCity';
@@ -150,12 +150,14 @@ const createAndSendInvitation=async(userId:number,email:string,requestedByName:s
 
   try{
     await sendInvitationEmail({recipient:email,token,requestedByName});
-    await deleteInvitationsForUser(userId,key);
   }catch(error){
     await db.deleteFrom("appSettings").where("key","=",key).execute();
     console.error(JSON.stringify({event:'invitation_email_failed',userId,action,detail:error instanceof Error?error.message:String(error)}));
-    throw new Error(invitationFailureMessage({action}));
+    throw new InvitationSendError(invitationFailureMessage({action}));
   }
+  // Review of bc0f83ee: the email already left with a valid link; failing to drop older links is logged, never reported as a send failure.
+  try{await deleteInvitationsForUser(userId,key);}
+  catch(error){console.error(JSON.stringify({event:'invitation_cleanup_failed',userId,action,detail:error instanceof Error?error.message:String(error)}));}
 };
 
 export async function handle(request:Request){
@@ -253,14 +255,14 @@ export async function handle(request:Request){
         .where(eb=>eb.fn("lower",["users.email"]),"=",email)
         .executeTakeFirst();
 
-      let userId:number;
+      let userId:number,invited:InvitationAction='invite';
       if(existing){
         const inactive=await db.selectFrom("users").select("deactivatedAt").where("id","=",existing.id).executeTakeFirst();
         if(inactive?.deactivatedAt)return new Response(superjson.stringify({error:"El usuario está inactivo. Reactivalo antes de enviar una invitación."}),{status:409});
         if(existing.passwordId){
           return new Response(superjson.stringify({error:"Ese email ya pertenece a un usuario activo."}),{status:409});
         }
-        userId=existing.id;
+        userId=existing.id;invited='invite_existing';
       }else{
         const placeholder=email.split("@")[0]||email;
         const created=await db.insertInto("users")
@@ -272,7 +274,9 @@ export async function handle(request:Request){
       await db.insertInto("authorizedEmails").values({email,displayName:email,active:true})
         .onConflict(oc=>oc.column("email").doUpdateSet({active:true})).execute();
 
-      await createAndSendInvitation(userId,email,user.displayName,'invite');
+      // Smoke 3 C9: the user exists even when the email fails, so this is a partial success with a warning, not an error.
+      try{await createAndSendInvitation(userId,email,user.displayName,invited);}
+      catch(error){if(error instanceof InvitationSendError)return new Response(superjson.stringify({ok:true,warning:error.message} satisfies OutputType));throw error;}
     }
 
     if(input.action==="resendUserInvite"){

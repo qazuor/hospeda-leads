@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronDown, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Button } from '../Button';
 import { Input } from '../Input';
@@ -19,6 +19,7 @@ import { CHIP_EMPTY_TEXT, CHIP_OPTIONS, MOBILE_ROW_CHIPS, RUBRO_OPTIONS, SORT_OP
 import { useDebounce } from '../../helpers/useDebounce';
 import { useIsMobile } from '../../helpers/useIsMobile';
 import { localDay } from '../../helpers/workDates';
+import { isListReturnState, readListReturn, saveListReturn } from '../../helpers/listReturn';
 import { VOCAB } from '../../content/vocabulary';
 import styles from './MyBusinesses.module.css';
 
@@ -55,9 +56,27 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
   const responsibles = admin ? [{ value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }, ...(settings.data?.users ?? []).map(user => ({ value: user.email, label: user.displayName || user.email }))] : null;
   const first = list.data?.pages[0], rows = list.data?.pages.flatMap(page => page.rows) ?? [], total = first?.total ?? 0, counts = first?.counts, cities = first?.cities ?? [];
   const today = localDay(), loading = list.isPending, stale = list.isPlaceholderData;
+  // Smoke 3 M3: remember the filters and scroll, and restore them after browser Back or the record's «volver» link.
+  const location = useLocation(), navigationType = useNavigationType();
+  const restoreTarget = React.useRef(isListReturnState(location.state) || navigationType === 'POP' ? readListReturn() : null);
+  React.useEffect(() => {
+    let frame = 0;
+    const save = () => { if (!restoreTarget.current) saveListReturn({ search: window.location.search, scrollY: window.scrollY }); };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; save(); }); };
+    save();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', onScroll); };
+  }, [location.search]);
+  React.useLayoutEffect(() => {
+    const target = restoreTarget.current;
+    if (!target || loading || stale) return;
+    restoreTarget.current = null;
+    if (target.search === window.location.search) window.scrollTo(0, target.scrollY);
+    saveListReturn({ search: window.location.search, scrollY: window.scrollY });
+  }, [loading, stale]);
   const allCount = counts?.all;
   const chipButton = (value: BasicListState['chip'], label: string) => <button key={value} type="button" className={`${styles.chip} ${state.chip === value ? styles.chipOn : ''}`} aria-pressed={state.chip === value} onClick={() => update({ ...state, chip: value })}>{label}{counts && <span className={styles.chipCount}>{counts[value].toLocaleString('es-AR')}</span>}</button>;
-  return <main className={styles.page}>
+  return <main className={styles.page} onClickCapture={() => { if (!restoreTarget.current) saveListReturn({ search: window.location.search, scrollY: window.scrollY }); }}>
     <header className={styles.header}>
       <div><h1>{VOCAB.myBusinesses}</h1><p>{allCount === undefined ? ' ' : listSubtitle({ admin, total: allCount })}</p></div>
       <div className={styles.headerActions}>{modeSwitch}<Button asChild className={styles.addButton}><Link to="/accounts/new"><Plus size={18} aria-hidden="true"/>{VOCAB.addBusiness}</Link></Button></div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { Button } from '../Button';
 import { Textarea } from '../Textarea';
 import { CrmDialog } from '../ui/CrmDialog';
@@ -18,13 +19,15 @@ export type NoteTarget = { id: string; code: string; name: string };
  */
 export function BusinessNoteDialog({ target, onClose }: { target: NoteTarget; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const [body, setBody] = React.useState('');
   const [requestKey] = React.useState(() => crypto.randomUUID());
   const [error, setError] = React.useState<string | null>(null);
   const mutation = useGuardedMutation({
     mutationFn: () => saveBusinessNote({ accountId: target.id, body: body.trim(), requestKey }),
     onMutate: () => setError(null),
-    onSuccess: async () => { crmSuccess('Nota guardada', { label: 'Abrir ficha', href: `/accounts/${target.id}` }); await queryClient.invalidateQueries({ queryKey: ['business-timeline', target.id] }); onClose(); },
+    // Smoke 3 C1: no «Abrir ficha» when the note was written on the record itself.
+    onSuccess: async () => { const href = `/accounts/${target.id}`; crmSuccess('Nota guardada', location.pathname.replace(/\/$/, '') === href ? undefined : { label: 'Abrir ficha', href }); await queryClient.invalidateQueries({ queryKey: ['business-timeline', target.id] }); onClose(); },
     onError: (failure: Error) => setError(failure.message || 'No se pudo guardar. Revisá la conexión y reintentá.'),
   });
   const empty = !body.trim(), saving = mutation.isPending;

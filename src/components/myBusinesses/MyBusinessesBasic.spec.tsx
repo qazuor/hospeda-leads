@@ -39,7 +39,7 @@ describe('MyBusinessesBasic (desktop)', () => {
     setup();
     // Assert
     expect(await screen.findByText('Hostería Río')).toBeTruthy();
-    expect(screen.getByText('Ves solo los negocios a tu nombre y los que derivaste al admin · 2 en total')).toBeTruthy();
+    expect(screen.getByText('Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin · 2 en total')).toBeTruthy();
     expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual(['Negocio', 'Estado', 'Último contacto', 'Próximo paso', 'Contactar']);
     expect(screen.getByText('H12')).toBeTruthy();
     expect(screen.getByText('Te respondió · WhatsApp · ayer')).toBeTruthy();

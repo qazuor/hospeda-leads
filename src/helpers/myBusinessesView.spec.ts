@@ -36,7 +36,7 @@ describe('myBusinessesView labels', () => {
     expect(SORT_OPTIONS[0]).toEqual({ value: 'urgent', label: 'Lo urgente primero' });
   });
   it('words the subtitle by role', () => {
-    expect(listSubtitle({ admin: false, total: 1234 })).toBe('Ves solo los negocios a tu nombre y los que derivaste al admin · 1.234 en total');
+    expect(listSubtitle({ admin: false, total: 1234 })).toBe('Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin · 1.234 en total');
     expect(listSubtitle({ admin: true, total: 1 })).toBe('1 negocio');
     expect(listSubtitle({ admin: true, total: 3 })).toBe('3 negocios');
   });

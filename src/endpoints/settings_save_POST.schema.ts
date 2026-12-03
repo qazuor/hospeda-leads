@@ -56,7 +56,8 @@ export const schema=z.discriminatedUnion("action",[
 ]);
 export type InputType=z.infer<typeof schema>;
 /** `city`: the catalog spelling kept or reactivated by `addCity` (spec 104, 37). */
-export type OutputType={ok:true;city?:string};
+/** `warning`: the action was saved but something secondary failed (an invited user whose email could not be sent). */
+export type OutputType={ok:true;city?:string;warning?:string};
 export const postSettingsSave=async(body:InputType):Promise<OutputType>=>{
   return postJson<OutputType>("/_api/settings_save",schema.parse(body));
 };

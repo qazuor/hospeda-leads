@@ -4,7 +4,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MantineProvider} from '@mantine/core';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
-import {BusinessAccessRequest,businessAccessAccountId,businessAccessCode,businessAccessRequestKind,type BusinessRequestKind} from './BusinessAccessRequest';
+import {BusinessAccessRequest,businessAccessAccountId,businessAccessCode,businessAccessFacts,businessAccessRequestKind,type BusinessAccessFacts,type BusinessRequestKind} from './BusinessAccessRequest';
 import {CrmApiError} from '../../helpers/apiClient';
 
 const api=vi.hoisted(()=>({request:vi.fn()}));
@@ -72,3 +72,28 @@ describe('BusinessAccessRequest (smoke 2)',()=>{
   expect(screen.queryByRole('button',{name:'Reintentar'})).toBeNull();
  });
 });
+
+describe('BusinessAccessRequest facts (smoke 3 m4/m7)',()=>{
+ const showFacts=(facts:BusinessAccessFacts)=>render(<MantineProvider><MemoryRouter><QueryClientProvider client={new QueryClient()}><BusinessAccessRequest accountId="42" code="BUSINESS_OTHER_SELLER" requestKind="transfer" facts={facts}/></QueryClientProvider></MemoryRouter></MantineProvider>);
+ it('reads the facts of the 403 body',()=>{
+  expect(businessAccessFacts({error:new CrmApiError('x',403,{code:'BUSINESS_OTHER_SELLER',handedOverByMe:true,responsibleIsAdmin:true,requestPending:false})})).toEqual({responsibleIsAdmin:true,handedOverByMe:true,requestPending:false});
+  expect(businessAccessFacts({error:new Error('x')})).toEqual({responsibleIsAdmin:false,handedOverByMe:false,requestPending:false});
+ });
+ it('tells the seller she passed it to the admin, never «otro vendedor»',()=>{
+  showFacts({responsibleIsAdmin:true,handedOverByMe:true,requestPending:false});
+  expect(screen.getByText('Se lo pasaste al admin')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Pedir que me lo devuelvan'})).toBeTruthy();
+  expect(document.body.textContent).not.toContain('otro vendedor');
+ });
+ it('says «A cargo del admin» for any admin-owned business',()=>{
+  showFacts({responsibleIsAdmin:true,handedOverByMe:false,requestPending:false});
+  expect(screen.getByText('A cargo del admin')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('otro vendedor');
+ });
+ it('shows «Ya lo pediste» upfront when a request is pending, without a request button',()=>{
+  showFacts({responsibleIsAdmin:false,handedOverByMe:false,requestPending:true});
+  expect(screen.getByText('Ya lo pediste: un admin lo está revisando.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Pedir que me lo/})).toBeNull();
+ });
+});
+

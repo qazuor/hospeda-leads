@@ -136,7 +136,10 @@ try{
  assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id)],[admin.email,admin.email],'the seller\'s pending tasks move to the admin');
  // Owner decision 2026-12-02: a reminder the admin creates for herself stays with her when the business goes back.
  const adminSelf=await db.insertInto('crmTasks').values({accountId:created.id,title:'Recordatorio del admin',typeId:'followup',assignedUserEmail:admin.email,createdByEmail:admin.email,dueDate:today,kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
- assert.equal(expectStatus(await open(seller,created.id),403,'a handed-over business is closed to the seller').code,'BUSINESS_OTHER_SELLER');
+ {const closed=expectStatus(await open(seller,created.id),403,'a handed-over business is closed to the seller') as ApiError&{code?:string;handedOverByMe?:boolean;responsibleIsAdmin?:boolean;requestPending?:boolean};
+  assert.equal(closed.code,'BUSINESS_OTHER_SELLER');
+  // Smoke 3 m4: the no-access screen knows she handed it over to the admin, so it can say so instead of «otro vendedor».
+  assert.deepEqual([closed.handedOverByMe,closed.responsibleIsAdmin,closed.requestPending],[true,true,false]);}
  assert.equal(await listed(),false,'a handed-over business leaves Mis negocios');
  { const [n]=await notices(/se quedó con/);assert.ok(n&&n.link===null&&!JSON.stringify(n).includes(admin.email)&&!JSON.stringify(n).includes('cm-admin'),'switch notice, without link or admin name'); }
  assert.ok(queue=expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'queue'));
@@ -269,6 +272,22 @@ try{
  expectStatus(await advanced(seller,{exportAll:'true'}),403,'seller export');
  assert.ok(expectStatus(await advanced(admin,{exportAll:'true',q:word}),200,'admin export').rows.some(r=>r.assignedUserEmail===other.email));
  assert.equal(expectStatus(await advanced(seller,{estados:JSON.stringify(['Nuevo'])}),200,'legacy').removedLegacyFilters,true);
+
+ // --- Smoke 3 M2: an edit that copies another business's phone is blocked for a seller; an admin confirms and saves ---
+ {const phone=`+54934470${String(Date.now()).slice(-5)}`;
+  await makeAccount({nombre:`Duplicado ${word} uno`,assignedUserEmail:other.email,telefono:phone,ciudad:'Colón'});
+  const mineId=await makeAccount({nombre:`Duplicado ${word} dos`,assignedUserEmail:seller.email,ciudad:'Colón'});
+  const blocked=expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone}),409,'edit duplicate seller') as ApiError&{code?:string;confirmable?:boolean;candidates?:unknown[]};
+  assert.equal(blocked.code,'DUPLICATE_BLOCKED');assert.equal(blocked.confirmable,false);
+  // Review of bc0f83ee: the seller's 409 never carries the other seller's name.
+  assert.ok((blocked.candidates??[]).length>0);for(const c of blocked.candidates as Array<Record<string,unknown>>)assert.equal(c.ownerName??null,null,'no ownerName for a seller');assert.doesNotMatch(JSON.stringify(blocked),/cm-other/);assert.match(blocked.error,/^No podés guardarlo: /);assert.doesNotMatch(blocked.error,/cm-other|@example/);
+  const adminBlocked=expectStatus(await save(admin,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone}),409,'edit duplicate admin') as ApiError&{confirmable?:boolean};
+  assert.equal(adminBlocked.confirmable,true);
+  expectStatus(await save(admin,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone,confirmDuplicate:true}),200,'admin saves anyway');
+  // Review of bc0f83ee: the same number written another way is not a change, so it is not re-checked.
+  expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos`,telefono:phone.replace('+54','+54 ')}),200,'reformatted phone');
+  // Saving again without touching the phone never re-checks it.
+  expectStatus(await save(seller,{action:'account_save',id:mineId,nombre:`Duplicado ${word} dos editado`,telefono:phone}),200,'unchanged phone');}
 
  // --- Inicio ---
  const start=expectStatus(await call<HomeOutput&ApiError>(home,{user:seller,path:'/_api/home'}),200,'home');

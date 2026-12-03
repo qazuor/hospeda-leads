@@ -8,7 +8,7 @@ import type {ReviewItem} from '../../endpoints/admin_review.schema';
 const mocks=vi.hoisted(()=>({get:vi.fn(),save:vi.fn()}));
 vi.mock('../../endpoints/admin_review.schema',async original=>({...await original<typeof import('../../endpoints/admin_review.schema')>(),getAdminReview:mocks.get,saveAdminReview:mocks.save}));
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}));
-import {AdminReviewQueue,reasonBlocked,retakeBlocked,reviewCardText} from './AdminReviewQueue';
+import {AdminReviewQueue,reasonBlocked,retakeBlocked,reviewCardText,reviewSuccessMessage} from './AdminReviewQueue';
 import {nextBusinessDay} from '../../helpers/crmDates';
 import {localDay} from '../../helpers/workDates';
 
@@ -23,18 +23,29 @@ afterEach(cleanup);
 const mount=()=>render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><AdminReviewQueue/></MemoryRouter></QueryClientProvider></MantineProvider>);
 
 describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
+ it('gives each decision a specific toast instead of «Listo.» (smoke 3 C2)',()=>{
+  expect(reviewSuccessMessage({input:{action:'reject_sale',saleId:'1',reason:'No pagó',retakeOn:'2026-12-10'}})).toBe('Venta rechazada. Le avisamos al vendedor con tu motivo.');
+  const newBusiness={kind:'request',requestId:'9',requestKind:'new_business',requesterName:'Morena',account,ownerName:null,lastContactDays:null,newBusiness:null,createdAt:new Date()} as unknown as ReviewItem;
+  expect(reviewSuccessMessage({input:{action:'approve_request',requestId:'9'},item:newBusiness})).toBe('Negocio creado para Morena. Le avisamos.');
+  expect(reviewSuccessMessage({input:{action:'approve_request',requestId:'9'},item:newBusiness})).not.toMatch(/^Listo/);
+ });
  it('writes each card as the mockup does',()=>{
   expect(reviewCardText({item:sale})).toEqual({title:'Venta por confirmar',detail:'Morena la marcó como vendida el vie 27/11 · Comer y salir'});
+  // Smoke 3 m1: the card says who marked the sale when it was not its seller.
+  expect(reviewCardText({item:{...sale,markedByMe:true} as ReviewItem}).detail).toBe('La marcaste como vendida para Morena el vie 27/11 · Comer y salir');
+  expect(reviewCardText({item:{...sale,markedByName:'Otra admin'} as ReviewItem}).detail).toBe('Otra admin la marcó como vendida para Morena el vie 27/11 · Comer y salir');
   expect(reviewCardText({item:request}).detail).toBe('Morena lo pide · hoy lo tiene Lucía (último contacto hace 40 días)');
   // Spec 111 smoke M3 + owner decision 2026-12-02: a referral reaches the admin role through the queue, in the mode the seller chose.
   const referral:ReviewItem={kind:'referral',account,mode:'help',sellerName:'Morena',note:'Quiere hablar con alguien de Hospeda',createdAt:new Date()};
   expect(reviewCardText({item:referral})).toEqual({title:'Pide ayuda al admin',detail:'Morena pide ayuda: «Quiere hablar con alguien de Hospeda». Sigue a cargo con sus tareas y la venta es suya. Cuando termines, cerrá la ayuda.'});
   expect(reviewCardText({item:{...referral,mode:'handover',sellerName:null,note:null} as ReviewItem})).toEqual({title:'Pasado al admin',detail:'Quien lo derivó te lo pasó. Está a tu cargo con sus tareas pendientes. Si se lo devolvés, vuelve con sus tareas pendientes.'});
+  // Smoke 3 C7: a note that already ends with a period gets no second one after the closing quote.
+  expect(reviewCardText({item:{...referral,mode:'handover',note:'Lo dejo, ver la nota de arriba.'} as ReviewItem}).detail).toBe('Morena te lo pasó: «Lo dejo, ver la nota de arriba.» Está a tu cargo con sus tareas pendientes. Si se lo devolvés, vuelve con sus tareas pendientes.');
   expect(reviewCardText({item:{...request,ownerName:null} as ReviewItem}).detail).toBe('Morena lo pide · hoy no tiene responsable');
   expect(reviewCardText({item:report}).detail).toBe('Lucía avisa que el negocio no existe: «Cerró en 2025»');
   expect(reasonBlocked({text:'no',min:3})).toBe('Escribí el motivo (al menos 3 letras).');expect(reasonBlocked({text:'',min:0})).toBe('');
  });
- it('closes a help and switches a handover back to help from the referral cards',async()=>{
+ it('closes a help and switches a handover back to help from the referral cards, each after a confirmation (smoke 3 m3)',async()=>{
   // Arrange
   const help:ReviewItem={kind:'referral',account:{...account,id:'20',code:'H20',name:'Posada Sol'},mode:'help',sellerName:'Morena',note:null,createdAt:new Date()};
   const handover:ReviewItem={kind:'referral',account:{...account,id:'21',code:'H21',name:'Cabañas Luna'},mode:'handover',sellerName:'Lucía',note:null,createdAt:new Date()};
@@ -43,10 +54,18 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   // Act
   const helpCard=(await screen.findByText('Posada Sol')).closest('li')!;
   fireEvent.click(within(helpCard as HTMLElement).getByRole('button',{name:'Cerrar ayuda'}));
+  const closeDialog=await screen.findByRole('dialog');
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(within(closeDialog).getByText(/sigue con su vendedor/)).toBeTruthy();
+  fireEvent.click(within(closeDialog).getByRole('button',{name:'Cerrar ayuda'}));
   await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(1));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   const handoverCard=screen.getByText('Cabañas Luna').closest('li')!;
   await waitFor(()=>expect((within(handoverCard as HTMLElement).getByRole('button',{name:'Cambiar a ayuda'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(handoverCard as HTMLElement).getByRole('button',{name:'Cambiar a ayuda'}));
+  const switchDialog=await screen.findByRole('dialog');
+  expect(within(switchDialog).getByText(/tareas pendientes/)).toBeTruthy();
+  fireEvent.click(within(switchDialog).getByRole('button',{name:'Cambiar a ayuda'}));
   // Assert
   await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));
   expect(mocks.save.mock.calls[0][0]).toEqual({action:'referral_end',accountId:'20'});

@@ -11,10 +11,12 @@ import {endReferral,switchReferralMode} from '../helpers/businessReferral';
 import {referralModeOf} from '../helpers/referralMode';
 import {storedNewBusinessSchema} from './business_requests.schema';
 import {loadSellerGroups} from '../helpers/accountSellerGroups';
+import {saleMarker,saleMarkerEmailSql} from '../helpers/saleMarker';
 import {lastContactLateral} from '../helpers/businessContactSummary';
 import {WorkflowError,assertAdmin,errorJson,jsonResponse} from '../helpers/workflowHttp';
 import {mutationSchema,type MutationOutput,type OutputType,type ReviewItem} from './admin_review.schema';
 
+export {saleMarker} from '../helpers/saleMarker';
 const ADMIN_ONLY='Solo un administrador puede ver y decidir lo que hay para revisar.';
 const account=(row:{accountId:string|number;nombre:string;ciudad:string|null})=>({id:String(row.accountId),code:businessCode(row.accountId),name:row.nombre,city:row.ciudad});
 
@@ -27,7 +29,9 @@ export async function get(request:Request):Promise<Response> {
   const {user}=await getServerUserSession(request);
   assertAdmin({user,message:ADMIN_ONLY});
   const [sales,requests,reports,referrals]=await Promise.all([
-   db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','a.nombre','a.ciudad','a.tipo','u.displayName'])
+   db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','s.sellerEmail','a.nombre','a.ciudad','a.tipo','u.displayName'])
+    // Smoke 3 m1: who marked it (the activity's actor, else the journal entry of the same transaction), not always the seller.
+    .select(saleMarkerEmailSql().as('markedByEmail'))
     .select(eb=>eb.selectFrom('crmTasks as t').select(eb.fn.countAll<string>().as('n')).whereRef('t.accountId','=','s.accountId').where('t.status','=','pending').where('t.deletedAt','is',null).where('t.kind','in',[...SALE_REVIEW_TASK_KINDS]).as('openTasks')).where('s.status','=','pending').where('a.deletedAt','is',null).where('a.mergedIntoId','is',null).execute(),
    sql<{id:string;accountId:string;createdAt:Date;nombre:string;ciudad:string|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;requesterName:string|null;lastAt:Date|null;kind:'transfer'|'assign'|'new_business';newBusiness:unknown}>`SELECT r.id,r.account_id,r.created_at,r.kind,r.new_business,a.nombre,a.ciudad,a.assigned_user_email,a.referred_to_leandro,a.referred_original_owner_email,u.display_name AS requester_name,lc.at AS last_at
     FROM crm_business_requests r JOIN crm_accounts a ON a.id=r.account_id LEFT JOIN users u ON u.email=r.requester_email ${lastContactLateral({accountId:sql`a.id`,alias:'lc'})}
@@ -41,7 +45,7 @@ export async function get(request:Request):Promise<Response> {
      AND metadata->'after'->>'referred_to_leandro'='true' AND coalesce(metadata->'before'->>'referred_to_leandro','false')='false' ORDER BY id DESC LIMIT 1) j ON true
     WHERE a.referred_to_leandro AND a.deleted_at IS NULL AND a.merged_into_id IS NULL`.execute(db),
   ]);
-  const owners=[...new Set(requests.rows.map(row=>effectiveOwnerEmail(row)).filter((email):email is string=>!!email))];
+  const owners=[...new Set([...requests.rows.map(row=>effectiveOwnerEmail(row)),...sales.map(row=>row.markedByEmail)].filter((email):email is string=>!!email))];
   const [ownerNames,groups]=await Promise.all([
    owners.length?db.selectFrom('users').select(['email','displayName']).where('email','in',owners).execute():Promise.resolve([]),
    loadSellerGroups({trx:db,accountIds:requests.rows.map(row=>String(row.accountId))}),
@@ -50,7 +54,7 @@ export async function get(request:Request):Promise<Response> {
   const groupOf=(accountId:string)=>groups.find(group=>group.members.some(member=>member.id===accountId));
   const now=Date.now();
   const items:{at:Date;item:ReviewItem}[]=[
-   ...sales.map(row=>({at:row.soldAt,item:{kind:'sale' as const,saleId:String(row.id),account:account(row),sellerName:row.displayName??'',soldAt:row.soldAt,rubro:row.tipo,openTasks:Number(row.openTasks??0)}})),
+   ...sales.map(row=>({at:row.soldAt,item:{kind:'sale' as const,saleId:String(row.id),account:account(row),sellerName:row.displayName??'',soldAt:row.soldAt,rubro:row.tipo,openTasks:Number(row.openTasks??0),...saleMarker({markedByEmail:row.markedByEmail,sellerEmail:row.sellerEmail,viewerEmail:user.email,nameOf})}})),
    ...requests.rows.map(row=>{const owner=effectiveOwnerEmail(row),group=groupOf(String(row.accountId));return {at:row.createdAt,item:{kind:'request' as const,requestId:String(row.id),account:account(row),requesterName:row.requesterName??'',ownerName:owner?nameOf.get(owner)??owner:null,
     lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt,
     requestKind:row.kind,newBusiness:row.kind==='new_business'?storedNewBusinessSchema.safeParse(row.newBusiness).data??null:null}};}),
@@ -78,7 +82,7 @@ export async function post(request:Request):Promise<Response> {
      await lockAccounts(trx,[input.accountId]);
      const business=await trx.selectFrom('crmAccounts').selectAll().where('id','=',input.accountId).executeTakeFirst();
      if(!business||business.deletedAt||business.mergedIntoId)throw new WorkflowError('Ese negocio ya no está disponible.',409);
-     if(input.action==='referral_mode'){await switchReferralMode(trx,{account:business,mode:input.mode,actor:user});return input.mode==='handover'?'El negocio pasó al admin con sus tareas pendientes.':'El negocio volvió a quien lo derivó: el admin la ayuda.';}
+     if(input.action==='referral_mode'){await switchReferralMode(trx,{account:business,mode:input.mode,actor:user});return input.mode==='handover'?'El negocio pasó al admin con sus tareas pendientes.':'Ahora es un pedido de ayuda: el negocio vuelve al vendedor.';}
      const {mode}=await endReferral(trx,{account:business,actor:user});
      return mode==='help'?'Ayuda cerrada. El negocio sigue con su vendedor.':'Negocio devuelto a quien lo derivó.';
     }

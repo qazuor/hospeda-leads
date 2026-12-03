@@ -24,7 +24,10 @@ export function TaskLabels({ task, showAssignee }: { task: WorkTask; showAssigne
 export function TaskBusinessLine({ task }: { task: WorkTask }) {
   const extra = [task.accountId ? task.city : null, task.context].filter(Boolean).join(' · ');
   return <p className={styles.taskSub}>
-    {task.accountId ? <><Link to={`/accounts/${task.accountId}`}>{task.accountName}</Link> <span className={styles.code}>{task.accountCode}</span></> : <span>Tarea general</span>}
+    {task.accountId ? task.canOpenAccount === false
+      // Smoke 3 m11: a business the viewer cannot open is not a dead link; it leads to the screen where she can ask for it.
+      ? <><span>{task.accountName}</span> <span className={styles.code}>{task.accountCode}</span> <Link to={`/accounts/${task.accountId}`} className={styles.code}>Pedir acceso</Link></>
+      : <><Link to={`/accounts/${task.accountId}`}>{task.accountName}</Link> <span className={styles.code}>{task.accountCode}</span></> : <span>Tarea general</span>}
     {extra && <span className={styles.muted}> · {extra}</span>}
   </p>;
 }

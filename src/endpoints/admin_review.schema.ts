@@ -28,7 +28,7 @@ export type MutationInput=z.infer<typeof mutationSchema>;
 export type ReviewAccount={id:string;code:string;name:string;city:string|null};
 /** One card of «Para revisar», oldest first. */
 export type ReviewItem=
- |{kind:'sale';saleId:string;account:ReviewAccount;sellerName:string;soldAt:Date;rubro:string|null;/** Pending contact tasks «Cancelar sus tareas» would cancel (smoke 2: off when 0). */openTasks:number}
+ |{kind:'sale';saleId:string;account:ReviewAccount;sellerName:string;soldAt:Date;rubro:string|null;/** Smoke 3 m1: the viewing admin marked it. */markedByMe?:true;/** Smoke 3 m1: another user (not the seller) marked it. */markedByName?:string;/** Pending contact tasks «Cancelar sus tareas» would cancel (smoke 2: off when 0). */openTasks:number}
  |{kind:'request';requestId:string;account:ReviewAccount;requesterName:string;ownerName:string|null;lastContactDays:number|null;groupCodes:string[];createdAt:Date;
    /** Kind of request: «pasámelo» (transfer), «asignámelo» (assign) or «Es otro negocio» (new_business). The card is chosen from it. */
    requestKind:'transfer'|'assign'|'new_business';

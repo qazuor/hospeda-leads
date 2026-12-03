@@ -9,6 +9,7 @@ import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { endReferralLabel, referralModeCopy, referralModes, switchReferralLabel, type ReferralMode } from '../../helpers/referralMode';
 import { ADMIN_REVIEW_QUERY_KEY } from '../../helpers/useNavigationBadges';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
+import { forgetBusinessQueries } from '../../helpers/businessQueries';
 import styles from './Business.module.css';
 
 /**
@@ -25,7 +26,8 @@ export function ReferDialog({ accountId, name, code, onClose, onHandedOver }: { 
     onSuccess: async (_result, chosen) => {
       crmSuccess(chosen === 'help' ? 'Le pediste ayuda al admin' : 'Se lo pasaste al admin');
       onClose();
-      if (chosen === 'handover' && onHandedOver) onHandedOver();
+      // Smoke 3 m7: a seller who handed it over can no longer open it; drop its record queries so nothing refetches them (403).
+      if (chosen === 'handover' && onHandedOver) { forgetBusinessQueries({ queryClient, accountId }); onHandedOver(); }
       await Promise.all(AFTER_COMMUNICATION_KEYS.map(key => queryClient.invalidateQueries({ queryKey: [key] })));
     },
   });
@@ -57,7 +59,7 @@ export function referralAdminText({ mode, action }: { mode: ReferralMode; action
     : { title: endReferralLabel({ mode }), description: 'Vuelve a quien lo derivó, con sus tareas pendientes. Le avisamos.', success: 'Negocio devuelto' };
   return mode === 'help'
     ? { title: switchReferralLabel({ mode }), description: 'El negocio pasa a tu cargo con las tareas pendientes del vendedor. Sale de su lista y le avisamos.', success: 'El negocio pasó al admin' }
-    : { title: switchReferralLabel({ mode }), description: 'Vuelve a quien lo derivó con sus tareas pendientes, y vos lo seguís ayudando. Le avisamos.', success: 'Cambiado a «Pedir ayuda»' };
+    : { title: switchReferralLabel({ mode }), description: 'Vuelve a quien lo derivó con sus tareas pendientes, y vos lo seguís ayudando. Le avisamos.', success: 'Ahora es un pedido de ayuda: el negocio vuelve al vendedor' };
 }
 
 /** Admin confirmation of «Cerrar ayuda» / «Devolver al vendedor» (`end`) or the switch to the other mode (`switch`) from the record. */

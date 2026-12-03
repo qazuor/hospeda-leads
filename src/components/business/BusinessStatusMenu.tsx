@@ -17,7 +17,7 @@ import { localDay } from '../../helpers/workDates';
 import { nextBusinessDay } from '../../helpers/crmDates';
 import { SALE_REJECTED_RETAKE_HINT } from '../../helpers/communicationOutcome';
 import { reasonBlocked, retakeBlocked } from '../../helpers/saleReview';
-import { shortDay, statusMenuOptions } from '../../helpers/businessRecord';
+import { createdTaskSentence, statusMenuOptions } from '../../helpers/businessRecord';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
 import styles from './Business.module.css';
 
@@ -52,7 +52,7 @@ export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md
     mutationFn: (input: Omit<StatusInput, 'accountId' | 'expectedStatus'>) => changeBusinessStatus({ accountId: target.id, expectedStatus: target.status, ...input }),
     onSuccess: async (result, input) => {
       setPending(null); setRejectTo(null); setSheet(false);
-      crmSuccess(`Estado: ${businessStatusLabels[result.status]}`, undefined, result.createdTask ? `Te agendamos “${result.createdTask.title}” para el ${shortDay({ day: result.createdTask.dueDate })}.` : input.reason ? `Motivo: ${input.reason}` : undefined);
+      crmSuccess(`Estado: ${businessStatusLabels[result.status]}`, undefined, result.createdTask ? createdTaskSentence({ task: result.createdTask }) : input.reason ? `Motivo: ${input.reason}` : undefined);
       await Promise.all(AFTER_COMMUNICATION_KEYS.map(key => queryClient.invalidateQueries({ queryKey: [key] })));
     },
     onError: (failure: Error, input) => { if (!pendingRef.current && !rejectRef.current) toast.error(failure.message, { action: { label: 'Reintentar', onClick: () => mutation.mutate(input) } }); },

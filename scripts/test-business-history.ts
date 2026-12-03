@@ -94,6 +94,26 @@ try{
  do{const page:OutputType=expectStatus(await read(admin,noisy,{limit:'2',...(noisyCursor?{cursor:noisyCursor}:{})}),200,'noisy paging');noisyAll.push(...page.items.map(item=>item.id));noisyCursor=page.nextCursor;}while(noisyCursor);
  assert.deepEqual(noisyAll,expectStatus(await read(admin,noisy,{limit:'100'}),200,'noisy all').items.map(item=>item.id));
 
+ // Smoke 3 m5/C6/C11: archive lines, cancelled tasks and channel attempts reach Historia; a referral's responsible change is told once.
+ {const extra=await makeAccount({assignedUserEmail:seller.email});
+  await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${extra},'account_archived',${admin.email},'Admin Secreto',${JSON.stringify({reason:'Cerró por temporada'})}::text::jsonb,now()-interval '3 minutes')`.execute(db);
+  await db.insertInto('crmTasks').values({accountId:extra,title:'Volver a contactar',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay() as never,status:'cancelled',result:'El negocio se archivó'} as never).execute();
+  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,created_at,updated_at,last_actor_email) VALUES(gen_random_uuid(),${extra},${extra},'whatsapp','+5493447000000',${seller.email},'whatsapp_opened',now()-interval '2 minutes',now()-interval '2 minutes',${seller.email})`.execute(db);
+  await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${extra},'leandro_referral_changed',${seller.email},'Marta Vendedora',${JSON.stringify({before:{referredToLeandro:false},after:{referredToLeandro:true,referralMode:'handover'}})}::text::jsonb,now()-interval '1 minute'),(${extra},'account_updated',${seller.email},'Marta Vendedora',${JSON.stringify({before:{assignedUserEmail:seller.email},after:{assignedUserEmail:admin.email}})}::text::jsonb,now()-interval '1 minute')`.execute(db);
+  const items=expectStatus(await read(seller,extra,{limit:'100'}),200,'smoke 3 history').items;
+  const archived=items.find(item=>item.kind==='archived');
+  assert.ok(archived&&archived.kind==='archived'&&archived.archived&&archived.reason==='Cerró por temporada'&&archived.byAdmin,'archive line with its reason, by «el admin»');
+  assert.ok(items.some(item=>item.kind==='task_cancelled'&&item.title==='Volver a contactar'&&item.reason==='El negocio se archivó'),'cancelled task line');
+  // Review of bc0f83ee: another person's cancelled manual task (and its result) never reaches the seller; the admin reads it.
+  await db.insertInto('crmTasks').values({accountId:extra,title:'Tarea privada de otro',typeId:'followup',assignedUserEmail:other.email,dueDate:localDay() as never,status:'cancelled',result:'Motivo privado',kind:'manual',origin:'admin'} as never).execute();
+  assert.equal(expectStatus(await read(seller,extra,{limit:'100'}),200,'seller hidden task').items.some(item=>item.kind==='task_cancelled'&&item.title==='Tarea privada de otro'),false,'someone else\'s cancelled task is hidden from the seller');
+  assert.ok(expectStatus(await read(admin,extra,{limit:'100'}),200,'admin sees task').items.some(item=>item.kind==='task_cancelled'&&item.title==='Tarea privada de otro'),'the admin reads every cancelled task');
+  assert.ok(items.some(item=>item.kind==='channel_opened'&&item.channel==='whatsapp'),'WhatsApp attempt line');
+  assert.equal(items.filter(item=>item.kind==='communication').length,0,'an opened channel is never a contact');
+  assert.equal(items.filter(item=>item.kind==='referral').length,1,'the referral line is there');
+  assert.equal(items.filter(item=>item.kind==='assignment').length,0,'its responsible change is not repeated');
+  assert.ok(items.some(item=>item.kind==='channel_opened')&&expectStatus(await read(seller,extra,{limit:'100',filter:'messages'}),200,'messages filter').items.some(item=>item.kind==='channel_opened'),'attempts show under Mensajes');}
+
  // Unknown business 404; schema errors 400.
  expectStatus(await read(admin,'999999999'),404,'missing');
  expectStatus(await read(admin,account,{limit:'500'}),400,'limit');

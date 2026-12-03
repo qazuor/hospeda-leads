@@ -153,7 +153,7 @@ export function soldInfo():string {
 }
 
 /** What the admin's sale rejection does with the seller's next step (`decideSale`): an existing «Volver a contactar» moves, else a new task. */
-export const SALE_REJECTED_RETAKE_HINT=`Si la vendedora ya tiene una tarea «Volver a contactar» pendiente en este negocio, la pasamos a ese día con tu motivo; si no, le dejamos la tarea «${SALE_REJECTED_RETAKE_TITLE}».`;
+export const SALE_REJECTED_RETAKE_HINT=`Si el vendedor ya tiene una tarea «Volver a contactar» pendiente en este negocio, la pasamos a ese día con tu motivo; si no, le dejamos la tarea «${SALE_REJECTED_RETAKE_TITLE}».`;
 
 /** Step 1 default: the channel the dialog was opened from (WhatsApp chat/button, Llamar); none from the general button. */
 export function defaultHow({openedFrom,phoneless=false,instagram=false}:{openedFrom:'whatsapp'|'call'|'general';/** The business has no phone (Instagram or email only): «Otro» starts selected (smoke N16). */phoneless?:boolean;/** It has Instagram: with no phone, Instagram starts selected instead of «Otro» (owner decision N16). */instagram?:boolean}):CommunicationHow|null {
