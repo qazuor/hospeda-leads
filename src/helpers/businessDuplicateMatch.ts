@@ -232,11 +232,11 @@ export function ownDuplicateMessage({blockers}:{blockers:readonly Pick<Duplicate
  * and no «Es otro negocio» escape). Admins see the same result but may create anyway (`confirmDuplicate`); the endpoint enforces that. A seller
  * (`admin` false) whose blockers are all her own active businesses (`ownDuplicateOnly`) gets the own-business message and `confirmable`.
  */
-export function duplicateBlock({candidates,city,admin=false}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined;admin?:boolean}):DuplicateBlock {
+export function duplicateBlock({candidates,city,admin=false,failClosed=false}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined;admin?:boolean;/** The conflict check reached its cap: never confirmable. */failClosed?:boolean}):DuplicateBlock {
  const blockers=candidates.filter(candidate=>isBlockingDuplicate({candidate,city}));
  const first=blockers.find(candidate=>isDncPhoneMatch({candidate}))??blockers[0];
  if(!first)return {blocked:false,blockReason:null,requestable:false,blocker:null,confirmable:false};
- if(!admin&&ownDuplicateOnly({blockers}))return {blocked:true,blockReason:ownDuplicateMessage({blockers}),requestable:false,blocker:first,confirmable:true};
+ if(!admin&&!failClosed&&ownDuplicateOnly({blockers}))return {blocked:true,blockReason:ownDuplicateMessage({blockers}),requestable:false,blocker:first,confirmable:true};
  return {blocked:true,blockReason:duplicateBlockMessage({candidate:first}),requestable:!isDncPhoneMatch({candidate:first}),blocker:first,confirmable:false};
 }
 
@@ -267,8 +267,8 @@ export function mergeDuplicateCandidates({candidates,city}:{candidates:readonly 
  * The list and the block decision of a search: the block is decided over every candidate found, before the list is cut to 10, and the
  * business the block message talks about is always in the returned list.
  */
-export function similarBusinessesResult({candidates,city,admin=false}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined;/** The actor is an admin: no own-business confirmation (she may create anyway). */admin?:boolean}):{candidates:DuplicateCandidate[];block:DuplicateBlock} {
- const block=duplicateBlock({candidates:dedupeDuplicateCandidates({candidates}),city,admin});
+export function similarBusinessesResult({candidates,city,admin=false,failClosed=false}:{candidates:readonly DuplicateCandidate[];city:string|null|undefined;/** See `duplicateBlock`. */failClosed?:boolean;/** The actor is an admin: no own-business confirmation (she may create anyway). */admin?:boolean}):{candidates:DuplicateCandidate[];block:DuplicateBlock} {
+ const block=duplicateBlock({candidates:dedupeDuplicateCandidates({candidates}),city,admin,failClosed});
  const list=mergeDuplicateCandidates({candidates,city});
  const blocker=block.blocker;
  if(blocker&&!list.some(c=>c.id===blocker.id))list.splice(Math.min(list.length,DUPLICATE_CANDIDATE_LIMIT-1),1,blocker);
@@ -289,6 +289,9 @@ export function duplicateFieldKey({key,value}:{key:'telefono'|'whatsapp'|'email'
 /** Seller message when an edited contact field belongs to a No contactar business: it cannot be saved, and an admin can review it. */
 export const EDIT_DNC_DUPLICATE_MESSAGE='No podés guardar ese dato: es de un negocio que pidió no ser contactado, así que no se puede agregar. Si creés que es un error, avisale a un admin para que lo revise.';
 
+/** Seller message when the conflict check reached its cap: it fails closed and an admin reviews it. */
+export const EDIT_TOO_MANY_MESSAGE='Ese dato está en demasiados negocios para revisarlo desde acá. Avisale a un admin para que lo revise.';
+
 /**
  * Result of the duplicate check of a record edit. `candidates`: the other businesses that now share a value (No contactar first, then
  * other people's, at most 10). `blocked`: the save needs a confirmation (`confirmDuplicate`) or is refused. `confirmable`: the actor may
@@ -307,12 +310,13 @@ const editReasonText=({candidate}:{candidate:Pick<DuplicateCandidate,'reason'|'v
  * only when every match is a business field and none of the pairs was already marked «No son duplicados» (`reviewedIds`), because only
  * those become a pair there. The message never names other people.
  */
-export function editDuplicateBlock({candidates,accountId,admin,reviewedIds=new Set<string>()}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean;/** Businesses already marked «No son duplicados» with the edited one. */reviewedIds?:ReadonlySet<string>}):EditDuplicateBlock {
+export function editDuplicateBlock({candidates,accountId,admin,reviewedIds=new Set<string>(),failClosed=false}:{candidates:readonly DuplicateCandidate[];accountId:string;admin:boolean;/** The No contactar check reached its cap: a seller cannot confirm (review of 497e30c9). */failClosed?:boolean;/** Businesses already marked «No son duplicados» with the edited one. */reviewedIds?:ReadonlySet<string>}):EditDuplicateBlock {
  const all=dedupeDuplicateCandidates({candidates:candidates.filter(c=>c.id!==accountId&&c.reason!=='name')}).sort((a,b)=>Number(b.doNotContact)-Number(a.doNotContact)||Number(b.relation!=='mine')-Number(a.relation!=='mine')||reasonRank[a.reason]-reasonRank[b.reason]||Number(a.id)-Number(b.id));
  const first=all[0];
  if(!first)return {blocked:false,confirmable:false,blockReason:null,candidates:[]};
  const matches=all.slice(0,DUPLICATE_CANDIDATE_LIMIT);
  const where=`“${first.name}” (${[first.code,first.city].filter(Boolean).join(', ')})`;
+ if(!admin&&failClosed)return {blocked:true,confirmable:false,blockReason:EDIT_TOO_MANY_MESSAGE,candidates:matches};
  if(all.some(c=>c.doNotContact)){
   if(!admin)return {blocked:true,confirmable:false,blockReason:EDIT_DNC_DUPLICATE_MESSAGE,candidates:matches};
   return {blocked:true,confirmable:true,blockReason:`${where} pidió no ser contactado y ${editReasonText({candidate:first})}. Guardalo igual solo si son negocios distintos.`,candidates:matches};

@@ -133,7 +133,7 @@ export async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promis
   const fields=sentFields(input);
   checkEmail(fields.email);
   if(fields.perfilInstagram){const profile=canonicalInstagramProfile(fields.perfilInstagram);if(!profile)throw new WorkflowError(INSTAGRAM_PROFILE_INVALID,400);fields.perfilInstagram=profile;}
-  // Review of 334c7880: for a seller, every row that is not her own active contactable business is read (no 50-row cut), so `confirmable` holds.
+  // Reviews of 334c7880 and 497e30c9: for a seller, the rows that are not her own active contactable business are read by exact keys (capped, failing closed), so `confirmable` holds.
   const {candidates,block}=await findSimilarBusinesses(trx,{name:input.nombre,phones:[fields.telefono,fields.whatsapp],instagram:fields.perfilInstagram,email:fields.email,city:fields.ciudad,actor:user,...(user.role==='admin'?{}:{conflicts:'not_own' as const})});
   // Owner decision «opción 4»: an admin may always confirm; a seller only when every blocker is her own active business (`block.confirmable`).
   if(block.blocked&&!(input.confirmDuplicate&&(user.role==='admin'||block.confirmable)))throw new WorkflowError(block.blockReason??'Ya existe un negocio parecido.',409,'DUPLICATE_BLOCKED',{candidates,requestable:block.requestable,confirmable:block.confirmable});
@@ -178,12 +178,12 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   if(dncMatches.some(m=>m.byName))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
   const dncContact=dncMatches.map(m=>dncCandidate({account:m.account,reasons:m.reasons,actor:user}));
   if(probe.phones.some(Boolean)||probe.email||probe.instagram||dncContact.length){
-    // Review of 334c7880: `conflicts:'dnc'` reads every No contactar row of the changed values (no 50-row cut), persons included.
-    const {candidates}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user,excludeId:String(input.id),conflicts:'dnc'});
+    // Reviews of 334c7880 and 497e30c9: `conflicts:'dnc'` reads the No contactar rows of the changed values by exact keys (persons included), capped and failing closed.
+    const {candidates,conflictsTruncated}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user,excludeId:String(input.id),conflicts:'dnc'});
     const all=[...dncContact,...candidates];
     const reviewed=all.length?await loadNotDuplicatePairs(trx):new Set<string>();
     const reviewedIds=new Set(all.filter(c=>reviewed.has(notDuplicatePairKey(input.id,c.id))).map(c=>c.id));
-    const dup=editDuplicateBlock({candidates:all,accountId:input.id,admin:user.role==='admin',reviewedIds});
+    const dup=editDuplicateBlock({candidates:all,accountId:input.id,admin:user.role==='admin',reviewedIds,failClosed:!!conflictsTruncated});
     if(dup.blocked&&!(dup.confirmable&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:dup.confirmable});
   }
   await trx.updateTable('crmAccounts').set({...fields,nombre:input.nombre,updatedAt:new Date()}).where('id','=',input.id).execute();

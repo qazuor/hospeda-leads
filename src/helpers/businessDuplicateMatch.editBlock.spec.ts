@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {duplicateBlock,duplicateFieldKey,EDIT_DNC_DUPLICATE_MESSAGE,editDuplicateBlock,ownDuplicateMessage,ownDuplicateOnly,type DuplicateCandidate} from './businessDuplicateMatch';
+import {duplicateBlock,duplicateFieldKey,EDIT_DNC_DUPLICATE_MESSAGE,EDIT_TOO_MANY_MESSAGE,similarBusinessesResult,editDuplicateBlock,ownDuplicateMessage,ownDuplicateOnly,type DuplicateCandidate} from './businessDuplicateMatch';
 
 const candidate=(over:Partial<DuplicateCandidate>):DuplicateCandidate=>({id:'12',code:'H12',name:'Hotel Sol',city:'Colón',relation:'other',score:1,reason:'phone',nameMatch:false,doNotContact:false,via:'business',...over} as DuplicateCandidate);
 
@@ -75,5 +75,19 @@ describe('duplicateFieldKey (review of bc0f83ee)',()=>{
   expect(duplicateFieldKey({key:'telefono',value:'+54 3447 42-1180'})).toBe(duplicateFieldKey({key:'telefono',value:'543447421180'}));
   expect(duplicateFieldKey({key:'perfilInstagram',value:'https://www.instagram.com/HotelSol/'})).toBe(duplicateFieldKey({key:'perfilInstagram',value:'@hotelsol'}));
   expect(duplicateFieldKey({key:'whatsapp',value:'  '})).toBeNull();
+ });
+});
+
+describe('conflict cap fails closed (review of 497e30c9)',()=>{
+ it('never lets a seller confirm an edit when the conflict check was cut; an admin still may',()=>{
+  const result=editDuplicateBlock({candidates:[candidate({})],accountId:'5',admin:false,failClosed:true});
+  expect(result).toMatchObject({blocked:true,confirmable:false,blockReason:EDIT_TOO_MANY_MESSAGE});
+  expect(editDuplicateBlock({candidates:[candidate({})],accountId:'5',admin:true,failClosed:true}).confirmable).toBe(true);
+ });
+ it('never offers «Crear igual» when the conflict check was cut, even if the listed blockers are all hers',()=>{
+  const mine=candidate({relation:'mine',reason:'whatsapp'});
+  expect(duplicateBlock({candidates:[mine],city:'Colón',failClosed:true})).toMatchObject({blocked:true,confirmable:false});
+  expect(similarBusinessesResult({candidates:[mine],city:'Colón',failClosed:true}).block.confirmable).toBe(false);
+  expect(similarBusinessesResult({candidates:[mine],city:'Colón'}).block.confirmable).toBe(true);
  });
 });
