@@ -10,6 +10,8 @@ import styles from './Business.module.css';
 
 const ICONS: Readonly<Record<RecordChannel, LucideIcon>> = { whatsapp: MessageCircle, call: Phone, instagram: Instagram, email: AtSign };
 const ORDER: readonly RecordChannel[] = ['whatsapp', 'call', 'instagram', 'email'];
+/** Short add labels used when the channel row is narrow («+ WhatsApp»); the full «Agregar …» stays as the accessible name. */
+const ADD_SHORT_LABELS: Readonly<Record<RecordChannel, string>> = { whatsapp: 'WhatsApp', call: 'Teléfono fijo', instagram: 'Instagram', email: 'Email' };
 
 /**
  * Channel buttons of the header: labelled (desktop, M4) or icon-only (M4b). `state` holds the reason a channel is off. A channel listed in
@@ -21,7 +23,7 @@ export function ChannelButtons({ state, onChannel, add, onAdd, variant = 'labell
     const onClick = () => addLabel ? onAdd?.(channel) : onChannel(channel), addClass = addLabel ? ` ${styles.addAction}` : '';
     return variant === 'icon'
       ? <Button key={channel} size="icon" variant="outline" className={styles.iconAction + addClass} data-channel={channel} data-add={addLabel ? '' : undefined} aria-label={label} title={addLabel} disabled={!!reason} disabledReason={reason} onClick={onClick}><Icon size={19} aria-hidden="true"/>{addLabel && <span className={styles.addBadge} aria-hidden="true"><Plus size={10} strokeWidth={3}/></span>}</Button>
-      : <Button key={channel} size="lg" variant="outline" className={styles.act + addClass} data-channel={channel} data-add={addLabel ? '' : undefined} disabled={!!reason} disabledReason={reason} onClick={onClick}><Icon size={18} aria-hidden="true"/>{label}</Button>; })}</>;
+      : <Button key={channel} size="lg" variant="outline" className={styles.act + addClass} data-channel={channel} data-add={addLabel ? '' : undefined} aria-label={addLabel} title={addLabel} disabled={!!reason} disabledReason={reason} onClick={onClick}><Icon size={18} aria-hidden="true"/>{addLabel ? <><span className={styles.addFull}>{addLabel}</span><span className={styles.addShort} aria-hidden="true">+ {ADD_SHORT_LABELS[channel]}</span></> : label}</Button>; })}</>;
 }
 
 /** «Registrar comunicación» (primary) and «Agregar nota» / «Nota». */
