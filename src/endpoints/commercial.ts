@@ -27,7 +27,8 @@ import {loadNotDuplicatePairs,notDuplicatePairKey} from '../helpers/businessNotD
 import {commercialQuery,commercialMutation,type BusinessTask,type CommercialDetail,type CommercialMutation,type CommercialResult} from "./commercial.schema";
 
 type Trx=Transaction<DB>;
-type Actor={id:number;email:string;displayName:string;role:'admin'|'user'};
+/** Who writes. `via:'mcp'` marks a write made through the assistant (spec 112 D8); it is copied into the journal metadata. */
+type Actor={id:number;email:string;displayName:string;role:'admin'|'user';via?:'mcp'};
 const nullable=(v:string|null|undefined)=>v?.trim()||null;
 const checkEmail=(next:string|null|undefined,previous?:string|null)=>{if(next&&next!==previous&&!z.string().email().safeParse(next).success)throw new WorkflowError("Email inválido.",400);};
 const json=(value:unknown)=>JSON.parse(JSON.stringify(value));
@@ -100,7 +101,7 @@ export async function get(request:Request){
 
 type AccountSave=Extract<CommercialMutation,{action:'account_save'}>;
 const journal=async(trx:Trx,user:Actor,{accountId,action,before,after,contactId=null,extra={}}:{accountId:string;action:string;before:unknown;after:unknown;contactId?:string|null;extra?:Record<string,unknown>})=>{
-  await trx.insertInto("crmCommercialJournal").values({accountId,contactId,action,actorEmail:user.email,actorName:user.displayName,metadata:json({before,after,...extra})}).execute();
+  await trx.insertInto("crmCommercialJournal").values({accountId,contactId,action,actorEmail:user.email,actorName:user.displayName,metadata:json({before,after,...extra,...(user.via?{via:user.via}:{})})}).execute();
 };
 /** Classifications to store: the explicit list, or the «Rubro» (+ subtipo) replacing the pairs of that rubro. Null: unchanged. */
 const nextClassifications=(input:AccountSave,current:readonly AccountClassification[]):AccountClassification[]|null=>{
@@ -156,8 +157,11 @@ const dncCandidate=({account,reasons,actor}:{account:AccountRow;reasons:readonly
   relation:duplicateRelation({assignedUserEmail:account.assignedUserEmail,archived:!!account.archivedAt,actorEmail:actor.email}),
   reason:reasons.includes('WhatsApp compartido')&&!reasons.includes('Teléfono compartido')?'whatsapp':reasons.includes(INSTAGRAM_SHARED)&&!reasons.includes('Teléfono compartido')?'instagram':'phone',
 });
-/** «Editar» of the Datos tab: owner or admin; only the admin changes the responsible (linked seller groups move together). */
-async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Promise<CommercialResult> {
+/**
+ * «Editar» of the Datos tab: owner or admin; only the admin changes the responsible (linked seller groups move together).
+ * `dncConfirmable:false` (spec 112, MCP) makes a No contactar match by phone, WhatsApp, Instagram or email never confirmable, for an admin too.
+ */
+export async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string},{dncConfirmable=true}:{dncConfirmable?:boolean}={}):Promise<CommercialResult> {
   const existing=await lockedAccount(trx,input.id);
   assertAccountWritable(user,existing);
   if(input.personName||input.personRole)throw new WorkflowError("Las personas de un negocio existente se agregan desde su ficha.",400);
@@ -183,7 +187,7 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
     const all=[...dncContact,...candidates];
     const reviewed=all.length?await loadNotDuplicatePairs(trx):new Set<string>();
     const reviewedIds=new Set(all.filter(c=>reviewed.has(notDuplicatePairKey(input.id,c.id))).map(c=>c.id));
-    const dup=editDuplicateBlock({candidates:all,accountId:input.id,admin:user.role==='admin',reviewedIds,failClosed:!!conflictsTruncated});
+    const dup=editDuplicateBlock({candidates:all,accountId:input.id,admin:user.role==='admin',dncConfirmable,reviewedIds,failClosed:!!conflictsTruncated});
     if(dup.blocked&&!(dup.confirmable&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:dup.confirmable});
   }
   await trx.updateTable('crmAccounts').set({...fields,nombre:input.nombre,updatedAt:new Date()}).where('id','=',input.id).execute();
@@ -194,6 +198,25 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   await journal(trx,user,{accountId:input.id,action:'account_updated',before:existing,after:saved});
   if(changesResponsible)await updateBusinessFields(trx,[input.id],{assignedUserEmail:requested??null},user);
   return {id:input.id};
+}
+
+type ContactSave=Extract<CommercialMutation,{action:'contact_save'}>;
+/** «Guardar» of a person of the business (owner or admin). `isPrimary` unmarks the previous primary person, journaled. */
+export async function saveContact(trx:Trx,user:Actor,input:ContactSave):Promise<CommercialResult> {
+  const account=await lockedAccount(trx,input.accountId);
+  assertAccountWritable(user,account);
+  const old=input.id?await trx.selectFrom("crmContacts").selectAll().where("id","=",input.id).where("accountId","=",input.accountId).where("deletedAt","is",null).executeTakeFirst():null;
+  if(input.id&&!old)throw new WorkflowError('Esa persona ya no está en el negocio.',404);
+  checkEmail(input.email,old?.email);
+  if(input.isPrimary){
+    const previous=await trx.selectFrom("crmContacts").selectAll().where("accountId","=",input.accountId).where("isPrimary","=",true).where("deletedAt","is",null).execute();
+    await trx.updateTable("crmContacts").set({isPrimary:false,updatedAt:new Date()}).where("accountId","=",input.accountId).where("isPrimary","=",true).execute();
+    for(const c of previous)if(String(c.id)!==input.id)await journal(trx,user,{accountId:input.accountId,action:"contact_primary_changed",before:c,after:{...c,isPrimary:false},contactId:String(c.id)});
+  }
+  const fields={accountId:input.accountId,name:input.name,position:nullable(input.position),phone:nullable(input.phone),email:nullable(input.email),preferredChannel:nullable(input.preferredChannel),isPrimary:input.isPrimary,notes:nullable(input.notes),updatedAt:new Date()};
+  const row=old?await trx.updateTable("crmContacts").set(fields).where("id","=",input.id!).returningAll().executeTakeFirstOrThrow():await trx.insertInto("crmContacts").values(fields).returningAll().executeTakeFirstOrThrow();
+  await journal(trx,user,{accountId:input.accountId,action:old?"contact_updated":"contact_created",before:old,after:input.personPhoneDncAcknowledged?{...row,personPhoneDncAcknowledged:true}:row,contactId:String(row.id)});
+  return {id:String(row.id)};
 }
 
 /** Locks and reads one business; 404 when it does not exist. */
@@ -265,22 +288,7 @@ export async function post(request:Request){
           await journal(trx,user,{accountId:input.accountId,action:"contact_deleted",before:old,after,contactId:input.id});
           return {id:input.id};
         }
-        case 'contact_save':{
-          const account=await lockedAccount(trx,input.accountId);
-          assertAccountWritable(user,account);
-          const old=input.id?await trx.selectFrom("crmContacts").selectAll().where("id","=",input.id).where("accountId","=",input.accountId).where("deletedAt","is",null).executeTakeFirst():null;
-          if(input.id&&!old)throw new WorkflowError('Esa persona ya no está en el negocio.',404);
-          checkEmail(input.email,old?.email);
-          if(input.isPrimary){
-            const previous=await trx.selectFrom("crmContacts").selectAll().where("accountId","=",input.accountId).where("isPrimary","=",true).where("deletedAt","is",null).execute();
-            await trx.updateTable("crmContacts").set({isPrimary:false,updatedAt:new Date()}).where("accountId","=",input.accountId).where("isPrimary","=",true).execute();
-            for(const c of previous)if(String(c.id)!==input.id)await journal(trx,user,{accountId:input.accountId,action:"contact_primary_changed",before:c,after:{...c,isPrimary:false},contactId:String(c.id)});
-          }
-          const fields={accountId:input.accountId,name:input.name,position:nullable(input.position),phone:nullable(input.phone),email:nullable(input.email),preferredChannel:nullable(input.preferredChannel),isPrimary:input.isPrimary,notes:nullable(input.notes),updatedAt:new Date()};
-          const row=old?await trx.updateTable("crmContacts").set(fields).where("id","=",input.id!).returningAll().executeTakeFirstOrThrow():await trx.insertInto("crmContacts").values(fields).returningAll().executeTakeFirstOrThrow();
-          await journal(trx,user,{accountId:input.accountId,action:old?"contact_updated":"contact_created",before:old,after:input.personPhoneDncAcknowledged?{...row,personPhoneDncAcknowledged:true}:row,contactId:String(row.id)});
-          return {id:String(row.id)};
-        }
+        case 'contact_save':return saveContact(trx,user,input);
         case 'refer':{// «Derivar al admin» (whoever may write the business, in the mode she chose) and its end (admin: close help / give back).
           const account=await lockedAccount(trx,input.accountId);
           if(input.referred){assertAccountWritable(user,account);await referBusiness(trx,{account,mode:input.mode??'help',note:input.note,actor:user});return {id:input.accountId};}
