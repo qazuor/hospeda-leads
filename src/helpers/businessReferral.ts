@@ -39,8 +39,11 @@ function currentMode({account}:{account:AccountRow}):ReferralMode {
  return mode;
 }
 
-/** Refers the business in `mode`. `help` keeps the responsible; `handover` moves it and the seller's pending tasks to an admin. */
-export async function referBusiness(trx:Trx,{account,mode,note}:{account:AccountRow;mode:ReferralMode;note?:string|null}):Promise<void> {
+/**
+ * Refers the business in `mode`. `help` keeps the responsible; `handover` moves it and the seller's pending tasks to an admin: the acting
+ * admin when an admin hands it over, otherwise the oldest active admin.
+ */
+export async function referBusiness(trx:Trx,{account,mode,note,actor}:{account:AccountRow;mode:ReferralMode;note?:string|null;actor:Actor&{role:'admin'|'user'}}):Promise<void> {
  if(account.referredToLeandro)throw new WorkflowError('Este negocio ya está derivado al admin.',409,'ALREADY_REFERRED');
  await setStateChangeOrigin(trx,{origin:'manual',cause:note?.trim()||null});
  const seller=account.assignedUserEmail;
@@ -49,14 +52,16 @@ export async function referBusiness(trx:Trx,{account,mode,note}:{account:Account
   return;
  }
  // Without an active admin the business waits with no responsible; every admin sees it in «Para revisar».
- const admin=await referralAdmin(trx);
+ const admin=actor.role==='admin'?actor.email:await referralAdmin(trx);
  await sql`UPDATE crm_accounts SET referred_to_leandro=true,referral_mode='handover',referred_original_owner_email=assigned_user_email,assigned_user_email=${admin},updated_at=now() WHERE id=${account.id}`.execute(trx);
  await reassignPendingTasks(trx,{accountId:account.id,fromEmail:seller,toEmail:admin});
+ await journalResponsible(trx,{before:account,actor});
 }
 
 /**
  * Admin: ends the referral. `help` → «Cerrar ayuda» (nothing moves); `handover` → «Devolver al vendedor»: the original seller, when still
- * active, is the responsible again and the admin's pending tasks on the business go back with it (otherwise it stays without responsible).
+ * active, is the responsible again and the admin's pending tasks on the business go back with it, except the ones she created for herself
+ * (otherwise it stays without responsible).
  */
 export async function endReferral(trx:Trx,{account,actor}:{account:AccountRow;actor:Actor}):Promise<{mode:ReferralMode}> {
  const mode=currentMode({account});
@@ -69,7 +74,7 @@ export async function endReferral(trx:Trx,{account,actor}:{account:AccountRow;ac
  }
  const restored=await activeAssigneeOrNull(trx,account.referredOriginalOwnerEmail);
  await sql`UPDATE crm_accounts SET referred_to_leandro=false,referral_mode=NULL,referred_original_owner_email=NULL,assigned_user_email=${restored},updated_at=now() WHERE id=${account.id}`.execute(trx);
- await reassignPendingTasks(trx,{accountId:account.id,fromEmail:account.assignedUserEmail,toEmail:restored});
+ await reassignPendingTasks(trx,{accountId:account.id,fromEmail:account.assignedUserEmail,toEmail:restored,keepOwnTasks:true});
  await journalResponsible(trx,{before:account,actor});
  await createNotice(trx,{userEmail:restored,kind:'referral_changed',accountId:String(account.id),link,title:`El admin te devolvió ${name}`,body:`${code} · Vuelve a tu lista con sus tareas pendientes.`});
  return {mode};
@@ -77,7 +82,8 @@ export async function endReferral(trx:Trx,{account,actor}:{account:AccountRow;ac
 
 /**
  * Admin: switches a referred business to `mode`. help → handover: the acting admin becomes the responsible and the seller's pending tasks
- * move to her. handover → help: the original seller is the responsible again with the admin's pending tasks (409 when she is no longer active).
+ * move to her. handover → help: the original seller is the responsible again with the admin's pending tasks, except the ones the admin
+ * created for herself (409 when the seller is no longer active).
  * Same mode: no-op.
  */
 export async function switchReferralMode(trx:Trx,{account,mode,actor}:{account:AccountRow;mode:ReferralMode;actor:Actor}):Promise<void> {
@@ -96,7 +102,7 @@ export async function switchReferralMode(trx:Trx,{account,mode,actor}:{account:A
  const seller=await activeAssigneeOrNull(trx,account.referredOriginalOwnerEmail);
  if(!seller)throw new WorkflowError('Quien lo derivó ya no está activo. Devolvelo o asignale otro responsable.',409,'REFERRAL_SELLER_INACTIVE');
  await sql`UPDATE crm_accounts SET referral_mode='help',referred_original_owner_email=${seller},assigned_user_email=${seller},updated_at=now() WHERE id=${account.id}`.execute(trx);
- await reassignPendingTasks(trx,{accountId:account.id,fromEmail:account.assignedUserEmail,toEmail:seller});
+ await reassignPendingTasks(trx,{accountId:account.id,fromEmail:account.assignedUserEmail,toEmail:seller,keepOwnTasks:true});
  await journalResponsible(trx,{before:account,actor});
  await createNotice(trx,{userEmail:seller,kind:'referral_changed',accountId:String(account.id),link:`/accounts/${account.id}`,title:`${name} volvió a tu lista`,body:`${code} · El admin lo cambió a «Pedir ayuda»: seguís a cargo con sus tareas pendientes y el admin te ayuda.`});
 }

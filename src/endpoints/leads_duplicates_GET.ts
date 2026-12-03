@@ -6,7 +6,9 @@ import {loadNotDuplicatePairs,notDuplicatePairKey} from '../helpers/businessNotD
 import type {DuplicateGroup} from './leads_duplicates_GET.schema';
 import {errorResponse} from '../helpers/errorResponse';
 export async function handle(request:Request){try{
- await getServerUserSession(request);
+ const {user}=await getServerUserSession(request);
+ // Names, cities, phones and emails of every business: admin only, like «No son duplicados».
+ if(user.role!=='admin')return new Response(superjson.stringify({error:'Solo un administrador puede revisar duplicados.'}),{status:403});
  const accounts=await db.selectFrom('crmAccounts').selectAll().where('mergedIntoId','is',null).where('deletedAt','is',null).orderBy('id').execute();
  const groups:DuplicateGroup[]=[];
  // Owner decision 2026-12-02: pairs an admin reviewed as «No son duplicados» (078) stop showing.

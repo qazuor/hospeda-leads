@@ -1,4 +1,5 @@
 import {sql,type Kysely,type Transaction} from 'kysely';
+import {scriptOwnerName} from './scriptOwnerName';
 import {z} from 'zod';
 import type {DB} from './schema';
 import {INSTAGRAM_THREAD_ID,instagramProfilePattern,normalizeInstagramUsername} from './instagramChat';
@@ -76,10 +77,10 @@ export async function deleteStaleInstagramThread(e:Executor,{viewer,username,thr
  return (await sql`DELETE FROM crm_instagram_threads WHERE viewer_username=${viewer} AND username=${username} AND thread_id=${threadId} RETURNING username`.execute(e)).rows.length>0;
 }
 
-type AccountRow={id:string;nombre:string;ciudad:string|null;status:string|null;verifiedAt:Date|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;doNotContact:boolean;archivedAt:Date|null;ownerName:string|null;perfilInstagram:string|null};
+type AccountRow={id:string;nombre:string;ciudad:string|null;status:string|null;verifiedAt:Date|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;doNotContact:boolean;archivedAt:Date|null;ownerName:string|null;ownerRole:string|null;perfilInstagram:string|null};
 /** Every business outside the trash and not merged whose `perfil_instagram` normalizes to `username` (the webhook's rule), unfiltered by access. */
 export async function businessesWithInstagram(e:Executor,{username}:{username:string}):Promise<AccountRow[]>{
- const rows=(await sql<AccountRow>`SELECT a.id::text AS id,a.nombre,a.ciudad,a.status,a.verified_at AS "verifiedAt",a.assigned_user_email AS "assignedUserEmail",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.do_not_contact AS "doNotContact",a.archived_at AS "archivedAt",u.display_name AS "ownerName",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.perfil_instagram ~* ${instagramProfilePattern(username)} ORDER BY a.nombre`.execute(e)).rows;
+ const rows=(await sql<AccountRow>`SELECT a.id::text AS id,a.nombre,a.ciudad,a.status,a.verified_at AS "verifiedAt",a.assigned_user_email AS "assignedUserEmail",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.do_not_contact AS "doNotContact",a.archived_at AS "archivedAt",u.display_name AS "ownerName",u.role::text AS "ownerRole",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.perfil_instagram ~* ${instagramProfilePattern(username)} ORDER BY a.nombre`.execute(e)).rows;
  // M2: no LIMIT before the exact rule. The SQL pattern already keeps only values naming `username` as a whole handle or path segment.
  return rows.filter(row=>normalizeInstagramUsername(row.perfilInstagram)===username).slice(0,10);
 }
@@ -112,7 +113,7 @@ export async function instagramContextMatches(e:Executor,{username,user,origin}:
   try{await assertBusinessAccess(e,a.id,user,false,false);}catch{hiddenMatches++;continue;}
   const restriction=await sql`SELECT 1 FROM crm_contact_restrictions WHERE account_id=${a.id}::bigint AND lifted_at IS NULL AND channel IN ('social','all') AND contact_id IS NULL LIMIT 1`.execute(e);
   const state=scriptBusinessState({account:a,user});
-  matches.push({accountId:a.id,code:'H'+a.id,name:a.nombre,city:a.ciudad,status:state.status,statusLabel:state.statusLabel,verified:state.verified,assignedUserName:a.ownerName,doNotContact:a.doNotContact,restrictionActive:!!restriction.rows.length,archived:!!a.archivedAt,canContact:state.canContact,nextTask:null,url:`${origin}/accounts/${a.id}`});
+  matches.push({accountId:a.id,code:'H'+a.id,name:a.nombre,city:a.ciudad,status:state.status,statusLabel:state.statusLabel,verified:state.verified,assignedUserName:scriptOwnerName({viewer:user,assignedUserEmail:a.assignedUserEmail,ownerName:a.ownerName,ownerRole:a.ownerRole}),doNotContact:a.doNotContact,restrictionActive:!!restriction.rows.length,archived:!!a.archivedAt,canContact:state.canContact,nextTask:null,url:`${origin}/accounts/${a.id}`});
  }
  const tasks=await scriptNextTasks(e,{accountIds:matches.map(m=>m.accountId)});
  return {matches:matches.map(m=>({...m,nextTask:tasks.get(m.accountId)??null})),hiddenMatches};

@@ -4,7 +4,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MantineProvider} from '@mantine/core';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
-import {BusinessAccessRequest,businessAccessCode,businessAccessRequestKind,type BusinessRequestKind} from './BusinessAccessRequest';
+import {BusinessAccessRequest,businessAccessAccountId,businessAccessCode,businessAccessRequestKind,type BusinessRequestKind} from './BusinessAccessRequest';
 import {CrmApiError} from '../../helpers/apiClient';
 
 const api=vi.hoisted(()=>({request:vi.fn()}));
@@ -42,6 +42,10 @@ describe('BusinessAccessRequest (smoke 2)',()=>{
   expect(businessAccessRequestKind({error:new CrmApiError('x',403,{code:'BUSINESS_OTHER_SELLER',requestKind:'assign'})})).toBe('assign');
   expect(businessAccessRequestKind({error:new CrmApiError('x',403,{code:'BUSINESS_OTHER_SELLER',requestKind:null})})).toBeNull();
   expect(businessAccessRequestKind({error:new CrmApiError('x',403,{code:'BUSINESS_OTHER_SELLER'})})).toBeUndefined();
+ });
+ it('reads the business of the 403 (the merge target), ignoring anything that is not an id',()=>{
+  expect(businessAccessAccountId({error:new CrmApiError('x',403,{code:'BUSINESS_OTHER_SELLER',accountId:'77'})})).toBe('77');
+  expect(businessAccessAccountId({error:new CrmApiError('x',403,{code:'BUSINESS_OTHER_SELLER',accountId:'x'})})).toBeUndefined();
  });
  it('asks to assign an archived business of another seller, as the server expects',async()=>{
   api.request.mockResolvedValue({id:'8',status:'pending'});

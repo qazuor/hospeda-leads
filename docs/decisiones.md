@@ -527,3 +527,13 @@ El propietario eligió «todas iguales»: se guardan pares sin principal/secunda
 - Reasignar un negocio (ficha, edición masiva, redistribución, pedidos de pase o asignación aprobados) mueve todas sus tareas pendientes del responsable anterior al nuevo: automáticas, manuales y del admin. Las tareas de otras personas no se mueven.
 - Duplicados recuerda los pares revisados (migración 078, `crm_business_not_duplicates`, un par por fila con `account_a < account_b`). El admin marca «No son duplicados» con motivo opcional (queda en el historial de los dos negocios) y, al aprobar un «Es otro negocio», el negocio nuevo queda marcado contra el que lo bloqueó y los demás que lo bloquean en ese momento. Solo un admin puede marcarlo.
 - «Contacto reciente» del redactor también cuenta las comunicaciones registradas (`crm_activities`) dentro de `recentContactHours`: mismo canal cuando se registró por WhatsApp o Instagram, misma persona cuando las dos la nombran. Dice qué se registró y cuándo, con «Vos» o «Otra persona del equipo», nunca nombres.
+- Ajustes del 02/12/2026 a los dos modos de derivación:
+  - Un negocio pasado al admin queda fuera de su grupo de negocios vinculados mientras dure el pase: un cambio de responsable en el grupo (ficha, edición masiva, pedido aprobado, vincular) no lo toca, y no cuenta para el vendedor del grupo ni para la redistribución.
+  - El pase que hace un admin queda con ese admin; el de un vendedor va al admin activo más antiguo. El cambio de responsable queda en el historial.
+  - Al devolver un negocio o pasarlo a «Pedir ayuda», el admin conserva las tareas que se creó para sí mismo (origen `self`).
+  - Desactivar un usuario reasigna sus negocios como la ficha: termina los pases, la ayuda sigue con quien recibe y sus tareas pendientes se mueven. Una derivación que el usuario desactivado le pasó al admin vuelve a quien recibe.
+  - Restaurar de la Papelera: una tarea reabierta de alguien que ya no está activo pasa al responsable actual.
+  - La migración 077 solo devuelve el negocio al vendedor original si está activo y aceptó la invitación.
+  - Venta: cuenta para el responsable del negocio aunque la registre el admin, también en negocios no derivados. Si el responsable no es un usuario activo con la invitación aceptada (o no hay), cuenta para quien la registra. El aviso de la decisión va al vendedor de la venta.
+- «Duplicados» (listar y «No son duplicados») es solo para admins. Al aprobar un «Es otro negocio» se marca solo el negocio que lo bloqueó, el que vio el admin.
+- El script nunca le muestra a un vendedor el nombre de otro vendedor ni del admin: ve «Otro vendedor», «El admin» o «Sin responsable».

@@ -28,7 +28,7 @@ import { ChannelButtons, NextTask, RecordActionsMenu, RecordBanners, RecordFlags
 import { BusinessMobileRecord } from './BusinessMobileRecord';
 import { ReferDialog, ReferralAdminDialog } from './ReferDialog';
 import { endReferralLabel, referralModeOf, switchReferralLabel, type ReferralMode } from '../../helpers/referralMode';
-import { BusinessAccessRequest, businessAccessCode, businessAccessRequestKind } from './BusinessAccessRequest';
+import { BusinessAccessRequest, businessAccessAccountId, businessAccessCode, businessAccessRequestKind } from './BusinessAccessRequest';
 import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
 
@@ -88,7 +88,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const onTimelineLoaded = React.useCallback((items: TimelineItem[]) => setDncDay(findDncSince({ items })), []);
   if (!detail && query.isPending) return <main className={styles.page}><QueryLoadingNotice>Cargando negocio…</QueryLoadingNotice></main>;
   const accessCode = !detail && !admin ? businessAccessCode({ error: query.error }) : null;
-  if (!detail && accessCode) return <main className={styles.page}><BusinessAccessRequest accountId={accountId} code={accessCode} requestKind={businessAccessRequestKind({ error: query.error })}/></main>;
+  if (!detail && accessCode) return <main className={styles.page}><BusinessAccessRequest accountId={businessAccessAccountId({ error: query.error }) ?? accountId} code={accessCode} requestKind={businessAccessRequestKind({ error: query.error })}/></main>;
   if (!detail) return <main className={styles.page}><QueryErrorNotice error={query.error!} onRetry={() => void query.refetch()} busy={query.isFetching} label="Reintentar negocio"/></main>;
   const { account } = detail;
   const id = String(account.id);

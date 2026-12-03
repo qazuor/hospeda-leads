@@ -9,6 +9,7 @@ import {NEW_BUSINESS_NOT_BLOCKED,REQUEST_NOT_APPLICABLE} from '../src/helpers/bu
 import {handle as duplicatesGET} from '../src/endpoints/leads_duplicates_GET';
 import type {OutputType as DuplicatesOutput} from '../src/endpoints/leads_duplicates_GET.schema';
 import {handle as notDuplicatesPOST} from '../src/endpoints/leads_duplicates_POST';
+import {handle as bulk} from '../src/endpoints/leads_bulk_POST';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-208: «Pedir que me lo pasen / asignen» (HU-08, D13) and its admin decision. */
@@ -82,6 +83,22 @@ try{
  const dnc=await makeAccount({assignedUserEmail:holder.email,doNotContact:true});
  assert.equal(expectStatus(await request(seller,{action:'create',accountId:dnc,kind:'transfer',requestKey:randomUUID()}),409,'dnc').code,'DO_NOT_CONTACT');
  expectStatus(await request(seller,{action:'create',accountId:free,kind:'assign',requestKey:randomUUID()}),404,'trashed');
+ // Review of the referral modes: approving a transfer expands to the seller group, but a member handed over to the admin keeps its handover,
+ // responsible and tasks. The same holds for a bulk responsible change.
+ { const grouped=await makeAccount({assignedUserEmail:holder.email,status:'contacted'}),handed=await makeAccount({assignedUserEmail:admin.email,status:'contacted'}),follower=await makeAccount({assignedUserEmail:holder.email,status:'contacted'});
+   await sql`UPDATE crm_accounts SET referred_to_leandro=true,referral_mode='handover',referred_original_owner_email=${holder.email} WHERE id=${handed}`.execute(db);
+   const adminTask=await db.insertInto('crmTasks').values({accountId:handed,title:'Tarea del pase',typeId:'followup',assignedUserEmail:admin.email,dueDate:new Date().toISOString().slice(0,10),kind:'manual',origin:'admin'}).returning('id').executeTakeFirstOrThrow();
+   const group=await db.insertInto('crmAccountSellerGroups').values({createdBy:admin.email,note:'handover fixture'}).returning('id').executeTakeFirstOrThrow();
+   for(const accountId of [grouped,handed,follower])await db.insertInto('crmAccountSellerGroupMembers').values({groupId:group.id,accountId,addedBy:admin.email}).execute();
+   const groupRequest=expectStatus(await request(third,{action:'create',accountId:grouped,kind:'transfer',requestKey:randomUUID()}),200,'group transfer request');
+   expectStatus(await decide(admin,{action:'approve_request',requestId:groupRequest.id}),200,'approve group transfer');
+   assert.equal((await owner(follower)).assignedUserEmail,third.email,'a regular member follows the group');
+   const kept=await db.selectFrom('crmAccounts').select(['assignedUserEmail','referredToLeandro','referralMode','referredOriginalOwnerEmail']).where('id','=',handed).executeTakeFirstOrThrow();
+   assert.deepEqual([kept.assignedUserEmail,kept.referredToLeandro,kept.referralMode,kept.referredOriginalOwnerEmail],[admin.email,true,'handover',holder.email],'the handed-over member keeps its handover');
+   assert.equal((await db.selectFrom('crmTasks').select('assignedUserEmail').where('id','=',String(adminTask.id)).executeTakeFirstOrThrow()).assignedUserEmail,admin.email,'and its tasks');
+   expectStatus(await call(bulk,{user:admin,path:'/_api/leads_bulk',body:{ids:[follower],changes:{assignedUserEmail:holder.email}}}),200,'bulk responsible change in the group');
+   assert.equal((await owner(handed)).assignedUserEmail,admin.email,'a bulk change leaves the handed-over member too'); }
+
  // Review of ac1001ca: the record 403 says which request the server expects, and that request succeeds. Archived business of another
  // seller → assign; referred (handed over) with no responsible → assign; No contactar → no request at all.
  const openRecord=async(user:TestUser,accountId:string)=>expectStatus(await call<{code?:string;requestKind?:string|null}&ApiError>(commercialGET,{user,path:'/_api/commercial',query:{accountId}}),403,'record 403');
@@ -93,6 +110,12 @@ try{
  assert.deepEqual(await openRecord(third,referredNobody).then(b=>[b.code,b.requestKind]),['BUSINESS_UNASSIGNED','assign']);
  expectStatus(await request(third,{action:'create',accountId:referredNobody,kind:'assign',requestKey:randomUUID()}),200,'referred without responsible');
  assert.deepEqual(await openRecord(third,dnc).then(b=>[b.code,b.requestKind]),['BUSINESS_OTHER_SELLER',null]);
+ // A merged business resolves to its merge target: the 403 names the target, and the request goes there (never a 404 on the merged id).
+ const mergeTarget=await makeAccount({assignedUserEmail:holder.email}),mergedAway=await makeAccount({assignedUserEmail:holder.email});
+ await sql`UPDATE crm_accounts SET merged_into_id=${mergeTarget} WHERE id=${mergedAway}`.execute(db);
+ const mergedBody=await openRecord(third,mergedAway) as {code?:string;requestKind?:string|null;accountId?:string};
+ assert.deepEqual([mergedBody.code,mergedBody.requestKind,mergedBody.accountId],['BUSINESS_OTHER_SELLER','transfer',mergeTarget]);
+ expectStatus(await request(third,{action:'create',accountId:mergedBody.accountId,kind:'transfer',requestKey:randomUUID()}),200,'request on the merge target');
  // «Es otro negocio, pedirle al admin» (owner decision 2026-12-02): only when the duplicate check blocks; idempotent; the admin creates it
  // for the seller (responsible, verified, with its person) or answers that it is the same one. The seller never sees the holder's name.
  const word=`Rq${stamp.replace(/[0-9]/g,d=>'abcdefghij'[Number(d)]!)}`;
@@ -129,10 +152,12 @@ try{
  assert.deepEqual([createdNotice.title,createdNotice.link],[`Se creó ${draft.nombre}`,`/accounts/${createdRow.id}`]);
  // Owner decision 2026-12-02 (078): the approved «otro negocio» and the business it was confused with stop showing in Duplicados, even
  // when they share a phone. A manual «No son duplicados» does the same for another pair; sellers cannot call it.
+ expectStatus(await call<ApiError>(duplicatesGET,{user:seller,path:'/_api/leads_duplicates'}),403,'a seller cannot list Duplicados');
  const duplicates=async()=>expectStatus(await call<DuplicatesOutput&ApiError>(duplicatesGET,{user:admin,path:'/_api/leads_duplicates'}),200,'duplicates').groups;
  const hasPair=(groups:DuplicatesOutput['groups'],a:string,b:string)=>groups.some(g=>g.leads.some(l=>l.accountId===a)&&g.leads.some(l=>l.accountId===b));
  const pairRow=await db.selectFrom('crmBusinessNotDuplicates').selectAll().where('accountA','=',[blocker,String(createdRow.id)].sort((x,y)=>Number(x)-Number(y))[0]!).executeTakeFirstOrThrow();
  assert.deepEqual([pairRow.source,pairRow.reason,pairRow.decidedByEmail],['new_business_request','Misma calle, otro dueño',admin.email]);
+ assert.equal((await db.selectFrom('crmBusinessNotDuplicates').select('id').where(eb=>eb.or([eb('accountA','=',String(createdRow.id)),eb('accountB','=',String(createdRow.id))])).execute()).length,1,'only the blocker the admin saw is marked');
  await db.updateTable('crmAccounts').set({telefono:'3447 700 123'}).where('id','=',blocker).execute();
  assert.equal(hasPair(await duplicates(),blocker,String(createdRow.id)),false,'the approved «otro negocio» is not a duplicate');
  const twinA=await makeAccount({nombre:`Gemelo A ${word}`,telefono:'3447 711 222'}),twinB=await makeAccount({nombre:`Gemelo B ${word}`,telefono:'3447 711 222'});

@@ -58,7 +58,7 @@ export async function handle(request:Request):Promise<Response> {
    // M-A: becoming Cliente always cancels the contact tasks, as a confirmed sale does.
    if(input.status==='client')await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:SALE_REVIEW_TASK_KINDS,result:SALE_CONFIRMED_TASK_RESULT});
    if(input.status==='sold_pending'){
-    const sale=await createPendingSale(trx,{account,previousStatus:account.status,sellerEmail:saleOwnerFor({account,actorEmail:user.email}),actorEmail:user.email,today});
+    const sale=await createPendingSale(trx,{account,previousStatus:account.status,sellerEmail:await saleOwnerFor(trx,{account,actorEmail:user.email}),actorEmail:user.email,today});
     saleId=sale.saleId;createdTask=sale.task;
    }
    if(input.sale){

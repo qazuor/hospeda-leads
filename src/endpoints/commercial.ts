@@ -197,7 +197,7 @@ export async function post(request:Request){
             if(input.deleted)await trashBusinessCleanup(trx,{accountId:String(account.id),actorEmail:user.email});
             const after=await trx.updateTable("crmAccounts").set({deletedAt:input.deleted?sql`now()`:null,deletedByEmail:input.deleted?user.email:null,deletionReason:input.deleted?input.reason:null,updatedAt:new Date()}).where("id","=",String(account.id)).returningAll().executeTakeFirstOrThrow();
             // Restoring reopens the tasks the trash cancelled (after the mark is gone: a trashed business accepts no task writes).
-            if(!input.deleted&&account.deletedAt)await restoreBusinessTasks(trx,{accountId:String(account.id),trashedAt:account.deletedAt});
+            if(!input.deleted&&account.deletedAt)await restoreBusinessTasks(trx,{accountId:String(account.id),trashedAt:account.deletedAt,responsibleEmail:account.assignedUserEmail});
             await journal(trx,user,{accountId:String(account.id),action:input.deleted?"account_deleted":"account_restored",before:account,after:{...after,reason:input.reason}});
           }
           return {id:ids[0]!};
@@ -240,7 +240,7 @@ export async function post(request:Request){
         }
         case 'refer':{// «Derivar al admin» (whoever may write the business, in the mode she chose) and its end (admin: close help / give back).
           const account=await lockedAccount(trx,input.accountId);
-          if(input.referred){assertAccountWritable(user,account);await referBusiness(trx,{account,mode:input.mode??'help',note:input.note});return {id:input.accountId};}
+          if(input.referred){assertAccountWritable(user,account);await referBusiness(trx,{account,mode:input.mode??'help',note:input.note,actor:user});return {id:input.accountId};}
           adminOnly('Solo un administrador puede quitar la derivación.');
           assertAccountViewable(user,account);
           await endReferral(trx,{account,actor:user});

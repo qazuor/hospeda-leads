@@ -14,19 +14,24 @@ COMMENT ON COLUMN crm_accounts.referral_mode IS
   'How the business is referred to the admin while referred_to_leandro: help (stays with the seller) or handover (moved to an admin). NULL otherwise.';
 
 -- Existing referrals become «Pedir ayuda», the closest to the old behaviour where the original seller kept the business. The old
--- model had moved the responsible to an admin and kept the seller in referred_original_owner_email: the seller is the responsible
--- again, and the pending automatic tasks the referral had moved to that admin go back to her. Manual and admin-created tasks stay.
--- Merged businesses are skipped (their rows are frozen by crm_active_account_guard). Runs before the trigger below watches the
--- column, so the backfill writes no journal rows.
+-- model had moved the responsible to an admin and kept the seller in referred_original_owner_email. When that seller is still an
+-- active user who accepted her invitation, she is the responsible again and the pending automatic tasks the referral had moved to
+-- that admin go back to her (manual and admin-created tasks stay). Otherwise the responsible does not change. Merged businesses are
+-- skipped (their rows are frozen by crm_active_account_guard). Runs before the trigger below watches the column, so the backfill
+-- writes no journal rows.
 UPDATE crm_tasks t SET assigned_user_email=a.referred_original_owner_email,updated_at=now()
-  FROM crm_accounts a
+  FROM crm_accounts a JOIN users u ON u.email=a.referred_original_owner_email
   WHERE t.account_id=a.id AND a.referred_to_leandro AND a.merged_into_id IS NULL
-    AND a.referred_original_owner_email IS NOT NULL AND a.assigned_user_email IS DISTINCT FROM a.referred_original_owner_email
+    AND a.assigned_user_email IS DISTINCT FROM a.referred_original_owner_email
+    AND u.deactivated_at IS NULL AND EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id=u.id)
     AND t.status='pending' AND t.deleted_at IS NULL AND t.kind IN ('next_contact','retake','sold_followup')
     AND t.assigned_user_email IS NOT DISTINCT FROM a.assigned_user_email;
-UPDATE crm_accounts SET referral_mode='help',assigned_user_email=coalesce(referred_original_owner_email,assigned_user_email)
-  WHERE referred_to_leandro AND merged_into_id IS NULL;
-UPDATE crm_accounts SET referral_mode='help' WHERE referred_to_leandro AND referral_mode IS NULL AND merged_into_id IS NULL;
+UPDATE crm_accounts a SET assigned_user_email=a.referred_original_owner_email
+  FROM users u
+  WHERE u.email=a.referred_original_owner_email AND a.referred_to_leandro AND a.merged_into_id IS NULL
+    AND a.assigned_user_email IS DISTINCT FROM a.referred_original_owner_email
+    AND u.deactivated_at IS NULL AND EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id=u.id);
+UPDATE crm_accounts SET referral_mode='help' WHERE referred_to_leandro AND merged_into_id IS NULL;
 
 -- The business-state journal also records a mode change (help ↔ handover) as `leandro_referral_changed`, with referral_mode in
 -- before/after next to referred_to_leandro. Otherwise identical to migration 068.

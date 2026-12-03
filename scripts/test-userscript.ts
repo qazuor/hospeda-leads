@@ -58,6 +58,14 @@ try{
   assert.equal('leads' in waTemplates||'general' in waTemplates,false,'Contract v2: the WhatsApp models have no managements and no «Sin gestión» scope');assert.equal(waTemplates.defaultPurpose,'resume','A «Contactado» business resumes the conversation by default');assert.equal(waTemplates.purposes.some(p=>p.value==='verification'),false,'«verification» is only for Nuevo');
   const plainMatch=plainBody.matches[0]!;assert.deepEqual({status:plainMatch.status,statusLabel:plainMatch.statusLabel,canContact:plainMatch.canContact,code:plainMatch.code},{status:'contacted',statusLabel:'Contactado',canContact:true,code:`H${account.id}`});
   const colleague=(await (await context(new Request(`http://localhost/_api/userscript/context?code=H${account.id}`,{headers:scripted(otherToken)}))).json() as {matches:CtxMatch[]}).matches[0]!;assert.equal(colleague.canContact,false,'A colleague reads the business but cannot contact it (owner flag)');
+  // Privacy (spec 111): a seller never receives another seller's or the admin's name, only neutral labels.
+  assert.equal(colleague.assignedUserName,'Otro vendedor','another seller is never named to a seller');
+  const adminOwned=await db.insertInto('crmAccounts').values({nombre:`Zz userscript admin ${randomUUID()}`,assignedUserEmail:admin.user.email,status:'contacted',referredToLeandro:true,referralMode:'handover',referredOriginalOwnerEmail:other.user.email}).returning('id').executeTakeFirstOrThrow();
+  const handedBody=await (await context(new Request(`http://localhost/_api/userscript/context?code=H${adminOwned.id}`,{headers:scripted(otherToken)}))).json() as {matches:CtxMatch[]};
+  for(const match of handedBody.matches)assert.equal(match.assignedUserName,'El admin','the admin is «El admin» to a seller');
+  const adminToken=(await (await tokenCreate(session(admin.cookie,{label:'Admin'}))).json() as {token:string}).token;
+  const adminView=(await (await context(new Request(`http://localhost/_api/userscript/context?code=H${account.id}`,{headers:scripted(adminToken)}))).json() as {matches:CtxMatch[]}).matches[0]!;
+  assert.equal(adminView.assignedUserName,'user','an admin reads the responsible\'s name');
  }
  const badgeRun=Math.floor(Math.random()*90000)*10,badgePhone=(n:number)=>'+549355'+String(1000000+badgeRun+n).padStart(7,'0');
  await db.insertInto('crmAccounts').values({nombre:'Zz badge no task '+randomUUID(),ciudad:'Colón',assignedUserEmail:seller.user.email,telefono:badgePhone(1),status:'contacted'}).execute();

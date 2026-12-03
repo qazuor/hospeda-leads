@@ -27,7 +27,7 @@ async function afterResponsibleChange(trx:Transaction<DB>,{before,account,actorE
  * Columns written by a responsible change. A business in «Pedir ayuda» keeps its help with the new seller; a handed-over business
  * («Pasárselo al admin») stops being referred: the admin has decided who works it, and «Devolver al vendedor» no longer applies.
  */
-const responsibleFields=({before,assignedUserEmail}:{before:Selectable<CrmAccounts>;assignedUserEmail:string|null})=>
+export const responsibleFields=({before,assignedUserEmail}:{before:Selectable<CrmAccounts>;assignedUserEmail:string|null})=>
   !before.referredToLeandro?{assignedUserEmail}
   :before.referralMode==='handover'?{assignedUserEmail,referredToLeandro:false,referralMode:null,referredOriginalOwnerEmail:null}
   :{assignedUserEmail,referredOriginalOwnerEmail:assignedUserEmail};

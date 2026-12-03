@@ -30,6 +30,13 @@ export function businessAccessRequestKind({ error }: { error: unknown }): Busine
   return kind === 'transfer' || kind === 'assign' || kind === null ? kind : undefined;
 }
 
+/** The business the 403 is about (the merge target when the record followed a merge); undefined when the server did not say. */
+export function businessAccessAccountId({ error }: { error: unknown }): string | undefined {
+  const body = error instanceof CrmApiError ? error.body as { accountId?: unknown } | undefined : undefined;
+  const id = body && typeof body === 'object' ? body.accountId : undefined;
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : undefined;
+}
+
 /** Request errors with no point in retrying: the business changed or cannot be requested. */
 const TERMINAL_REQUEST_CODES: readonly string[] = ['REQUEST_KIND_CHANGED', 'DO_NOT_CONTACT'];
 

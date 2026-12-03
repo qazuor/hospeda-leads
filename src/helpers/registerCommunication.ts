@@ -81,7 +81,7 @@ export async function registerCommunication(database:Kysely<DB>,{actor,input,tod
   }
   let createdTask:CreatedTask|null=null,saleId:string|null=null;
   if(plan.createSale){
-   const sale=await createPendingSale(trx,{account,previousStatus:plan.previousStatus,sellerEmail:saleOwnerFor({account,actorEmail:actor.email}),actorEmail:actor.email,activityId,today,requestKey:input.requestKey});
+   const sale=await createPendingSale(trx,{account,previousStatus:plan.previousStatus,sellerEmail:await saleOwnerFor(trx,{account,actorEmail:actor.email}),actorEmail:actor.email,activityId,today,requestKey:input.requestKey});
    saleId=sale.saleId;createdTask=sale.task;
   }else if(plan.task){
    createdTask=await createAutomaticTask(trx,{accountId:String(account.id),title:plan.task.title,kind:plan.task.kind,dueDate:plan.task.dueDate,assigneeEmail:owner,actorEmail:actor.email,requestKey:input.requestKey});

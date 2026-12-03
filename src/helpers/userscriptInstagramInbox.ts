@@ -1,4 +1,5 @@
 import {sql,type Kysely,type Transaction} from 'kysely';
+import {scriptOwnerName} from './scriptOwnerName';
 import type {DB} from './schema';
 import {normalizeInstagramUsername} from './instagramChat';
 import {assertAccountViewable} from './crmPermissions';
@@ -30,7 +31,7 @@ export const normalizeInboxDisplayName=(text:string)=>text.normalize('NFC').repl
 /** At most this many learned threads per response (most recently proven first): the list shows far fewer rows. */
 export const INSTAGRAM_INBOX_LIMIT=500;
 
-type AccountRow={id:string;name:string;city:string|null;status:string|null;doNotContact:boolean;assignedUserEmail:string|null;archivedAt:Date|null;ownerName:string|null;perfilInstagram:string|null};
+type AccountRow={id:string;name:string;city:string|null;status:string|null;doNotContact:boolean;assignedUserEmail:string|null;archivedAt:Date|null;ownerName:string|null;ownerRole:string|null;perfilInstagram:string|null};
 
 /** The learned, named threads of `viewer` whose businesses `user` can see, with their badge data; most recently proven first. */
 export async function instagramInboxThreads(e:Executor,{viewer,user}:{viewer:string;user:Actor}):Promise<InstagramInboxThread[]>{
@@ -41,7 +42,7 @@ export async function instagramInboxThreads(e:Executor,{viewer,user}:{viewer:str
  const threads=named.filter(row=>counts.get(normalizeInboxDisplayName(row.displayName))===1).slice(0,INSTAGRAM_INBOX_LIMIT);
  if(!threads.length)return [];
  const patterns=threads.map(thread=>instagramProfilePattern(thread.username));
- const accounts=(await sql<AccountRow>`SELECT a.id::text AS id,a.nombre AS name,a.ciudad AS city,a.status,a.do_not_contact AS "doNotContact",a.assigned_user_email AS "assignedUserEmail",a.archived_at AS "archivedAt",u.display_name AS "ownerName",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.perfil_instagram ~* ANY(${patterns}::text[]) ORDER BY a.id`.execute(e)).rows;
+ const accounts=(await sql<AccountRow>`SELECT a.id::text AS id,a.nombre AS name,a.ciudad AS city,a.status,a.do_not_contact AS "doNotContact",a.assigned_user_email AS "assignedUserEmail",a.archived_at AS "archivedAt",u.display_name AS "ownerName",u.role::text AS "ownerRole",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.perfil_instagram ~* ANY(${patterns}::text[]) ORDER BY a.id`.execute(e)).rows;
  const visible=accounts.filter(row=>{try{assertAccountViewable(user,{assignedUserEmail:row.assignedUserEmail,archivedAt:row.archivedAt,deletedAt:null,mergedIntoId:null});return true;}catch{return false;}});
  const byUsername=new Map<string,AccountRow[]>();
  for(const row of visible){const username=normalizeInstagramUsername(row.perfilInstagram);if(username)byUsername.set(username,[...(byUsername.get(username)??[]),row]);}
@@ -56,7 +57,7 @@ export async function instagramInboxThreads(e:Executor,{viewer,user}:{viewer:str
   const rows=byUsername.get(thread.username)??[];if(!rows.length)continue;
   if(rows.length>1){result.push({username:thread.username,displayName:thread.displayName,badge:{kind:'multiple',businesses:rows.slice(0,10).map(row=>({accountId:row.id,code:`H${row.id}`,name:row.name,statusLabel:statusLabel(row.status)}))}});continue;}
   const row=rows[0]!;
-  result.push({username:thread.username,displayName:thread.displayName,badge:{kind:'single',accountId:row.id,code:`H${row.id}`,name:row.name,city:row.city,statusLabel:statusLabel(row.status),assignedUserName:row.ownerName,doNotContact:row.doNotContact,restricted:restrictions?.rows.some(item=>item.accountId===row.id)??false,nextTask:tasks?.get(row.id)??null}});
+  result.push({username:thread.username,displayName:thread.displayName,badge:{kind:'single',accountId:row.id,code:`H${row.id}`,name:row.name,city:row.city,statusLabel:statusLabel(row.status),assignedUserName:scriptOwnerName({viewer:user,assignedUserEmail:row.assignedUserEmail,ownerName:row.ownerName,ownerRole:row.ownerRole}),doNotContact:row.doNotContact,restricted:restrictions?.rows.some(item=>item.accountId===row.id)??false,nextTask:tasks?.get(row.id)??null}});
  }
  return result;
 }

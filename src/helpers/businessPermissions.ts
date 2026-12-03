@@ -6,7 +6,7 @@
 /** Who acts: email and role. */
 export type PermissionActor = {email:string; role:'admin'|'user'};
 /** Fields of a business the predicates read. */
-export type PermissionAccount = {assignedUserEmail:string|null; referredToLeandro?:unknown; referredOriginalOwnerEmail?:string|null; archivedAt?:unknown; deletedAt?:unknown; mergedIntoId?:unknown; doNotContact?:unknown};
+export type PermissionAccount = {id?:string|number|bigint;assignedUserEmail:string|null; referredToLeandro?:unknown; referredOriginalOwnerEmail?:string|null; archivedAt?:unknown; deletedAt?:unknown; mergedIntoId?:unknown; doNotContact?:unknown};
 
 /**
  * A business is the seller's own when she is its responsible (`assigned_user_email`). A referral never splits ownership (owner decision

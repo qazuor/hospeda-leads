@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 
 export type ReassignmentUser={email:string;displayName:string};
-export type ReassignmentAccount={id:string;status:string;assignedUserEmail:string|null;deletedAt:unknown|null;archivedAt:unknown|null;mergedIntoId:string|null;groupId?:string|null;effectiveSellerEmail?:string|null;referredToLeandro?:boolean;referredOriginalOwnerEmail?:string|null};
+export type ReassignmentAccount={id:string;status:string;assignedUserEmail:string|null;deletedAt:unknown|null;archivedAt:unknown|null;mergedIntoId:string|null;groupId?:string|null;effectiveSellerEmail?:string|null;referredToLeandro?:boolean;referredOriginalOwnerEmail?:string|null;referralMode?:string|null};
 export type ReassignmentMove={accountId:string;fromEmail:string|null;toEmail:string;groupId:string|null};
 export type ReassignmentGroup={groupId:string;accountIds:string[];toEmail:string|null;kind:'anchored'|'together'|'conflict'};
 export type ReassignmentUserSummary=ReassignmentUser&{before:number;locked:number;newBefore:number;newAfter:number;after:number;lockedDeleted:number;lockedByStatus:Record<string,number>};
@@ -28,16 +28,16 @@ export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts
  const units:{accounts:ReassignmentAccount[];groupId:string|null;kind:'anchored'|'together'|'conflict'|null;fixedTo:string|null}[]=[];
  const handled=new Set<string>();
  for(const account of eligible){if(handled.has(account.id))continue;const groupId=account.groupId??null;if(!groupId){units.push({accounts:[account],groupId:null,kind:null,fixedTo:null});handled.add(account.id);continue;}
-  const members=accounts.filter(row=>row.groupId===groupId&&!row.deletedAt&&!row.archivedAt&&!row.mergedIntoId).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
+  const members=accounts.filter(row=>row.groupId===groupId&&!row.deletedAt&&!row.archivedAt&&!row.mergedIntoId&&!(row.referredToLeandro&&row.referralMode==='handover')).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
   const selected=eligibleByGroup.get(groupId)??[];for(const row of selected)handled.add(row.id);
-  const anchors=members.filter(row=>!eligibleIds.has(row.id));const anchorSellers=[...new Set(anchors.map(row=>row.effectiveSellerEmail??(row.referredToLeandro?row.referredOriginalOwnerEmail:row.assignedUserEmail)))];
+  const anchors=members.filter(row=>!eligibleIds.has(row.id));const anchorSellers=[...new Set(anchors.map(row=>row.effectiveSellerEmail??row.assignedUserEmail))];
   if(anchors.length){const conflict=anchorSellers.length>1, candidate=conflict?null:anchorSellers[0]??null, invalidTarget=!!candidate&&!activeAssignableEmails.has(candidate),toEmail=conflict||invalidTarget?null:candidate;groups.push({groupId,accountIds:members.map(row=>row.id),toEmail,kind:conflict||invalidTarget?'conflict':'anchored'});units.push({accounts:selected,groupId,kind:conflict||invalidTarget?'conflict':'anchored',fixedTo:toEmail});}
   else{groups.push({groupId,accountIds:members.map(row=>row.id),toEmail:null,kind:'together'});units.push({accounts:selected,groupId,kind:'together',fixedTo:null});}
  }
  units.sort((a,b)=>BigInt(a.accounts[0]?.id??'0')<BigInt(b.accounts[0]?.id??'0')?-1:BigInt(a.accounts[0]?.id??'0')>BigInt(b.accounts[0]?.id??'0')?1:0);
  for(const unit of units){if(unit.kind==='conflict'){for(const account of unit.accounts){const current=account.assignedUserEmail;if(current&&newAfter.has(current)){newAfter.set(current,(newAfter.get(current)??0)+1);totals.set(current,(totals.get(current)??0)+1);}}continue;}if(unit.kind==='anchored'){
    if(!recipients.length)continue;
-   const target=unit.fixedTo;for(const account of unit.accounts){const effective=account.effectiveSellerEmail??(account.referredToLeandro?account.referredOriginalOwnerEmail:account.assignedUserEmail);if(target&&target!==effective)moves.push({accountId:account.id,fromEmail:account.assignedUserEmail,toEmail:target,groupId:unit.groupId});if(target){newAfter.set(target,(newAfter.get(target)??0)+1);totals.set(target,(totals.get(target)??0)+1);}}
+   const target=unit.fixedTo;for(const account of unit.accounts){const effective=account.effectiveSellerEmail??account.assignedUserEmail;if(target&&target!==effective)moves.push({accountId:account.id,fromEmail:account.assignedUserEmail,toEmail:target,groupId:unit.groupId});if(target){newAfter.set(target,(newAfter.get(target)??0)+1);totals.set(target,(totals.get(target)??0)+1);}}
    const group=groups.find(row=>row.groupId===unit.groupId);if(group)group.toEmail=target;continue;
   }
   const account=unit.accounts[0];if(!account)continue;

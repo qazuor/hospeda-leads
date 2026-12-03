@@ -93,11 +93,12 @@ export function assertCanRecordDoNotContact(user:Actor, account:AccountAccess, d
 /** Spec 111 matrix («Ver ficha»): a seller opens only her own businesses (also archived / No contactar, read-only); admins open every live one. */
 export function assertBusinessVisible(user:Actor, account:AccountAccess):void {
   // Review of ac1001ca: a live business that is not hers (archived ones included) answers with its access code and the request the server
-  // expects (`requestKind`, null for No contactar, which cannot be requested), so the screen never offers a request that would fail.
+  // expects (`requestKind`, null for No contactar and merged businesses, which cannot be requested) and the business it is about
+  // (`accountId`: the merge target when the record resolved one), so a request never goes to a merged id, so the screen never offers a request that would fail.
   if(user.role!=='admin'&&!account.deletedAt&&!isOwnBusiness(user,account)){
-    const requestKind=account.doNotContact?null:expectedRequestKind({account});
-    if(!account.assignedUserEmail)throw new CrmForbidden(BUSINESS_UNASSIGNED_MESSAGE,'BUSINESS_UNASSIGNED',{requestKind});
-    throw new CrmForbidden(BUSINESS_OTHER_SELLER_MESSAGE,'BUSINESS_OTHER_SELLER',{requestKind});
+    const requestKind=account.doNotContact||account.mergedIntoId?null:expectedRequestKind({account});
+    if(!account.assignedUserEmail)throw new CrmForbidden(BUSINESS_UNASSIGNED_MESSAGE,'BUSINESS_UNASSIGNED',{requestKind,...(account.id!=null?{accountId:String(account.id)}:{})});
+    throw new CrmForbidden(BUSINESS_OTHER_SELLER_MESSAGE,'BUSINESS_OTHER_SELLER',{requestKind,...(account.id!=null?{accountId:String(account.id)}:{})});
   }
   assertAccountViewable(user,account);
 }

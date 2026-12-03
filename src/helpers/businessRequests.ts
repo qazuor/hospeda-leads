@@ -9,7 +9,6 @@ import {DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check.schem
 import {storedNewBusinessSchema,type NewBusinessDraft} from '../endpoints/business_requests.schema';
 import {createAccount} from '../endpoints/commercial';
 import {findSimilarBusinesses} from './businessDuplicates';
-import {isBlockingDuplicate} from './businessDuplicateMatch';
 import {markNotDuplicates} from './businessNotDuplicates';
 
 /**
@@ -107,10 +106,9 @@ async function approveNewBusinessRequest(trx:Trx,{actor,request}:{actor:Actor&{i
  const draft=requestDraft({request});
  const requester=await trx.selectFrom('users').select(['deactivatedAt']).where('email','=',request.requesterEmail).executeTakeFirst();
  if(!requester||requester.deactivatedAt)throw new WorkflowError('Quien pidió el negocio ya no está activo.',409,'REQUESTER_INACTIVE');
- // Owner decision 2026-12-02: the businesses it was confused with stop showing as its duplicates. The request stores the blocker; the
- // other blocking matches found now (before the new business exists) are added.
- const {candidates}=await findSimilarBusinesses(trx,{name:draft.nombre,phones:[draft.telefono,draft.whatsapp],instagram:draft.perfilInstagram,city:draft.ciudad,actor});
- const confused=[String(request.accountId),...candidates.filter(candidate=>isBlockingDuplicate({candidate,city:draft.ciudad})).map(candidate=>candidate.id)];
+ // Owner decision 2026-12-02: the business the admin saw it confused with (the blocker stored on the request) stops showing as its
+ // duplicate. Matches that appear only now are not marked: the admin did not review them.
+ const confused=[String(request.accountId)];
  const created=await createAccount(trx,actor,{action:'account_save',nombre:draft.nombre,rubro:draft.rubro,ciudad:draft.ciudad,telefono:draft.telefono??null,whatsapp:draft.whatsapp??null,perfilInstagram:draft.perfilInstagram??null,
   ...(draft.personName?{personName:draft.personName,...(draft.personRole?{personRole:draft.personRole}:{})}:{}),
   assignedUserEmail:request.requesterEmail,confirmDuplicate:true,...(request.requestKey?{requestKey:request.requestKey}:{})});

@@ -1,3 +1,5 @@
+import {responsibleFields} from '../helpers/updateBusinessFields';
+import {reassignPendingTasks} from '../helpers/businessWorkflow';
 import {setWorkActor} from "../helpers/workAudit";
 import {lockAccounts} from "../helpers/crmPermissions";
 import { createHash, randomBytes } from "node:crypto";
@@ -339,8 +341,15 @@ export async function handle(request:Request){
           const recipient=await trx.selectFrom('users').select(['id','email','displayName']).where('id','=',input.reassignToUserId!).where('deactivatedAt','is',null).forUpdate().executeTakeFirst();
           if(!recipient||recipient.id===target.id)return {error:'Elegí otro usuario activo para recibir las asignaciones.',status:409};
           const actor=await trx.selectFrom('users').select('displayName').where('id','=',user.id).executeTakeFirst();
-          const accounts=await trx.selectFrom('crmAccounts').select(['id','assignedUserEmail']).where('assignedUserEmail','=',target.email).where('deletedAt','is',null).where('archivedAt','is',null).where('mergedIntoId','is',null).forUpdate().execute();
-          await trx.updateTable('crmAccounts').set({assignedUserEmail:recipient.email,updatedAt:new Date()}).where('assignedUserEmail','=',target.email).where('deletedAt','is',null).where('archivedAt','is',null).where('mergedIntoId','is',null).execute();
+          const accounts=await trx.selectFrom('crmAccounts').selectAll().where('assignedUserEmail','=',target.email).where('deletedAt','is',null).where('archivedAt','is',null).where('mergedIntoId','is',null).orderBy('id').forUpdate().execute();
+          // Owner decision 2026-12-02: the same responsible change as the record (a handover ends, a help referral follows the new seller)
+          // and every pending task the deactivated user held on the business moves with it.
+          for(const before of accounts){
+           await trx.updateTable('crmAccounts').set({...responsibleFields({before,assignedUserEmail:recipient.email}),updatedAt:new Date()}).where('id','=',String(before.id)).execute();
+           await reassignPendingTasks(trx,{accountId:String(before.id),fromEmail:target.email,toEmail:recipient.email});
+          }
+          // A referral handed over by the deactivated user goes back to the receiver when the admin gives it back.
+          await trx.updateTable('crmAccounts').set({referredOriginalOwnerEmail:recipient.email,updatedAt:new Date()}).where('referredOriginalOwnerEmail','=',target.email).where('referredToLeandro','=',true).where('mergedIntoId','is',null).execute();
           if(accounts.length)await trx.insertInto('crmCommercialJournal').values(accounts.map(a=>({accountId:a.id,contactId:null,action:'business_assignment_rebalanced',actorEmail:user.email,actorName:actor?.displayName??user.displayName,metadata:sql`${JSON.stringify({before:{assignedUserEmail:target.email},after:{assignedUserEmail:recipient.email},reason:'user_deactivated'})}::text::jsonb`}))).execute();
           await sql`UPDATE crm_tasks SET assigned_user_email=${recipient.email},updated_at=now() WHERE assigned_user_email=${target.email} AND deleted_at IS NULL AND status='pending'`.execute(trx);
         }
