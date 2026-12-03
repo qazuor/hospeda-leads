@@ -4,7 +4,7 @@ import {db} from '../helpers/db';
 import {config} from '../server/mcp/config';
 import {missingGrants,readerPing} from '../server/mcp/data';
 import {logLine} from '../server/observability';
-import {scope} from '../server/mcp/config';
+import {scope,writeScope} from '../server/mcp/config';
 import {sql} from 'kysely';
 import {errorResponse} from '../helpers/errorResponse';
 type DiagnosticDeps={session?:typeof getServerUserSession;getConfig?:typeof config;getMissingGrants?:typeof missingGrants;readerPing?:typeof readerPing;lastIssued?:()=>Promise<string|null>};
@@ -17,6 +17,6 @@ export async function handle(request:Request,deps:DiagnosticDeps={}){
   if(cfg){try{const grants=await getGrants(cfg);missingTables=grants.filter(grant=>!grant.startsWith('excessive_grant:'));excessiveGrants=grants.filter(grant=>grant.startsWith('excessive_grant:'));if(grants.length)readerConnection='grants_incomplete';else{await ping(cfg);readerConnection='ok';}}catch(error){readerConnection=(error as {code?:string})?.code==='MCP_READER_UNSAFE'?'unsafe_role':'unreachable';logLine('error',{event:'mcp_diagnostic_reader_error',code:readerConnection==='unsafe_role'?'unsafe_role':'db_error'});}}
   let latest:string|null=null;try{latest=deps.lastIssued?await deps.lastIssued():(await sql<{value:string}>`SELECT value FROM app_settings WHERE key='crm_mcp_last_token_issued_at'`.execute(db)).rows[0]?.value??null;}catch{logLine('error',{event:'mcp_diagnostic_credentials_error',code:'db_error'});}
   const redirectUri=process.env.CRM_MCP_REDIRECT_URIS?.split(',')[0]??'https://chatgpt.com/connector_platform_oauth_redirect';
-  return new Response(superjson.stringify({enabled,configOk:!!cfg,configProblem,grantsComplete:enabled&&readerConnection==='ok'&&!missingTables.length&&!excessiveGrants.length,missingTables,excessiveGrants,readerConnection,lastTokenIssuedAt:latest,url:(cfg?.origin??'http://localhost')+'/mcp',clientId:cfg?.clientId??null,redirectUri,scopes:[scope,'offline_access']}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+  return new Response(superjson.stringify({enabled,configOk:!!cfg,configProblem,grantsComplete:enabled&&readerConnection==='ok'&&!missingTables.length&&!excessiveGrants.length,missingTables,excessiveGrants,readerConnection,lastTokenIssuedAt:latest,url:(cfg?.origin??'http://localhost')+'/mcp',clientId:cfg?.clientId??null,redirectUri,scopes:[scope,...(cfg?.writeEnabled?[writeScope]:[]),'offline_access'],writeEnabled:!!cfg?.writeEnabled}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
  }catch(error){return errorResponse(error);}
 }
