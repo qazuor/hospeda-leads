@@ -4,7 +4,8 @@ import type {DB} from './schema';
 export type AccountClassification={tipo:string;subtipo:string|null};
 type PreviousClassification={tipo:string|null;subtipo:string|null};
 type Executor=Kysely<DB>|Transaction<DB>;
-type Actor={email:string;displayName:string};
+/** `via:'mcp'` (spec 112 D8) is copied into the journal metadata. */
+type Actor={email:string;displayName:string;via?:'mcp'};
 
 export function normalizeClassifications({pairs}:{pairs:readonly AccountClassification[]}):AccountClassification[]{
  const seen=new Set<string>(),normalized:AccountClassification[]=[];
@@ -50,5 +51,5 @@ export async function setAccountClassifications({trx,accountId,pairs,actor,reaso
  if(removed.length)await trx.deleteFrom('crmAccountClassifications').where('id','in',removed).execute();
  if(added.length)await trx.insertInto('crmAccountClassifications').values(added.map(pair=>({accountId,tipo:pair.tipo,subtipo:pair.subtipo,createdBy:actor.email}))).execute();
  await trx.updateTable('crmAccounts').set({tipo:display?.tipo??null,subtipo:display?.subtipo??null,updatedAt:new Date()}).where('id','=',accountId).execute();
- await trx.insertInto('crmCommercialJournal').values({accountId,contactId:null,action:'account_classifications_changed',actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before:previous,after:normalized,reason})}::text::jsonb`}).execute();
+ await trx.insertInto('crmCommercialJournal').values({accountId,contactId:null,action:'account_classifications_changed',actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before:previous,after:normalized,reason,...(actor.via?{via:actor.via}:{})})}::text::jsonb`}).execute();
 }
