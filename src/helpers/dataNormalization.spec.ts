@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {normalizeField,comparisonName,matchAccounts,phoneSignificantKeys,phoneNationalKeys,strictComparisonName} from './dataNormalization';
+import {duplicateAccountPairs,normalizeField,comparisonName,matchAccounts,phoneSignificantKeys,phoneNationalKeys,strictComparisonName} from './dataNormalization';
 describe('conservative normalization',()=>{
  it('compares names without changing originals',()=>{expect(comparisonName('  Cabañas   Lihuén ')).toBe('cabanas lihuen');expect(normalizeField('nombre',' Lihuén ').original).toBe(' Lihuén ');});
  it('handles international and Argentine national phones without inventing mobile markers',()=>{expect(normalizeField('telefono','+54 9 3442 12-3456').normalized).toBe('+5493442123456');expect(normalizeField('telefono','03442 123456').normalized).toBe('+543442123456');expect(normalizeField('telefono','3442 15 123456').validity).toBe('ambiguous');expect(normalizeField('telefono','123456').normalized).toBeNull();expect(normalizeField('telefono','123456 / 987654').validity).toBe('ambiguous');});
@@ -40,5 +40,26 @@ describe('conservative normalization',()=>{
   const two={...row,telefono:'03447 412345',whatsapp:'+54 9 3447 15-555666'};
   expect(matchAccounts({nombre:'X',whatsapp:'3447 15 555666'},[two],{similarPhone:true})[0].reasons).toContain('Teléfono compartido');
   expect(matchAccounts({nombre:'X',telefono:'55566600'},[two],{similarPhone:true})[0]?.reasons??[]).not.toContain('Teléfono compartido');
+ });
+});
+describe('duplicateAccountPairs (smoke 3 M2)',()=>{
+ const row=(id:string,over:Partial<Parameters<typeof duplicateAccountPairs>[0][number]>={})=>({id,nombre:'Negocio '+id,ciudad:'Ciudad '+id,telefono:null,email:null,sitioWeb:null,whatsapp:null,perfilInstagram:null,updatedAt:new Date('2026-12-01T12:00:00Z'),...over});
+ it('pairs two businesses that share a WhatsApp',()=>{
+  const pairs=duplicateAccountPairs([row('1',{whatsapp:'+54 9 3442 12-3456'}),row('2',{whatsapp:'3442 123456'})]);
+  expect(pairs).toHaveLength(1);
+  expect(pairs[0]!.match.reasons.some(r=>/compartido/.test(r))).toBe(true);
+ });
+ it('cross-matches a WhatsApp with another business generic phone',()=>{
+  const pairs=duplicateAccountPairs([row('1',{whatsapp:'+5493442123456'}),row('2',{telefono:'03442 123456'})]);
+  expect(pairs).toHaveLength(1);
+  expect(pairs[0]!.match.reasons).toContain('Teléfono compartido');
+ });
+ it('pairs two businesses with the same Instagram username in different spellings',()=>{
+  const pairs=duplicateAccountPairs([row('1',{perfilInstagram:'https://www.instagram.com/Cabanas.Sol/'}),row('2',{perfilInstagram:'@cabanas.sol'})]);
+  expect(pairs).toHaveLength(1);
+  expect(pairs[0]!.match.reasons).toContain('Instagram compartido');
+ });
+ it('does not pair unrelated businesses',()=>{
+  expect(duplicateAccountPairs([row('1',{whatsapp:'+5493442123456',perfilInstagram:'@uno'}),row('2',{telefono:'03442 999999',perfilInstagram:'@dos'})])).toHaveLength(0);
  });
 });

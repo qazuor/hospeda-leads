@@ -1,18 +1,23 @@
-import {assertActiveAssignee} from './activeAssignee';
+import {plural} from '../content/vocabulary';
+import type {BusinessStatus} from './businessStatus';
+import {businessCode,setStateChangeOrigin} from './businessWorkflow';
+import {createNotice} from './notices';
+import {activeAssigneeOrNull,assertActiveAssignee} from './activeAssignee';
 import {cancelRecontactTaskFor} from './recontactTask';
-import {assertAccountWritable,assertLeadAccess,lockAccounts} from './crmPermissions';
+import {assertAccountWritable,lockAccounts} from './crmPermissions';
 import {createHash,randomUUID} from 'node:crypto';
 import {sql,type Transaction,type Kysely} from 'kysely';
 import {z} from 'zod';
 import type {DB} from './schema';
 import {classificationErrors,classificationListErrors,normalizeClassifications,setAccountClassifications,type AccountClassification} from './accountClassification';
 import {findNewDncBlocker,DNC_DUPLICATE_MESSAGE} from '../endpoints/business_duplicate_check';
-import {businessImportFields,legacyBusinessFields,accountExtraFields,businessFields,importFields,normalizeField,matchAccounts,dataFieldLabels} from './dataNormalization';
+import {businessImportFields,accountExtraFields,businessFields,normalizeField,matchAccounts,dataFieldLabels} from './dataNormalization';
 import {qualityMutation,type QualityMutation,type ReviewRow,type ImportResult} from '../endpoints/dataQuality.schema';
 import {setWorkActor} from './workAudit';
 import type {User} from './User';
-import {loadSellerGroups,effectiveSellerEmail,isActiveSellerGroupMember} from './accountSellerGroups';
+import {loadSellerGroups,effectiveSellerEmail,isGroupSellerMember} from './accountSellerGroups';
 import {parseClassificationImport} from './classificationImport';
+import {mergeSelectionsWithDefaults} from './mergeSelections';
 export class QualityForbidden extends Error{}
 export class QualityConflict extends Error{}
 export class QualityValidation extends Error{}
@@ -32,7 +37,7 @@ export async function reviewRows(database:Kysely<DB>,values:Record<string,string
   if(!row.nombre?.trim())errors.push('Nombre obligatorio');
   if(mode==='business'){
    const unsupported=Object.keys(row).filter(f=>row[f].trim()&&!(businessImportFields as readonly string[]).includes(f));
-   if(unsupported.length)errors.push('Solo negocios: quitá los campos de gestión '+unsupported.join(', '));
+   if(unsupported.length)errors.push('Solo negocios: quitá las columnas que no son del negocio: '+unsupported.join(', '));
    if(row.tipo?.trim()&&row.verticales?.trim())errors.push('No combines tipo y verticales en la misma fila.');
    const pairs=normalizeClassifications({pairs:parseClassificationImport(row.verticales,row.tipo,row.subtipo)});
    if(pairs.length>8)errors.push('Un negocio puede tener como máximo 8 verticales.');else for(const pair of pairs)errors.push(...await classificationErrors(database,pair.tipo,pair.subtipo));
@@ -54,10 +59,10 @@ export async function reviewRows(database:Kysely<DB>,values:Record<string,string
  for(const row of rows)for(const other of rows){if(other.index>=row.index)break;const matches=matchAccounts(row.values,[{id:String(other.index),nombre:other.values.nombre??'',ciudad:other.values.ciudad??null,telefono:other.values.telefono??null,email:other.values.email??null,sitioWeb:other.values.sitioWeb??null,direccion:other.values.direccion??null,whatsapp:other.values.whatsapp??null,perfilInstagram:other.values.perfilInstagram??null,perfilFacebook:other.values.perfilFacebook??null,updatedAt:new Date(0)}]);if(matches.length){row.withinBatch.push(other.index);other.withinBatch.push(row.index);}}
  return rows;
 }
-async function evidence(trx:Transaction<DB>,accountId:string,fields:Record<string,string>,user:User,source:{source:string;sourceUrl?:string|null;obtainedAt?:string|null},batchId:string|null,leadId:string|null=null){
+async function evidence(trx:Transaction<DB>,accountId:string,fields:Record<string,string>,user:User,source:{source:string;sourceUrl?:string|null;obtainedAt?:string|null},batchId:string|null){
  for(const [field,value] of Object.entries(fields)){
   if(!value.trim())continue;const n=normalizeField(field,value);
-  await trx.insertInto('crmDataEvidence').values({accountId,originalAccountId:accountId,leadId:(leadId?(legacyBusinessFields as readonly string[]).includes(field):(businessFields as readonly string[]).includes(field))?null:leadId,field,originalValue:value,normalizedValue:n.normalized,source:source.source,sourceUrl:source.sourceUrl??null,obtainedAt:source.obtainedAt??null,verifiedAt:null,validity:n.validity,observations:n.observations,batchId,actorEmail:user.email}).execute();
+  await trx.insertInto('crmDataEvidence').values({accountId,originalAccountId:accountId,field,originalValue:value,normalizedValue:n.normalized,source:source.source,sourceUrl:source.sourceUrl??null,obtainedAt:source.obtainedAt??null,verifiedAt:null,validity:n.validity,observations:n.observations,batchId,actorEmail:user.email}).execute();
  }
 }
 async function snapshot(database:Kysely<DB>,sourceId:string,destinationId:string){
@@ -65,13 +70,11 @@ async function snapshot(database:Kysely<DB>,sourceId:string,destinationId:string
  const relations:Record<string,unknown[] >={};
  relations.sellerGroupMembers=(await sql`SELECT m.group_id,m.account_id,m.added_at,m.added_by FROM crm_account_seller_group_members m WHERE m.group_id IN (SELECT group_id FROM crm_account_seller_group_members WHERE account_id IN (${sourceId}::bigint,${destinationId}::bigint)) ORDER BY m.group_id,m.account_id`.execute(database)).rows;
  relations.classifications=await database.selectFrom('crmAccountClassifications').selectAll().where('accountId','in',[sourceId,destinationId]).orderBy('accountId').orderBy('id').execute();
- for(const table of ['leads','crmContacts','crmTasks','crmActivities','crmDataEvidence','crmCommercialJournal','leadJournal','crmWorkJournal'] as const)relations[table]=await database.selectFrom(table).selectAll().where('accountId','in',[sourceId,destinationId]).orderBy('id').execute();
+ for(const table of ['crmContacts','crmTasks','crmActivities','crmDataEvidence','crmCommercialJournal','crmWorkJournal','crmAccountNotes','crmAccountSales','crmAccountReports','crmBusinessRequests'] as const)relations[table]=await database.selectFrom(table).selectAll().where('accountId','in',[sourceId,destinationId]).orderBy('id').execute();
  // These tables are intentionally queried using SQL: generated schema predates phase 3.
- for(const table of ['crm_pipeline_events','crm_objections','crm_messages','crm_contact_restrictions','crm_communication_responses','crm_communication_response_corrections','crm_communication_interaction_corrections','crm_communication_journal','crm_documents','crm_document_links','crm_auto_registrations','crm_sales_material_shares'])relations[table]=(await sql`SELECT * FROM ${sql.table(table)} WHERE account_id IN (${sourceId}::bigint,${destinationId}::bigint) ORDER BY id`.execute(database)).rows;
+ for(const table of ['crm_messages','crm_inbound_messages','crm_contact_restrictions','crm_communication_responses','crm_communication_response_corrections','crm_communication_interaction_corrections','crm_communication_journal','crm_documents','crm_document_links','crm_auto_registrations','crm_sales_material_shares'])relations[table]=(await sql`SELECT * FROM ${sql.table(table)} WHERE account_id IN (${sourceId}::bigint,${destinationId}::bigint) ORDER BY id`.execute(database)).rows;
  const documentIds=(relations.crm_documents as Array<{id:string}>).map(d=>d.id);
  if(documentIds.length)relations.crmDocumentVersions=(await sql`SELECT to_jsonb(v)-'file_data' AS metadata FROM crm_document_versions v WHERE document_id IN (${sql.join(documentIds.map(id=>sql`${id}::uuid`))}) ORDER BY id`.execute(database)).rows;
- const leads=relations.leads as Array<{id:string}>;
- if(leads.length){relations.leadNotes=await database.selectFrom('leadNotes').selectAll().where('leadId','in',leads.map(l=>l.id)).orderBy('id').execute();relations.emailOutbox=await database.selectFrom('emailOutbox').selectAll().where('leadId','in',leads.map(l=>l.id)).orderBy('id').execute();}
  return {accounts,relations};
 }
 export async function mergePreview(database:Kysely<DB>,sourceId:string,destinationId:string){
@@ -81,11 +84,11 @@ export async function mergePreview(database:Kysely<DB>,sourceId:string,destinati
  if(!source||!destination||source.mergedIntoId||destination.mergedIntoId||source.deletedAt||destination.deletedAt)throw new QualityConflict('El negocio ya fue fusionado o no existe.');
  const groups=await loadSellerGroups({trx:database,accountIds:[sourceId,destinationId]}), sourceGroup=groups.find(g=>g.members.some(m=>m.id===sourceId)), destinationGroup=groups.find(g=>g.members.some(m=>m.id===destinationId));
  if(sourceGroup&&destinationGroup&&sourceGroup.groupId!==destinationGroup.groupId)throw new QualityConflict('Estos negocios están vinculados con otros. Igualá el vendedor o desvinculalos antes de fusionar.');
- if(sourceGroup&&!destinationGroup){const active=sourceGroup.members.filter(isActiveSellerGroupMember),sellers=[...new Set(active.map(effectiveSellerEmail))];if(sellers.length>1||(sellers.length===1&&effectiveSellerEmail({...destination,referredToLeandro:destination.referredToLeandro,referredOriginalOwnerEmail:destination.referredOriginalOwnerEmail,assignedUserEmail:destination.assignedUserEmail})!==sellers[0]))throw new QualityConflict('Estos negocios están vinculados con otros. Igualá el vendedor o desvinculalos antes de fusionar.');}
+ if(sourceGroup&&!destinationGroup){const active=sourceGroup.members.filter(isGroupSellerMember),sellers=[...new Set(active.map(effectiveSellerEmail))];if(sellers.length>1||(sellers.length===1&&destination.assignedUserEmail!==sellers[0]))throw new QualityConflict('Estos negocios están vinculados con otros. Igualá el vendedor o desvinculalos antes de fusionar.');}
  const resultingSellerGroup=sourceGroup?{groupId:sourceGroup.groupId,members:sourceGroup.members.filter(m=>!destinationGroup||m.id!==sourceId).map(m=>!destinationGroup&&m.id===sourceId?{...m,id:destinationId,nombre:destination.nombre}:m),destinationTakesSourcePlace:!destinationGroup}:null;
  const dates=[source.clientSince,destination.clientSince].filter((d):d is Date=>!!d).sort((a,b)=>a.getTime()-b.getTime());
  const classifications=data.relations.classifications as Array<{accountId:string;tipo:string;subtipo:string|null}>;const classified={source:classifications.filter(r=>r.accountId===sourceId).map(({tipo,subtipo})=>({tipo,subtipo})),destination:classifications.filter(r=>r.accountId===destinationId).map(({tipo,subtipo})=>({tipo,subtipo}))};const union=normalizeClassifications({pairs:[...classified.destination,...classified.source]});if(union.length>8)throw new QualityValidation('El negocio fusionado tendría más de 8 verticales. Quitá alguna antes de fusionar.');
- return {source,destination,classificationPairs:union,token:digest(data),counts:Object.fromEntries(Object.entries(data.relations).map(([k,v])=>[k,v.length])),policy:{doNotContact:source.doNotContact||destination.doNotContact,commercialStatus:source.commercialStatus==='client'||destination.commercialStatus==='client'?'client':'prospect',clientSince:dates[0]?.toISOString()??null},sellerGroup:resultingSellerGroup,snapshot:data};
+ return {source,destination,classificationPairs:union,token:digest(data),counts:Object.fromEntries(Object.entries(data.relations).map(([k,v])=>[k,v.length])),policy:{doNotContact:source.doNotContact||destination.doNotContact,/** Spec 111: the status is the source of truth; a client on either side keeps the survivor a client, otherwise it keeps its own status. */status:(source.status==='client'||destination.status==='client'?'client':destination.status) as BusinessStatus,commercialStatus:source.status==='client'||destination.status==='client'?'client':'prospect',clientSince:dates[0]?.toISOString()??null},sellerGroup:resultingSellerGroup,snapshot:data};
 }
 export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user:User,policy?:{businessCreateOnly:true}){
  const input=qualityMutation.parse(raw);
@@ -98,7 +101,7 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
  return database.transaction().execute(async trx=>{
   await setWorkActor(trx,user);
   if(input.action==='import_preview'){
-   if(input.mode!=='business')throw new QualityConflict('La importación con gestión inicial está deshabilitada. Importá solo negocios e iniciá cada gestión explícitamente.');
+   if(input.mode!=='business')throw new QualityConflict('La importación solo crea negocios. Volvé a importar el archivo en modo Solo negocios.');
    if(input.obtainedAt&&new Date(input.obtainedAt)>new Date())throw new QualityValidation('Fecha de obtención futura.');
    const config=await qualityConfig(trx);if(input.rows.length>config.maxRows||Buffer.byteLength(JSON.stringify(input.rows))>config.maxFileBytes)throw new QualityValidation('El lote supera los límites configurados.');
    if(user.role!=='admin'&&input.rows.some(r=>r.asignadoA?.trim()))throw new QualityForbidden('Solo admin importa responsables.');
@@ -115,10 +118,10 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    if(policy&&(batch.mode!=='business'||batch.ownerEmail!==user.email))throw new QualityForbidden('Lote no autorizado para esta clave.');
    if(batch.ownerEmail!==user.email&&user.role!=='admin')throw new QualityForbidden('Lote de otro usuario.');
    if(batch.status==='completed')return batch.result;
-   if(batch.mode!=='business')throw new QualityConflict('Este lote histórico crearía gestiones automáticamente. Volvé a importar el archivo en modo Solo negocios.');
+   if(batch.mode!=='business')throw new QualityConflict('Este lote histórico usa un modo de importación que ya no existe. Volvé a importar el archivo en modo Solo negocios.');
    // Bounded manual imports serialize against writers to recheck duplicates and previews safely: duplicate detection must also block
    // concurrent INSERTs into crm_accounts, which row locks cannot do, so this path keeps the table lock.
-   await sql`LOCK TABLE crm_accounts, leads IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
+   await sql`LOCK TABLE crm_accounts IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
    const values=z.array(z.record(z.string())).parse(batch.rows);const review=await reviewRows(trx,values,batch.mode);
    if(policy&&(values.length>30||values.some(r=>r.asignadoA?.trim())))throw new QualityForbidden('Solo negocios sin asignación, hasta 30 filas.');
    if(input.decisions.length!==review.length||new Set(input.decisions.map(d=>d.index)).size!==review.length||input.decisions.some(d=>d.index>=review.length))throw new QualityValidation('Revisá todas las filas una sola vez.');
@@ -157,7 +160,8 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
      const existingPairs=await trx.selectFrom('crmAccountClassifications').select(['tipo','subtipo']).where('accountId','=',d.targetId).execute();
      const pairErrors=await classificationListErrors({db:trx,pairs:[...existingPairs,...incoming],previous:existingPairs});if(pairErrors.length)throw new QualityValidation(pairErrors.join(' '));
      const cleanFields=Object.fromEntries(Object.entries(fields).filter(([f])=>!['tipo','subtipo','verticales'].includes(f)));
-     const after=await trx.updateTable('crmAccounts').set({...cleanFields,updatedAt:new Date()}).where('id','=',d.targetId).returningAll().executeTakeFirstOrThrow();
+     await setStateChangeOrigin(trx,{origin:'system',cause:'merge'});
+   const after=await trx.updateTable('crmAccounts').set({...cleanFields,updatedAt:new Date()}).where('id','=',d.targetId).returningAll().executeTakeFirstOrThrow();
      try{await setAccountClassifications({trx,accountId:d.targetId,pairs:[...existingPairs,...incoming],actor:user,reason:'import'});}catch(error){throw new QualityValidation(error instanceof Error?error.message:'Clasificación inválida.');}
      await evidence(trx,d.targetId,Object.fromEntries(Object.entries(fields).filter(([field])=>field!=='verticales')),user,{source:batch.source,sourceUrl:batch.sourceUrl,obtainedAt:batch.obtainedAt?.toISOString()},batch.id);
      await trx.insertInto('crmCommercialJournal').values({accountId:d.targetId,action:'import_updated',actorEmail:user.email,actorName:user.displayName,metadata:json({before:account,after,batchId:batch.id})}).execute();
@@ -169,7 +173,7 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
   }
   if(input.action==='merge_confirm'){
    // Freeze all affected relationships, including legacy writers and JSON contact references.
-   await sql`LOCK TABLE crm_accounts,leads,crm_contacts,crm_tasks,crm_activities,crm_objections,crm_pipeline_events,crm_data_evidence,crm_commercial_journal,lead_journal,crm_work_journal,lead_notes,email_outbox,crm_messages,crm_contact_restrictions,crm_communication_responses,crm_communication_response_corrections,crm_communication_interaction_corrections,crm_communication_journal,crm_documents,crm_document_links,crm_document_versions,crm_sales_material_shares IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
+   await sql`LOCK TABLE crm_accounts,crm_contacts,crm_tasks,crm_activities,crm_data_evidence,crm_commercial_journal,crm_work_journal,crm_account_notes,crm_account_sales,crm_account_reports,crm_business_requests,crm_task_postponements,crm_notices,crm_communication_reads,crm_inbound_messages,crm_messages,crm_contact_restrictions,crm_communication_responses,crm_communication_response_corrections,crm_communication_interaction_corrections,crm_communication_journal,crm_documents,crm_document_links,crm_document_versions,crm_sales_material_shares IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
    // Merges keep the table lock (it excludes communication/resource writers, which take ROW EXCLUSIVE first) and also take both business rows, like every per-account writer.
    const groupAccounts=await sql<{id:string}>`SELECT DISTINCT member.account_id::text id FROM crm_account_seller_group_members member WHERE member.group_id IN (SELECT group_id FROM crm_account_seller_group_members WHERE account_id IN (${input.sourceId}::bigint,${input.destinationId}::bigint))`.execute(trx);
    const lockedIds=[input.sourceId,input.destinationId,...groupAccounts.rows.map(r=>r.id)];
@@ -178,8 +182,9 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    if(latestIds.rows.some(r=>!lockedIds.includes(r.id)))throw new QualityConflict('Cambió el negocio o sus relaciones. Revisá un nuevo preview antes de fusionar.');
    const p=await mergePreview(trx,input.sourceId,input.destinationId);
    if(p.token!==input.token)throw new QualityConflict('Cambió el negocio o sus relaciones. Revisá un nuevo preview antes de fusionar.');
-   if(businessFields.some(f=>!['tipo','subtipo'].includes(f)&&!input.selections[f]))throw new QualityValidation('Elegí el valor de cada campo.');
-   const fields=Object.fromEntries(businessFields.filter(f=>!['tipo','subtipo'].includes(f)).map(f=>[f,p[input.selections[f]!][f]]));
+   const selections=mergeSelectionsWithDefaults({selections:input.selections});
+   if(businessFields.some(f=>!['tipo','subtipo'].includes(f)&&!selections[f]))throw new QualityValidation('Elegí el valor de cada campo.');
+   const fields=Object.fromEntries(businessFields.filter(f=>!['tipo','subtipo'].includes(f)).map(f=>[f,p[selections[f]!][f]]));
    const group=p.sellerGroup as {groupId:string;members:Array<{id:string}>;destinationTakesSourcePlace:boolean}|null;
    if(group){
     const memberIds=group.members.map(m=>m.id);
@@ -194,12 +199,33 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    const destHasPrimary=await trx.selectFrom('crmContacts').select('id').where('accountId','=',input.destinationId).where('isPrimary','=',true).where('deletedAt','is',null).executeTakeFirst();
    if(sourceHasPrimary&&destHasPrimary)await trx.updateTable('crmContacts').set({isPrimary:false,updatedAt:new Date()}).where('id','=',sourceHasPrimary.id).execute();
    await trx.updateTable('crmContacts').set({accountId:input.destinationId,updatedAt:new Date()}).where('accountId','=',input.sourceId).execute();
-   await trx.updateTable('leads').set({accountId:input.destinationId,...Object.fromEntries(legacyBusinessFields.map(f=>[f,p.destination[f]])),updatedAt:new Date()}).where('accountId','=',input.sourceId).execute();
-   for(const table of ['crmTasks','crmActivities','crmDataEvidence'] as const)await trx.updateTable(table).set({accountId:input.destinationId}).where('accountId','=',input.sourceId).execute();
-   for(const table of ['crm_objections','crm_pipeline_events','crm_messages','crm_contact_restrictions','crm_communication_responses','crm_communication_response_corrections','crm_communication_interaction_corrections','crm_communication_journal','crm_documents','crm_document_links','crm_auto_registrations','crm_sales_material_shares'])await sql`UPDATE ${sql.table(table)} SET account_id=${input.destinationId}::bigint WHERE account_id=${input.sourceId}::bigint`.execute(trx);
+   // Spec 111: one pending sale per business. Two pending sales must be decided before merging; nothing else blocks.
+   const pendingSales=await sql<{n:number}>`SELECT count(*)::int n FROM crm_account_sales WHERE account_id IN (${input.sourceId}::bigint,${input.destinationId}::bigint) AND status='pending'`.execute(trx);
+   if((pendingSales.rows[0]?.n??0)>1)throw new QualityConflict('Los dos negocios tienen una venta pendiente. Decidí una antes de fusionar.');
+   const sourcePendingTasks=(await trx.selectFrom('crmTasks').select('id').where('accountId','=',input.sourceId).where('status','=','pending').where('deletedAt','is',null).execute()).map(row=>String(row.id));
+   for(const table of ['crmTasks','crmActivities','crmDataEvidence','crmAccountNotes','crmAccountSales','crmTaskPostponements','crmNotices'] as const)await trx.updateTable(table).set({accountId:input.destinationId}).where('accountId','=',input.sourceId).execute();
+   // Smoke 3 m11 + review of bc0f83ee: the pending tasks the source's responsible held (and unassigned ones) go to the responsible of the
+   // business that remains, or to the admin merging when it has none, so nothing stays on a business nobody can open. Tasks held by an
+   // admin or by a third seller stay with them. The crm_task_audit trigger journals each change with this actor (setWorkActor above).
+   const destinationResponsible=(await trx.selectFrom('crmAccounts').select('assignedUserEmail').where('id','=',input.destinationId).executeTakeFirstOrThrow()).assignedUserEmail;
+   const receiver=(await activeAssigneeOrNull(trx,destinationResponsible))??user.email;
+   const sourceResponsible=p.source.assignedUserEmail;
+   if(sourcePendingTasks.length){
+    const moved=await sql<{id:string;title:string}>`UPDATE crm_tasks t SET assigned_user_email=${receiver},updated_at=now() WHERE t.id IN (${sql.join(sourcePendingTasks.map(id=>sql`${id}::bigint`))})
+     AND t.assigned_user_email IS DISTINCT FROM ${receiver}
+     AND (t.assigned_user_email IS NULL OR lower(t.assigned_user_email)=lower(${sourceResponsible??''}))
+     AND NOT EXISTS(SELECT 1 FROM users u WHERE lower(u.email)=lower(t.assigned_user_email) AND u.role='admin') RETURNING t.id::text id,t.title`.execute(trx);
+    if(moved.rows.length&&receiver!==user.email)await createNotice(trx,{userEmail:receiver,kind:'task_assigned',accountId:input.destinationId,link:'/tasks',
+     title:moved.rows.length===1?`Te pasamos una tarea: ${moved.rows[0]!.title}`:`Te pasamos ${plural(moved.rows.length,'tarea','tareas')}`,body:`Vienen de ${businessCode(input.sourceId)}, que se fusionó con ${businessCode(input.destinationId)}.`});
+   }
+   // Pending requests and reports are unique per person and business, and reads per user and business: a row that would collide stays on the merged source.
+   await sql`UPDATE crm_business_requests r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT (r.status='pending' AND EXISTS(SELECT 1 FROM crm_business_requests d WHERE d.account_id=${input.destinationId}::bigint AND d.requester_email=r.requester_email AND d.status='pending'))`.execute(trx);
+   await sql`UPDATE crm_account_reports r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT (r.status='pending' AND EXISTS(SELECT 1 FROM crm_account_reports d WHERE d.account_id=${input.destinationId}::bigint AND d.reporter_email=r.reporter_email AND d.status='pending'))`.execute(trx);
+   await sql`UPDATE crm_communication_reads r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT EXISTS(SELECT 1 FROM crm_communication_reads d WHERE d.account_id=${input.destinationId}::bigint AND d.user_id=r.user_id)`.execute(trx);
+   for(const table of ['crm_messages','crm_inbound_messages','crm_contact_restrictions','crm_communication_responses','crm_communication_response_corrections','crm_communication_interaction_corrections','crm_communication_journal','crm_documents','crm_document_links','crm_auto_registrations','crm_sales_material_shares'])await sql`UPDATE ${sql.table(table)} SET account_id=${input.destinationId}::bigint WHERE account_id=${input.sourceId}::bigint`.execute(trx);
    if(p.policy.doNotContact)await cancelRecontactTaskFor(trx,{accountId:input.destinationId,cause:'dnc'});
    try{await setAccountClassifications({trx,accountId:input.destinationId,pairs:p.classificationPairs as AccountClassification[],trustedPairs:(p.snapshot.relations.classifications as Array<{accountId:string;tipo:string;subtipo:string|null}>).filter(r=>r.accountId===input.sourceId).map(({tipo,subtipo})=>({tipo,subtipo})),actor:user,reason:'merge'});}catch(error){throw new QualityValidation(error instanceof Error?error.message:'Clasificación inválida.');}
-   const after=await trx.updateTable('crmAccounts').set({...fields,doNotContact:p.policy.doNotContact,commercialStatus:p.policy.commercialStatus as 'client'|'prospect',clientSince:p.policy.clientSince,updatedAt:new Date()}).where('id','=',input.destinationId).returningAll().executeTakeFirstOrThrow();
+   const after=await trx.updateTable('crmAccounts').set({...fields,doNotContact:p.policy.doNotContact,status:p.policy.status,clientSince:p.policy.clientSince,updatedAt:new Date()}).where('id','=',input.destinationId).returningAll().executeTakeFirstOrThrow();
    await trx.insertInto('crmAccountMerges').values({sourceId:input.sourceId,destinationId:input.destinationId,actorEmail:user.email,reason:input.reason,snapshot:json(p.snapshot),selections:json(input.selections)}).execute();
    await trx.insertInto('crmCommercialJournal').values({accountId:input.destinationId,action:'account_merged',actorEmail:user.email,actorName:user.displayName,metadata:json({sourceId:input.sourceId,reason:input.reason,before:p.destination,after})}).execute();
    await trx.updateTable('crmAccounts').set({mergedIntoId:input.destinationId,mergedAt:new Date(),updatedAt:new Date()}).where('id','=',input.sourceId).execute();
@@ -207,18 +233,15 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    return {id:input.destinationId};
   }
   const account=await trx.selectFrom('crmAccounts').selectAll().where('id','=',input.accountId).where('mergedIntoId','is',null).where('deletedAt','is',null).forUpdate().executeTakeFirstOrThrow();
-  if(input.leadId)await assertLeadAccess(trx,input.leadId,user,true);else assertAccountWritable(user,account);
-  if(input.contactId&&input.leadId)throw new QualityValidation('Elegí una sola opción: persona o gestión.');
+  assertAccountWritable(user,account);
   const contact=input.contactId?await trx.selectFrom('crmContacts').selectAll().where('id','=',input.contactId).where('accountId','=',input.accountId).where('deletedAt','is',null).executeTakeFirstOrThrow():null;
-  const lead=input.leadId?await trx.selectFrom('leads').selectAll().where('id','=',input.leadId).where('accountId','=',input.accountId).executeTakeFirstOrThrow():null;
-  if(lead?.deletedAt)throw new QualityForbidden('La gestión está en la papelera.');
-  const entity=contact??lead??account;
-  const allowed=contact?['name','phone','email','position','preferredChannel']:lead?importFields:businessFields;
+  const entity=contact??account;
+  const allowed=contact?['name','phone','email','position','preferredChannel']:businessFields;
   if(!(allowed as readonly string[]).includes(input.field))throw new QualityValidation('Ese dato no se puede verificar.');
   if(entity.updatedAt.toISOString()!==input.revision)throw new QualityConflict('El dato cambió. Actualizá y revisá nuevamente.');
   for(const date of [input.obtainedAt,input.verifiedAt])if(date&&new Date(date)>new Date())throw new QualityValidation('No se permite una fecha futura.');
   const value=String(entity[input.field as keyof typeof entity]??'')||null,n=normalizeField(input.field,value);
-  await trx.insertInto('crmDataEvidence').values({accountId:input.accountId,originalAccountId:input.accountId,contactId:input.contactId??null,leadId:input.leadId??null,field:input.field,originalValue:value,normalizedValue:n.normalized,source:input.source,sourceUrl:input.sourceUrl??null,obtainedAt:input.obtainedAt??null,verifiedAt:input.verifiedAt??null,validity:input.validity,observations:input.observations,actorEmail:user.email}).execute();
+  await trx.insertInto('crmDataEvidence').values({accountId:input.accountId,originalAccountId:input.accountId,contactId:input.contactId??null,field:input.field,originalValue:value,normalizedValue:n.normalized,source:input.source,sourceUrl:input.sourceUrl??null,obtainedAt:input.obtainedAt??null,verifiedAt:input.verifiedAt??null,validity:input.validity,observations:input.observations,actorEmail:user.email}).execute();
   return {id:input.accountId};
  });
 }

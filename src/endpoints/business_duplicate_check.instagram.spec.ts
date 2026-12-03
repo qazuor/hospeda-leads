@@ -5,7 +5,6 @@ import {Kysely,PostgresAdapter,PostgresIntrospector,PostgresQueryCompiler,type C
 import type {DB} from '../helpers/schema';
 const {INSTAGRAM_SHARED,findNewDncBlocker,isBlockingMatch,withInstagramMatches}=await import('./business_duplicate_check');
 const {canonicalInstagramProfile,instagramProfilePattern,normalizeInstagramUsername}=await import('../helpers/instagramChat');
-const {duplicateQuery}=await import('../helpers/duplicateWarning');
 
 describe('Instagram in the duplicate check (spec 98 §17)',()=>{
  const rows=[{id:1,perfilInstagram:'https://www.instagram.com/Cabanas_Del_Rio/?igsh=x'},{id:2,perfilInstagram:'@cabanas_del_rio'},{id:3,perfilInstagram:'https://www.instagram.com/cabanas_del_rio_2/'},{id:4,perfilInstagram:null}];
@@ -32,10 +31,6 @@ describe('Instagram in the duplicate check (spec 98 §17)',()=>{
   expect(canonicalInstagramProfile('https://facebook.com/cabanas')).toBeNull();
   expect(canonicalInstagramProfile('no es un usuario!')).toBeNull();
  });
- it('the creation dialog asks about an Instagram only when it is a valid username',()=>{
-  expect(duplicateQuery({instagram:'https://www.instagram.com/Cabanas_Del_Rio/'})).toEqual({instagram:'cabanas_del_rio'});
-  expect(duplicateQuery({instagram:'no!'})).toBeNull();
- });
  it('Instagram pages that are not profiles never normalize to a username (review item 1)',()=>{
   // Arrange
   const pages=['https://www.instagram.com/p/ABC123/','https://www.instagram.com/reel/xyz/','https://www.instagram.com/reels/','https://www.instagram.com/tv/abc/','https://www.instagram.com/stories/cabanas/123/','https://www.instagram.com/explore/','https://www.instagram.com/accounts/login/?next=%2Fcabanas%2F','https://www.instagram.com/direct/t/123/','instagram.com/p/ABC','@explore','reels'];
@@ -43,7 +38,6 @@ describe('Instagram in the duplicate check (spec 98 §17)',()=>{
   const values=pages.map(value=>({value,username:normalizeInstagramUsername(value),stored:canonicalInstagramProfile(value)}));
   // Assert
   for(const v of values)expect(v,v.value).toMatchObject({username:null,stored:null});
-  expect(duplicateQuery({instagram:'https://www.instagram.com/p/ABC/'})).toBeNull();
   expect(withInstagramMatches({matches:[],rows:[{id:9,perfilInstagram:'https://www.instagram.com/p/ABC/'}],username:normalizeInstagramUsername('p')})).toEqual([]);
   expect(normalizeInstagramUsername('https://www.instagram.com/cabanas.del_rio/?hl=es')).toBe('cabanas.del_rio');
  });

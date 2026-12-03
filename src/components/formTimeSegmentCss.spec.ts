@@ -7,7 +7,7 @@ import {describe,expect,it} from 'vitest';
  * `<input type=text>` segments. Form rules aimed at every input (border, padding, width, min-height) would draw a box inside the box,
  * so every rule that reaches inputs inside `.form` / `.rule` must exclude the segments (`.mantine-TimePicker-field`).
  */
-const modules=['Pipeline.module.css','Commercial.module.css'];
+const modules=['Commercial.module.css'];
 const exclusion=':not(:where(:global(.mantine-TimePicker-field)))';
 const reachesInputs=/\.(form|rule)\s+(input\b|:is\([^)]*\binput\b)/;
 /** Top-level selectors of every rule (commas inside `:is(...)` / `:not(...)` do not split). */

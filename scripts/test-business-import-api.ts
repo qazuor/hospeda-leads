@@ -13,6 +13,7 @@ import type {ImportReview,ImportResult} from '../src/endpoints/dataQuality.schem
 assert.equal(process.env.CRM_TEST_DATABASE,'1','Use disposable DB');
 const stamp=Date.now(),token=randomBytes(32).toString('base64url');
 const admin=await db.insertInto('users').values({email:`api-import-${stamp}@example.com`,displayName:'API test admin',role:'admin'}).returningAll().executeTakeFirstOrThrow();
+await db.insertInto('userPasswords').values({userId:admin.id,passwordHash:'test-only'}).execute();// B-7: an active responsible accepted the invitation (has a password).
 const other={...admin,email:`other-api-${stamp}@example.com`,role:'user' as const};
 await db.insertInto('users').values({email:other.email,displayName:'Other API test'}).execute();
 const user={...admin,role:'user' as const};
@@ -21,7 +22,7 @@ async function call<T>(body:unknown,status=200,bearer=token){
  const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result as T;
 }
 async function read<T>(query='',status=200){const response=await get(new Request('http://localhost/_api/business_import'+query,{headers:{Authorization:'Bearer '+token}}));const value=await response.json();assert.equal(response.status,status,JSON.stringify(value));return value as T;}
-const counts=()=>Promise.all((['leads','crmContacts','crmTasks','crmActivities'] as const).map(t=>db.selectFrom(t).select(eb=>eb.fn.countAll().as('n')).executeTakeFirstOrThrow().then(r=>Number(r.n))));
+const counts=()=>Promise.all((['crmAccountSales','crmContacts','crmTasks','crmActivities'] as const).map(t=>db.selectFrom(t).select(eb=>eb.fn.countAll().as('n')).executeTakeFirstOrThrow().then(r=>Number(r.n))));
 try{
  delete process.env.BUSINESS_IMPORT_TOKEN_SHA256;delete process.env.BUSINESS_IMPORT_ACTOR_EMAIL;
  await call({},503);

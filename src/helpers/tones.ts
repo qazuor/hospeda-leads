@@ -1,4 +1,4 @@
-import {managementStageCatalog,managementTypes} from './businessManagement';
+import {businessStatusLabels} from './businessStatus';
 /** Named visual tone used by badges and semantic status labels. */
 export type ToneName = 'blue' | 'green' | 'orange' | 'red' | 'violet' | 'sky' | 'pink' | 'slate';
 /** HSL hue and saturation pair for stable tone generation. */
@@ -8,12 +8,13 @@ const tones: Record<ToneName, ToneHue> = { blue:[217,91],green:[142,71],orange:[
 export const toneHue = (tone: ToneName): ToneHue => tones[tone];
 /** CSS token suffix for the tone, suitable for --tone-<name>-soft and -ink. */
 export const toneToken = (tone: ToneName): string => tone;
-/** Resolves a business or management status label to its named tone. */
-export const toneOfStatus = (value: string): ToneName => { if(['constructor','__proto__','toString','hasOwnProperty'].includes(value))return 'slate'; const business={'Nuevo':'slate','Revisado':'sky','En gestión':'blue','Sin tarea agendada':'orange','Recontactar':'violet','Archivado':'slate'} as Record<string,ToneName>; if(Object.hasOwn(business,value))return business[value]; for(const type of managementTypes)for(const stage of managementStageCatalog(type))if(stage.label===value)return stage.classification==='won'?'green':stage.classification==='lost'?'red':'blue'; return 'slate'; };
-/** Resolves review, priority, and stage classifications to a named tone. */
+/** Tone of each business status label (spec 111 D3); «No contactar» and «Verificado» are marks with their own chips. */
+const statusTones:Readonly<Record<string,ToneName>>={[businessStatusLabels.new]:'slate',[businessStatusLabels.contacted]:'sky',[businessStatusLabels.interested]:'blue',[businessStatusLabels.sold_pending]:'violet',[businessStatusLabels.client]:'green',[businessStatusLabels.not_interested]:'orange','Archivado':'slate'};
+/** Resolves a business status label to its named tone; unknown labels are slate. */
+export const toneOfStatus = (value: string): ToneName => Object.hasOwn(statusTones,value)?statusTones[value]:'slate';
+/** Resolves status and priority values to a named tone. */
 export const toneOfValue = (category: string, value: string): ToneName => {
  if(category==='status') return toneOfStatus(value);
- if(category==='review') return value==='Revisado'?'green':value==='No revisado'?'sky':'slate';
  if(category==='priority') return value.toLocaleLowerCase('es-AR')==='alta'?'red':value.toLocaleLowerCase('es-AR')==='media'?'orange':value.toLocaleLowerCase('es-AR')==='baja'?'green':'slate';
  return 'slate';
 };

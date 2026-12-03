@@ -1,10 +1,10 @@
 import {sql,type Kysely,type Transaction} from 'kysely';
+import {scriptOwnerName} from './scriptOwnerName';
 import {z} from 'zod';
 import type {DB} from './schema';
 import {INSTAGRAM_THREAD_ID,instagramProfilePattern,normalizeInstagramUsername} from './instagramChat';
-import {assertBusinessAccess,canModifyBusiness,canModifyManagement} from './crmPermissions';
-import {labeledStage} from './crmLabels';
-import {businessStatusLabels,type BusinessStatus} from './businessStatus';
+import {assertBusinessAccess,canModifyBusiness} from './crmPermissions';
+import {scriptBusinessState,scriptNextTasks,type ScriptNextTask} from './userscriptBusiness';
 import {phoneDigits} from './phoneIdentity';
 
 /**
@@ -77,46 +77,44 @@ export async function deleteStaleInstagramThread(e:Executor,{viewer,username,thr
  return (await sql`DELETE FROM crm_instagram_threads WHERE viewer_username=${viewer} AND username=${username} AND thread_id=${threadId} RETURNING username`.execute(e)).rows.length>0;
 }
 
-type AccountRow={id:string;nombre:string;ciudad:string|null;status:string|null;assignedUserEmail:string|null;doNotContact:boolean;archivedAt:Date|null;ownerName:string|null;perfilInstagram:string|null};
+type AccountRow={id:string;nombre:string;ciudad:string|null;status:string|null;verifiedAt:Date|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;doNotContact:boolean;archivedAt:Date|null;ownerName:string|null;ownerRole:string|null;perfilInstagram:string|null};
 /** Every business outside the trash and not merged whose `perfil_instagram` normalizes to `username` (the webhook's rule), unfiltered by access. */
 export async function businessesWithInstagram(e:Executor,{username}:{username:string}):Promise<AccountRow[]>{
- const rows=(await sql<AccountRow>`SELECT a.id::text AS id,a.nombre,a.ciudad,a.status,a.assigned_user_email AS "assignedUserEmail",a.do_not_contact AS "doNotContact",a.archived_at AS "archivedAt",u.display_name AS "ownerName",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.perfil_instagram ~* ${instagramProfilePattern(username)} ORDER BY a.nombre`.execute(e)).rows;
+ const rows=(await sql<AccountRow>`SELECT a.id::text AS id,a.nombre,a.ciudad,a.status,a.verified_at AS "verifiedAt",a.assigned_user_email AS "assignedUserEmail",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.do_not_contact AS "doNotContact",a.archived_at AS "archivedAt",u.display_name AS "ownerName",u.role::text AS "ownerRole",a.perfil_instagram AS "perfilInstagram" FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.perfil_instagram ~* ${instagramProfilePattern(username)} ORDER BY a.nombre`.execute(e)).rows;
  // M2: no LIMIT before the exact rule. The SQL pattern already keeps only values naming `username` as a whole handle or path segment.
  return rows.filter(row=>normalizeInstagramUsername(row.perfilInstagram)===username).slice(0,10);
 }
 export {instagramProfilePattern} from './instagramChat';
 
 /**
- * Spec 96 rule for «can contact» (§5.2): the business is modifiable by the user, or the user can modify one of its open managements. «No contactar»
- * is ignored on purpose when `ignoreDoNotContact` (a thread report is not contact); the contact paths keep their own server checks.
+ * Spec 111 rule for «can contact» (§5.2): the user can modify the business (her own, or any for an admin; spec 111 has no managements).
+ * «No contactar» is ignored on purpose when `ignoreDoNotContact` (a thread report is not contact); the contact paths keep their own server checks.
  */
-export async function canContactBusiness(e:Executor,{account,user,ignoreDoNotContact=false}:{account:Pick<AccountRow,'id'|'assignedUserEmail'|'archivedAt'|'doNotContact'>;user:Actor;ignoreDoNotContact?:boolean}):Promise<boolean>{
- const access={assignedUserEmail:account.assignedUserEmail,archivedAt:account.archivedAt,doNotContact:ignoreDoNotContact?false:account.doNotContact};
- if(canModifyBusiness(user,access))return true;
- const leads=(await sql<{assignedUserEmail:string|null}>`SELECT l.assigned_user_email AS "assignedUserEmail" FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.account_id=${account.id}::bigint AND l.deleted_at IS NULL AND s.classification='open'`.execute(e)).rows;
- return leads.some(lead=>canModifyManagement(user,lead,access));
+export function canContactBusiness({account,user,ignoreDoNotContact=false}:{account:Pick<AccountRow,'assignedUserEmail'|'archivedAt'|'doNotContact'>&Partial<Pick<AccountRow,'referredToLeandro'|'referredOriginalOwnerEmail'>>;user:Actor;ignoreDoNotContact?:boolean}):boolean{
+ return canModifyBusiness(user,{assignedUserEmail:account.assignedUserEmail,referredToLeandro:account.referredToLeandro,referredOriginalOwnerEmail:account.referredOriginalOwnerEmail??null,archivedAt:account.archivedAt,doNotContact:ignoreDoNotContact?false:account.doNotContact});
 }
 
 /** Whether the user can see at least one business with that Instagram and contact it (thread report permission, §5.2). */
 export async function canReportInstagramThread(e:Executor,{username,user}:{username:string;user:Actor}):Promise<boolean>{
  for(const account of await businessesWithInstagram(e,{username})){
   try{await assertBusinessAccess(e,account.id,user,false,false);}catch{continue;}
-  if(await canContactBusiness(e,{account,user,ignoreDoNotContact:true}))return true;
+  if(canContactBusiness({account,user,ignoreDoNotContact:true}))return true;
  }
  return false;
 }
 
-/** A business as the Instagram panel shows it: the WhatsApp `Match` shape (without WhatsApp-only fields) plus `canContact`. */
-export type InstagramMatch={accountId:string;code:string;name:string;city:string|null;status:string|null;statusLabel:string|null;assignedUserName:string|null;doNotContact:boolean;restrictionActive:boolean;archived:boolean;canContact:boolean;leads:{id:string;name:string;stage:string;stageKey:string}[];url:string};
+/** A business as the Instagram panel shows it (contract v2): the WhatsApp `Match` shape without WhatsApp-only fields. */
+export type InstagramMatch={accountId:string;code:string;name:string;city:string|null;status:string|null;statusLabel:string|null;verified:boolean;assignedUserName:string|null;doNotContact:boolean;restrictionActive:boolean;archived:boolean;canContact:boolean;nextTask:ScriptNextTask|null;url:string};
 
 /** `context?instagram=`: visible businesses become matches, the rest only count in `hiddenMatches` (never says which). */
 export async function instagramContextMatches(e:Executor,{username,user,origin}:{username:string;user:Actor;origin:string}):Promise<{matches:InstagramMatch[];hiddenMatches:number}>{
  const matches:InstagramMatch[]=[];let hiddenMatches=0;
  for(const a of await businessesWithInstagram(e,{username})){
   try{await assertBusinessAccess(e,a.id,user,false,false);}catch{hiddenMatches++;continue;}
-  const leads=(await sql<{id:string;name:string;stage:string}>`SELECT l.id::text AS id,l.nombre AS name,l.estado AS stage FROM leads l JOIN crm_stages s ON s.name=l.estado WHERE l.account_id=${a.id}::bigint AND l.deleted_at IS NULL AND s.classification='open' ORDER BY l.id LIMIT 10`.execute(e)).rows.map(labeledStage);
-  const restriction=await sql`SELECT 1 FROM crm_contact_restrictions WHERE account_id=${a.id}::bigint AND lifted_at IS NULL AND channel IN ('social','all') AND contact_id IS NULL AND lead_id IS NULL LIMIT 1`.execute(e);
-  matches.push({accountId:a.id,code:'H'+a.id,name:a.nombre,city:a.ciudad,status:a.status,statusLabel:a.status?businessStatusLabels[a.status as BusinessStatus]??null:null,assignedUserName:a.ownerName,doNotContact:a.doNotContact,restrictionActive:!!restriction.rows.length,archived:!!a.archivedAt,canContact:await canContactBusiness(e,{account:a,user}),leads,url:`${origin}/accounts/${a.id}`});
+  const restriction=await sql`SELECT 1 FROM crm_contact_restrictions WHERE account_id=${a.id}::bigint AND lifted_at IS NULL AND channel IN ('social','all') AND contact_id IS NULL LIMIT 1`.execute(e);
+  const state=scriptBusinessState({account:a,user});
+  matches.push({accountId:a.id,code:'H'+a.id,name:a.nombre,city:a.ciudad,status:state.status,statusLabel:state.statusLabel,verified:state.verified,assignedUserName:scriptOwnerName({viewer:user,assignedUserEmail:a.assignedUserEmail,ownerName:a.ownerName,ownerRole:a.ownerRole}),doNotContact:a.doNotContact,restrictionActive:!!restriction.rows.length,archived:!!a.archivedAt,canContact:state.canContact,nextTask:null,url:`${origin}/accounts/${a.id}`});
  }
- return {matches,hiddenMatches};
+ const tasks=await scriptNextTasks(e,{accountIds:matches.map(m=>m.accountId)});
+ return {matches:matches.map(m=>({...m,nextTask:tasks.get(m.accountId)??null})),hiddenMatches};
 }

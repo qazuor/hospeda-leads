@@ -1,7 +1,9 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
-import {basePreferences} from '../../src/helpers/businessListPreferences';
-for(const width of [1280,390])test(`business table ellipsis and fixed headers at ${width}px`,async({page})=>{
+import {ACTIONS_MIN_WIDTH,basePreferences} from '../../src/helpers/businessListPreferences';
+import {shellStub} from './support/shell';
+import {useAdvancedList} from './support/businessList';
+for(const width of [1280])test(`business table ellipsis and fixed headers at ${width}px`,async({page})=>{await useAdvancedList({page});
  await page.setViewportSize({width,height:844});
  await page.addInitScript(preferences=>{
   localStorage.setItem('hospeda-live-mode','off');
@@ -9,7 +11,7 @@ for(const width of [1280,390])test(`business table ellipsis and fixed headers at
   localStorage.setItem('hospeda-business-list-v1-user-3',JSON.stringify({preferences,context:{page:1,scrollY:0,scrollX:0}}));
  },{...basePreferences(),columns:['nombre','ciudad','telefono','email','sitioWeb','actions'],widths:{nombre:220,ciudad:150,telefono:100,email:100,sitioWeb:100,actions:110},pins:{sitioWeb:'left',email:'right',actions:'right'}});
  await page.route('**/_api/**',async route=>{
-  const url=new URL(route.request().url());let data:unknown={};
+  const url=new URL(route.request().url());let data:unknown=shellStub({pathname:new URL(route.request().url()).pathname})??{};
   if(url.pathname.endsWith('/auth/session'))data={user:{id:3,email:'viewer@example.com',displayName:'Viewer',role:'user'}};
   else if(url.pathname.endsWith('/business_list_defaults'))data={defaults:null};
   else if(url.pathname.endsWith('/settings'))data={users:[],cities:[],types:[],templates:[],subtypes:[],authorizedEmails:[],opportunityStages:[]};
@@ -23,7 +25,7 @@ for(const width of [1280,390])test(`business table ellipsis and fixed headers at
  const columnCell=async(label:string)=>{const labels=await headers.allTextContents();const index=labels.findIndex(text=>text.includes(label));expect(index,`No se encontró la columna ${label}`).toBeGreaterThanOrEqual(0);return row.locator('td').nth(index);};
  const email=(await columnCell('Email')).locator('div').first();
  const selection=row.locator('td').first();await expect(selection).toHaveCSS('position','sticky');await expect(selection).toHaveCSS('left','0px');await expect(selection).toHaveCSS('position','sticky');await expect(selection).toHaveCSS('left','0px');
- if(width>=768){const leftPinned=await columnCell('Sitio web'),rightPinned=await columnCell('Email'),rightmostPinned=await columnCell('Acciones');await expect(leftPinned).toHaveCSS('position','sticky');await expect(leftPinned).toHaveCSS('left','44px');await expect(rightPinned).toHaveCSS('position','sticky');await expect(rightPinned).toHaveCSS('right','164px');await expect(rightmostPinned).toHaveCSS('position','sticky');await expect(rightmostPinned).toHaveCSS('right','0px');await expect(headers.nth(1)).toContainText('Sitio web');await expect(headers.last()).toContainText('Acciones');const backgrounds=async()=>({pinned:await leftPinned.evaluate(node=>getComputedStyle(node).backgroundColor),regular:await (await columnCell('Nombre')).evaluate(node=>getComputedStyle(node).backgroundColor)});expect((await backgrounds()).pinned).not.toBe((await backgrounds()).regular);await page.evaluate(()=>document.body.classList.add('dark'));expect((await backgrounds()).pinned).not.toBe((await backgrounds()).regular);await page.evaluate(()=>document.body.classList.remove('dark'));}
+ if(width>=768){const leftPinned=await columnCell('Sitio web'),rightPinned=await columnCell('Email'),rightmostPinned=await columnCell('Contactar');await expect(leftPinned).toHaveCSS('position','sticky');await expect(leftPinned).toHaveCSS('left','44px');await expect(rightPinned).toHaveCSS('position','sticky');await expect(rightPinned).toHaveCSS('right',ACTIONS_MIN_WIDTH+'px');await expect(rightmostPinned).toHaveCSS('position','sticky');await expect(rightmostPinned).toHaveCSS('right','0px');await expect(headers.nth(1)).toContainText('Sitio web');await expect(headers.last()).toContainText('Contactar');const backgrounds=async()=>({pinned:await leftPinned.evaluate(node=>getComputedStyle(node).backgroundColor),regular:await (await columnCell('Nombre')).evaluate(node=>getComputedStyle(node).backgroundColor)});expect((await backgrounds()).pinned).not.toBe((await backgrounds()).regular);await page.evaluate(()=>document.body.classList.add('dark'));expect((await backgrounds()).pinned).not.toBe((await backgrounds()).regular);await page.evaluate(()=>document.body.classList.remove('dark'));}
  await expect(email).toHaveCSS('white-space','nowrap');await expect(email).toHaveCSS('text-overflow','ellipsis');await expect(email).not.toHaveAttribute('title',/.+/);
  const horizontal=page.locator('section[aria-label="Resultados de negocios"] table').locator('..');
  await horizontal.evaluate(node=>node.scrollLeft=320);expect(Math.abs((await selection.boundingBox())!.x-(await horizontal.boundingBox())!.x)).toBeLessThanOrEqual(2);await email.hover();await expect(page.getByRole('tooltip')).toContainText('correo-muy-largo-para-la-columna@example.com');
@@ -31,9 +33,9 @@ for(const width of [1280,390])test(`business table ellipsis and fixed headers at
  // A second movement leaves that grace area instead of teleporting and stopping there.
  await page.mouse.move(0,0,{steps:10});await page.mouse.move(0,100,{steps:10});await expect(page.getByRole('tooltip')).toHaveCount(0);
  await email.focus();await expect(page.getByRole('tooltip')).toContainText('correo-muy-largo-para-la-columna@example.com');await page.keyboard.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0);
- await horizontal.evaluate(node=>window.scrollTo(0,window.scrollY+node.getBoundingClientRect().top+100));const floating=page.getByLabel('Encabezados fijos de negocios');await expect(floating).toBeVisible();
- const count=page.getByRole('status');await expect.poll(()=>count.locator('..').evaluate(node=>Math.round(node.getBoundingClientRect().top))).toBe(0);
- await expect.poll(()=>floating.evaluate(node=>Math.round(node.getBoundingClientRect().top))).toBe(await count.locator('..').evaluate(node=>Math.round(node.getBoundingClientRect().bottom)));
+ // Spec 111: the advanced table fills the viewport and scrolls inside, so its own header stays visible while the rows scroll.
+ const tableHeaderTop=(await headers.first().boundingBox())!.y;await horizontal.evaluate(node=>node.scrollTop=500);await expect.poll(()=>horizontal.evaluate(node=>node.scrollTop)).toBe(500);
+ await expect.poll(async()=>Math.round((await headers.first().boundingBox())!.y)).toBe(Math.round(tableHeaderTop));await expect(headers.first()).toHaveCSS('position','sticky');
  await page.screenshot({path:`test-results/business-sticky-${width}.png`,animations:'disabled'});
  await page.getByRole('button',{name:'Pantalla completa',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Resultados de negocios en pantalla completa'});await expect(dialog).toBeVisible();
  const fullScroll=dialog.locator('table').locator('..');const windowY=await page.evaluate(()=>window.scrollY);const headerTop=await dialog.locator('thead th').first().boundingBox();

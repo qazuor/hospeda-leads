@@ -1,8 +1,11 @@
 import type {SalesMaterial,SalesMaterialCategory} from '../endpoints/salesMaterials.schema';
 import {salesMaterialFormat,type SalesMaterialFormat} from './salesMaterialTypes';
 import {salesMaterialVerticalMatch} from './salesMaterialRelevance';
-/** Status filter of «Material de venta» (spec 95): all active, only deliverables, only internal, or archived (admins). */
-export type SalesMaterialStatusFilter=''|'deliverable'|'internal'|'archived';
+/** Status filter of «Material de venta» (spec 95): all active, only deliverables, only internal, only «Para tus redes» (spec 111 D18), or hidden (admins). */
+export type SalesMaterialStatusFilter=''|'deliverable'|'internal'|'social'|'archived';
+/** Kind filters: they go to the API as `kind`. */
+const KIND_FILTERS=['deliverable','internal','social'] as const;
+const kindFilter=(status:SalesMaterialStatusFilter):(typeof KIND_FILTERS)[number]|undefined=>(KIND_FILTERS as readonly string[]).includes(status)?status as (typeof KIND_FILTERS)[number]:undefined;
 /** Filters of the screen. `search`, `categoryIds` and the kind go to the API; format and «archived only» are applied to the returned list. */
 export type SalesMaterialFilters={search:string;categoryIds:string[];format:''|SalesMaterialFormat;status:SalesMaterialStatusFilter;/** Spec 102: a catalog vertical; «all verticals» material passes any of them. */vertical:string};
 export const EMPTY_SALES_MATERIAL_FILTERS:SalesMaterialFilters={search:'',categoryIds:[],format:'',status:'',vertical:''};
@@ -14,7 +17,7 @@ export const hasSalesMaterialFilters=(f:SalesMaterialFilters):boolean=>!!(f.sear
  */
 export function salesMaterialQuery({filters,search,admin}:{filters:SalesMaterialFilters;search:string;admin:boolean}){
  const archived=admin&&filters.status==='archived';
- return {search,categoryIds:filters.categoryIds.length?[...filters.categoryIds].sort():undefined,kind:filters.status==='deliverable'||filters.status==='internal'?filters.status:undefined,includeArchived:false,...(archived?{status:'archived' as const}:{})};
+ return {search,categoryIds:filters.categoryIds.length?[...filters.categoryIds].sort():undefined,kind:kindFilter(filters.status),includeArchived:false,...(archived?{status:'archived' as const}:{})};
 }
 /**
  * Restates the filters on the client (all but the search text): active only unless «Archivados», the kind of Entregables/Internos, the categories, the format of the current version
@@ -23,7 +26,7 @@ export function salesMaterialQuery({filters,search,admin}:{filters:SalesMaterial
  */
 export function filterSalesMaterials({materials,filters}:{materials:readonly SalesMaterial[];filters:SalesMaterialFilters}):SalesMaterial[]{
  return materials.filter(m=>(filters.status==='archived'?m.status==='archived':m.status==='active')
-  &&(filters.status!=='deliverable'&&filters.status!=='internal'||m.kind===filters.status)
+  &&(!kindFilter(filters.status)||m.kind===filters.status)
   &&(!filters.categoryIds.length||m.categories.some(c=>filters.categoryIds.includes(c.id)))
   &&(!filters.format||salesMaterialFormat({mimeType:m.currentVersion?.mimeType??null})===filters.format)
   &&(!filters.vertical||salesMaterialVerticalMatch({verticals:m.verticals??[],vertical:filters.vertical})!=='other'));

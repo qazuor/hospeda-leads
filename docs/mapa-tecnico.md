@@ -12,11 +12,10 @@ Consultar archivos reales: este mapa orienta y no reemplaza la lectura de contra
 | Componentes compartidos | `src/components/`, `src/components/ui/` |
 | Contratos cliente/servidor | `src/endpoints/` (schemas Zod, tipos y serializers SuperJSON) |
 | Presencia de usuarios | `src/endpoints/presence.ts`, `presence.schema.ts`, `src/helpers/usePresenceHeartbeat.ts`, `src/components/OnlineUsersIndicator.tsx`, `userscript/src/presence.ts`; rutas en `src/server/app.ts`; tabla `user_presence` desde la migración 063 |
-| Negocios/personas/gestiones | `src/endpoints/commercial.ts`, `commercial.schema.ts` |
+| Negocios y personas (alta, edición, archivo, Papelera, derivación, No contactar) | `src/endpoints/commercial.ts`, `commercial.schema.ts` |
 | Listado/proyección heredada compatible | `src/endpoints/leads_GET.ts`, `src/helpers/businessTable.ts` |
 | Columnas agrupadas de Negocios (definiciones, líneas visibles, popover de tabla y editor) | `src/helpers/businessColumnGroups.ts`, `src/endpoints/business_column_groups.ts`, `src/components/BusinessColumnGroupsEditor.tsx`, `src/components/BusinessColumnGroupCell.tsx`; renderizado de tabla/grilla en `src/pages/business-list.tsx`; preferencias en `businessListPreferences.ts` |
-| Trabajo y resultados | `src/endpoints/work.ts`, `work.schema.ts`, componentes de trabajo |
-| Pipeline/etapas/acuerdos | `src/endpoints/pipeline.ts`, `src/helpers/closingAgreement.ts` y schemas correspondientes |
+| Tareas (Mis tareas, Hecha, Posponer con motivo, calendario) | `src/endpoints/work.ts`, `work.schema.ts`, `src/components/tasks/` |
 | Comunicación e email entrante | `src/endpoints/communication.ts`, `src/endpoints/inbound.ts`, `src/helpers/inboundEmail.ts`, `src/helpers/emailReply.ts`, `src/helpers/emailReplyPure.ts`, `src/helpers/smtpTransport.ts`, `src/helpers/communicationService.ts` (respuestas, tareas resueltas por respuesta y delegación atada a tarea), `src/components/ResponseRecordDialog.tsx`, `src/components/TaskContactDialog.tsx` y `src/components/CommunicationPanel.tsx` |
 | Email entrante F1 | `src/endpoints/inbound.ts`, `src/helpers/inboundEmail.ts`, migración `037_inbound_messages.sql`, Worker Cloudflare en `workers/inbound-email/` |
 | Instagram Direct | `src/endpoints/inboundInstagram.ts`, `src/helpers/instagram.ts`, `src/helpers/instagramMeta.ts`, migración `045_instagram_direct.sql`; webhook verificado con HMAC sobre el cuerpo crudo y token cifrado AES-GCM |
@@ -30,15 +29,19 @@ Consultar archivos reales: este mapa orienta y no reemplaza la lectura de contra
 | Permisos/autenticación | Helpers de sesión/usuario y guards compartidos; comprobar también el endpoint afectado |
 | Permisos de negocio (lectura/escritura, archivado, No contactar, datos de contacto 8A) | `src/helpers/crmPermissions.ts`: `assertAccountViewable` (solo lecturas; el responsable ve su negocio archivado/No contactar), `assertAccountReadable`/`assertAccountWritable` (escrituras; no aflojar) y `assertContactDataWritable` (8A) |
 | Quién registra/levanta No contactar (D1) | `src/helpers/doNotContactPermission.ts` (+ `.spec.ts`) |
-| Tarea «Volver a contactar» (7A), reasignación con el responsable del negocio y cancelación al quedar No contactar (D3) | `src/helpers/recontactTask.ts` (`syncRecontactTask`, `reassignRecontactTask`, `cancelRecontactTaskFor`, `cancelPendingTasksForDnc`) |
+| Cancelación de tareas al quedar No contactar (D3) | `src/helpers/recontactTask.ts` (`cancelPendingTasksForDnc`, `cancelRecontactTaskFor`) |
 | Duplicados al crear negocio y aviso de teléfono No contactar (D2) | `src/endpoints/business_duplicate_check.ts` (+ `.schema.ts`) |
+| Spec 111: estado del negocio (fuente de verdad), etiquetas y transiciones | `src/helpers/businessStatus.ts`, `src/helpers/communicationOutcome.ts`, `src/helpers/registerCommunication.ts` |
+| Spec 111: «Registrar comunicación», estado manual, venta, verificación, notas, historia | `src/endpoints/business_communication_POST.ts`, `business_status_POST.ts`, `business_sale_POST.ts`, `business_verification_POST.ts`, `business_notes_POST.ts`, `business_timeline_GET.ts` (+ `.schema.ts`) |
+| Spec 111: Mis negocios, Inicio, Agregar negocio (parecidos), pedidos al admin | `src/endpoints/my_businesses_GET.ts`, `home_GET.ts`, `business_duplicate_check.ts` (`/_api/business/similar`), `business_requests.ts`, `src/helpers/businessDuplicates.ts` (SQL), `src/helpers/businessDuplicateMatch.ts` (parte pura compartida con el cliente) |
+| Spec 111: cola «Para revisar» del admin (ventas, pedidos, avisos de que no existe) | `src/endpoints/admin_review.ts` (+ `.schema.ts`), `src/components/admin/AdminReviewQueue.tsx` |
+| Spec 111: Papelera y archivados de negocios | `src/endpoints/business_removed.ts` (+ `.schema.ts`) (reemplaza la lista de `/_api/commercial`) |
+| Spec 111: Bandeja | `src/endpoints/inbox_businesses.ts`, `inbox_threads.ts`, `inbox_thread.ts`, `src/helpers/inboxQueries.ts`, `inboxPure.ts` (la búsqueda `/_api/inbox/search` se quitó: no tenía llamadores) |
+| Spec 111: seguimientos de envíos sin confirmar / sin registrar | `src/helpers/communicationFollowUps.ts` (separado de `communicationService.ts`) |
+| Spec 111: paso de datos de producción (Fase 7, solo operador) | `scripts/lib/spec111Reset.mjs`, `scripts/spec111-reset-production-data.mjs`, `scripts/test-spec111-reset.mjs`, `docs/spec111-runbook-datos-produccion.md` |
 | Vocabulario y su guardia | `src/content/vocabulary.ts`, `src/helpers/vocabularyGuard.spec.ts` (términos prohibidos) |
 | Guía en pantalla y exportada | `src/content/user-guide.json` (fuente), `scripts/export-user-guide.mjs` (genera `docs/guia-de-uso.md`; regenerar tras cambiar la fuente), `src/content/userGuideLabels.spec.ts` (cada etiqueta citada debe existir en la UI) |
-| Primeros pasos de Hoy | `src/helpers/firstSteps.ts` |
-| Etapa sugerida al anotar un resultado (9A) | `src/helpers/stageSuggestion.ts` |
 | Concurrencia al editar una tarea (#180): versión `expectedUpdatedAt`, 409 y reintento ya aplicado | `src/helpers/taskSaveConflict.ts` (+ `.spec.ts`); servidor en `task_save` de `src/endpoints/work.ts`; aviso y «Cargar la versión más reciente» en `src/components/WorkEditor.tsx` |
-| Fechas rápidas y posponer tareas | `src/components/DueDateShortcuts.tsx`, `src/components/TaskPostponeMenu.tsx` |
-| Llamadas desde Contactar | `src/components/PhoneCallPanel.tsx` (+ `.spec.tsx`) |
 | Navegación por rol | `src/helpers/appNavigation.ts` |
 | Evolución de esquema | `migrations/` (Spec 87: `044_delegated_messages.sql`), `scripts/migrate.mjs` |
 | Unitarias | `*.spec.ts` / `*.spec.tsx` según configuración de Vitest |
@@ -48,11 +51,11 @@ Consultar archivos reales: este mapa orienta y no reemplaza la lectura de contra
 
 ## Compatibilidad importante
 
-`leads` es el nombre físico heredado de las gestiones; no describe automáticamente un negocio. Muchos endpoints todavía llevan prefijo leads por compatibilidad. El listado de Negocios utiliza una proyección de negocio: no trasladar escrituras de una gestión a la cuenta por coincidencia de IDs.
+Desde la spec 111 no existen gestiones: las migraciones 067–074 arman el modelo nuevo (la 067 borra `leads`, sus notas, eventos, catálogos y todas las columnas `lead_id`; la 074 devuelve lo que apartó el paso de datos de producción en `spec111_carryover`). Algunos endpoints conservan el prefijo `leads_` (`/_api/leads`, `leads_bulk`, `leads_duplicates`) solo por compatibilidad de URL; leen y escriben negocios (`crm_accounts`). Endpoints quitados por la 111: `pipeline`, `/_api/inbox/search`, el historial por gestión y la lista de archivados/Papelera de `/_api/commercial` (ahora `business_removed`).
 
 Kysely transforma snake_case a camelCase mediante el plugin existente. Hay overrides para nombres con dígitos, por ejemplo recordatorios. SQL raw, JSON de snapshots y TypeScript pueden llevar nombres distintos; mantener la traducción exacta. No imprimir snapshots completos en logs de producción.
 
-`crm_accounts.origin`, `source_reference`, `review_status` y `subscription_label` se incorporaron en la migración 017. `businessTable.ts` los proyecta a filtros/columnas heredados. La etapa de una gestión continúa independiente. `source_lead_id` sigue siendo referencia técnica/histórica.
+`crm_accounts.origin`, `source_reference` y `subscription_label` vienen de la migración 017; `review_status` y `recontact_at` se borraron en la 068 (el filtrado pasó a la marca `verified_at`).
 
 ## UI compartida
 
@@ -109,4 +112,4 @@ El migrador lleva checksums. Aplicar migraciones no ejecuta la limpieza ni recup
 - Datos: [recuperación](business-metadata-recovery.md), [limpieza](management-cleanup-runbook.md), [importación](BUSINESS_IMPORT.md).
 - Modelos: [revisión](message-model-review-runbook.md), documento 42 del roadmap.
 - Infraestructura: [Coolify](COOLIFY_DEPLOY.md), [MCP](crm-mcp.md), [desarrollo local](desarrollo-local.md).
-- Rendimiento: [plan, resultados y notas de deploy de octubre 2026](rendimiento-y-arquitectura-2026-10.md); harness en `scripts/perf/`.
+- Rendimiento: [plan, resultados y notas de deploy de octubre 2026](rendimiento-y-arquitectura-2026-10.md); harness en `scripts/perf/` (sin gestiones desde la spec 111: seed de negocios con estado, consultas de «Mis negocios», listado avanzado, Inicio y Tareas).

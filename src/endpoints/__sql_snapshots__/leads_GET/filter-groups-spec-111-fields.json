@@ -1,0 +1,44 @@
+[
+ {
+  "sql": "select count(*) as \"count\" from (\n  select a.id,a.id as account_id,a.nombre,a.ciudad,a.provincia,a.direccion,a.tipo,a.subtipo,a.email,a.telefono,a.whatsapp,a.sitio_web,a.url_gmap,a.perfil_instagram,a.perfil_facebook,\n   a.perfil_airbnb,a.perfil_booking,a.perfil_turismo_entre_rios,a.perfil_mercado_libre,a.origin as origen,a.source_reference as fuente_referencia,a.subscription_label as suscripcion,\n   a.assigned_user_email,a.referred_original_owner_email,a.status as business_status,(a.verified_at is not null) as verified,a.do_not_contact,a.referred_to_leandro,a.no_answer_streak,\n   pc.name as contact_name,pc.phone as contact_phone,pc.email as contact_email,coalesce(ac.tipos,array[]::text[]) as account_tipos,coalesce(ac.subtipos,array[]::text[]) as account_subtipos,\n   a.created_at as fecha_creacion,lc.at as fecha_ultimo_contacto,lc.kind as last_contact_kind,lc.channel as last_contact_channel,lc.how as last_contact_how,lc.outcome as last_contact_outcome,\n   nt.due_date as fecha_proxima_accion,nt.id as next_task_id,nt.title as next_task_title,a.created_at,a.updated_at,a.deleted_at,a.archived_at\n  from crm_accounts a\n  left join (select distinct on (c.account_id) c.account_id,c.name,c.phone,c.email from crm_contacts c where c.deleted_at is null order by c.account_id,c.is_primary desc,c.id) pc on pc.account_id=a.id\n  left join (select c.account_id,array_agg(distinct c.tipo) tipos,array_agg(distinct c.subtipo) filter (where c.subtipo is not null) subtipos from crm_account_classifications c group by c.account_id) ac on ac.account_id=a.id\n  LEFT JOIN LATERAL (\n  SELECT x.kind,x.at,x.channel,x.how,x.outcome FROM (\n   (SELECT 'communication'::text AS kind,act.occurred_at AS at,NULL::text AS channel,act.how,act.outcome FROM crm_activities act\n     WHERE act.account_id=a.id AND act.deleted_at IS NULL AND act.how IS NOT NULL ORDER BY act.occurred_at DESC LIMIT 1)\n   UNION ALL\n   (SELECT 'outbound',coalesce(m.completed_at,m.created_at),\n     CASE WHEN m.channel='social' AND m.destination_detail='instagram' THEN 'instagram' WHEN m.channel IN ('whatsapp','email','call') THEN m.channel ELSE 'other' END,NULL,NULL\n     FROM crm_messages m WHERE m.account_id=a.id AND m.status IN ($1, $2, $3, $4) ORDER BY coalesce(m.completed_at,m.created_at) DESC LIMIT 1)\n   UNION ALL\n   (SELECT CASE WHEN i.is_outgoing THEN 'outbound' ELSE 'inbound' END,i.received_at,CASE WHEN i.channel='social' THEN 'instagram' ELSE i.channel END,NULL,NULL\n     FROM crm_inbound_messages i WHERE i.account_id=a.id AND i.status NOT IN ('dismissed','voided') ORDER BY i.received_at DESC LIMIT 1)\n  ) x ORDER BY x.at DESC LIMIT 1\n ) lc ON true\n  LEFT JOIN LATERAL (\n  SELECT t.id,t.title,t.due_date,t.due_at,t.kind,t.origin,count(*) OVER() AS pending_count FROM crm_tasks t\n  WHERE t.account_id=a.id AND t.status='pending' AND t.deleted_at IS NULL AND t.assigned_user_email=$5\n  ORDER BY t.due_date,t.due_at NULLS LAST,t.id LIMIT 1\n ) nt ON true\n  where a.merged_into_id is null and a.archived_at is null and ($6 or a.deleted_at is null)\n) as \"b\" where \"deleted_at\" is null and b.assigned_user_email=$7 and (\"verified\" = $8 or \"do_not_contact\" = $9 or \"no_answer_streak\" >= $10 or (\"no_answer_streak\" >= $11 and \"no_answer_streak\" <= $12) or \"business_status\" in ($13) or (\"business_status\" is null or \"business_status\" = $14) or \"id\" = $15)",
+  "parameters": [
+   "manual_sent",
+   "accepted",
+   "delivery_confirmed",
+   "replied",
+   "seller@example.com",
+   false,
+   "seller@example.com",
+   true,
+   false,
+   2,
+   1,
+   3,
+   "interested",
+   "",
+   "4"
+  ]
+ },
+ {
+  "sql": "select * from (\n  select a.id,a.id as account_id,a.nombre,a.ciudad,a.provincia,a.direccion,a.tipo,a.subtipo,a.email,a.telefono,a.whatsapp,a.sitio_web,a.url_gmap,a.perfil_instagram,a.perfil_facebook,\n   a.perfil_airbnb,a.perfil_booking,a.perfil_turismo_entre_rios,a.perfil_mercado_libre,a.origin as origen,a.source_reference as fuente_referencia,a.subscription_label as suscripcion,\n   a.assigned_user_email,a.referred_original_owner_email,a.status as business_status,(a.verified_at is not null) as verified,a.do_not_contact,a.referred_to_leandro,a.no_answer_streak,\n   pc.name as contact_name,pc.phone as contact_phone,pc.email as contact_email,coalesce(ac.tipos,array[]::text[]) as account_tipos,coalesce(ac.subtipos,array[]::text[]) as account_subtipos,\n   a.created_at as fecha_creacion,lc.at as fecha_ultimo_contacto,lc.kind as last_contact_kind,lc.channel as last_contact_channel,lc.how as last_contact_how,lc.outcome as last_contact_outcome,\n   nt.due_date as fecha_proxima_accion,nt.id as next_task_id,nt.title as next_task_title,a.created_at,a.updated_at,a.deleted_at,a.archived_at\n  from crm_accounts a\n  left join (select distinct on (c.account_id) c.account_id,c.name,c.phone,c.email from crm_contacts c where c.deleted_at is null order by c.account_id,c.is_primary desc,c.id) pc on pc.account_id=a.id\n  left join (select c.account_id,array_agg(distinct c.tipo) tipos,array_agg(distinct c.subtipo) filter (where c.subtipo is not null) subtipos from crm_account_classifications c group by c.account_id) ac on ac.account_id=a.id\n  LEFT JOIN LATERAL (\n  SELECT x.kind,x.at,x.channel,x.how,x.outcome FROM (\n   (SELECT 'communication'::text AS kind,act.occurred_at AS at,NULL::text AS channel,act.how,act.outcome FROM crm_activities act\n     WHERE act.account_id=a.id AND act.deleted_at IS NULL AND act.how IS NOT NULL ORDER BY act.occurred_at DESC LIMIT 1)\n   UNION ALL\n   (SELECT 'outbound',coalesce(m.completed_at,m.created_at),\n     CASE WHEN m.channel='social' AND m.destination_detail='instagram' THEN 'instagram' WHEN m.channel IN ('whatsapp','email','call') THEN m.channel ELSE 'other' END,NULL,NULL\n     FROM crm_messages m WHERE m.account_id=a.id AND m.status IN ($1, $2, $3, $4) ORDER BY coalesce(m.completed_at,m.created_at) DESC LIMIT 1)\n   UNION ALL\n   (SELECT CASE WHEN i.is_outgoing THEN 'outbound' ELSE 'inbound' END,i.received_at,CASE WHEN i.channel='social' THEN 'instagram' ELSE i.channel END,NULL,NULL\n     FROM crm_inbound_messages i WHERE i.account_id=a.id AND i.status NOT IN ('dismissed','voided') ORDER BY i.received_at DESC LIMIT 1)\n  ) x ORDER BY x.at DESC LIMIT 1\n ) lc ON true\n  LEFT JOIN LATERAL (\n  SELECT t.id,t.title,t.due_date,t.due_at,t.kind,t.origin,count(*) OVER() AS pending_count FROM crm_tasks t\n  WHERE t.account_id=a.id AND t.status='pending' AND t.deleted_at IS NULL AND t.assigned_user_email=$5\n  ORDER BY t.due_date,t.due_at NULLS LAST,t.id LIMIT 1\n ) nt ON true\n  where a.merged_into_id is null and a.archived_at is null and ($6 or a.deleted_at is null)\n) as \"b\" where \"deleted_at\" is null and b.assigned_user_email=$7 and (\"verified\" = $8 or \"do_not_contact\" = $9 or \"no_answer_streak\" >= $10 or (\"no_answer_streak\" >= $11 and \"no_answer_streak\" <= $12) or \"business_status\" in ($13) or (\"business_status\" is null or \"business_status\" = $14) or \"id\" = $15) order by \"b\".\"fecha_creacion\" desc, \"id\" desc limit $16 offset $17",
+  "parameters": [
+   "manual_sent",
+   "accepted",
+   "delivery_confirmed",
+   "replied",
+   "seller@example.com",
+   false,
+   "seller@example.com",
+   true,
+   false,
+   2,
+   1,
+   3,
+   "interested",
+   "",
+   "4",
+   50,
+   0
+  ]
+ }
+]

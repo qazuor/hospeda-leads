@@ -2,7 +2,7 @@ import type { InstagramContextResponse, InstagramMatch, StatusResponse } from ".
 import { accountState, bodyKind, chatUsername, contactBlockReason, initialState, launcherState, selectedMatch, type AppState } from "./state";
 
 const status = (instagramAccount: string | null = "hospeda.com.ar"): StatusResponse => ({ minVersion: "1.5.0", latestVersion: "1.6.0", user: { email: "ana@hospeda.test", displayName: "Ana" }, instagramAccount });
-const matchOf = (over: Partial<InstagramMatch> = {}): InstagramMatch => ({ accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restrictionActive: false, archived: false, canContact: true, leads: [{ id: "1", name: "Alojamiento", stage: "Contactado" }], url: "https://crm.test/accounts/7", ...over });
+const matchOf = (over: Partial<InstagramMatch> = {}): InstagramMatch => ({ accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restrictionActive: false, archived: false, canContact: true, verified: true, nextTask: null, url: "https://crm.test/accounts/7", ...over });
 const contextOf = (matches: InstagramMatch[], hiddenMatches = 0): InstagramContextResponse => ({ minVersion: "1.5.0", latestVersion: "1.6.0", user: { email: "ana@hospeda.test", displayName: "Ana" }, instagramAccount: "hospeda.com.ar", hiddenMatches, matches, instagram: { username: "cabanas_del_rio", threadId: null } });
 const proven = { ok: true as const, threadId: "1", username: "cabanas_del_rio" };
 /** A connected, proven chat with the Hospeda account and the given lookup. */

@@ -23,7 +23,7 @@ export async function get(request:Request){try{
   db.selectFrom('crmAccountMerges').selectAll().where('destinationId','in',family).orderBy('id','desc').execute()
  ]);
  const fields=[...businessFields.map(field=>({field,label:dataFieldLabels[field],...normalizeField(field,account[field]),revision:account.updatedAt.toISOString(),contactId:undefined as string|undefined})),...contacts.flatMap(c=>['name','phone','email'].map(field=>({field,label:c.name+' · '+dataFieldLabels[field],...normalizeField(field,String(c[field as keyof typeof c]??'')),revision:c.updatedAt.toISOString(),contactId:String(c.id)})))].map(f=>{
-  const latest=evidence.find(e=>e.field===f.field&&String(e.contactId??'')===String(f.contactId??'')&&!e.leadId);
+  const latest=evidence.find(e=>e.field===f.field&&String(e.contactId??'')===String(f.contactId??''));
   return {...f,latest,stale:!!latest&&latest.originalValue!==f.original};
  });
  return reply({config,canEdit:canModifyBusiness(user,account),fields,evidence,merges});

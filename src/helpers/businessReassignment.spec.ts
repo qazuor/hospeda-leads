@@ -59,16 +59,18 @@ describe('createBusinessReassignmentPlan current behavior',()=>{
   expect(plan.groups[0]).toMatchObject({kind:'conflict',toEmail:null});expect(plan.moves).toEqual([]);expect(plan.users[0]?.newAfter).toBe(1);expect(plan.users.reduce((sum,user)=>sum+user.before,0)).toBe(plan.users.reduce((sum,user)=>sum+user.after,0));
  });
  it('keeps referred new businesses fixed and uses them as anchors in groups',()=>{
-  const plan=createBusinessReassignmentPlan(users,[account('1',{assignedUserEmail:'ana@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'ana@example.com'}),account('2',{groupId:'7',assignedUserEmail:'bruno@example.com'}),account('3',{groupId:'7',referredToLeandro:true,referredOriginalOwnerEmail:'ana@example.com',assignedUserEmail:'leandro@example.com'})]);
+  const plan=createBusinessReassignmentPlan(users,[account('1',{assignedUserEmail:'ana@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'ana@example.com'}),account('2',{groupId:'7',assignedUserEmail:'bruno@example.com'}),account('3',{groupId:'7',referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:'ana@example.com',assignedUserEmail:'ana@example.com'})]);
   expect(plan.moves.map(move=>move.accountId)).toEqual(['2']);expect(plan.moves[0]?.toEmail).toBe('ana@example.com');expect(plan.eligibleCount).toBe(1);
  });
  it('conserves before and after totals for recipient-owned accounts when groups conflict or anchor outside recipients',()=>{
   const plan=createBusinessReassignmentPlan(users,[account('1',{assignedUserEmail:'ana@example.com'}),account('2',{assignedUserEmail:'bruno@example.com'}),account('3',{groupId:'7',assignedUserEmail:'ana@example.com'}),account('4',{groupId:'7',status:'reviewed',assignedUserEmail:'ana@example.com'})],new Set(['ana@example.com','bruno@example.com']));
   expect(plan.users.reduce((sum,user)=>sum+user.before,0)).toBe(plan.users.reduce((sum,user)=>sum+user.after,0));expect(plan.groups[0]?.toEmail).toBe('ana@example.com');
  });
- it('uses original owner for referred anchors and ignores archived members as anchors',()=>{
-  const referred=createBusinessReassignmentPlan(users,[account('1',{groupId:'7'}),account('2',{groupId:'7',status:'in_management',assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'ana@example.com'})]);
+ it('anchors on the responsible of a referred member (help keeps the seller), skips handed-over members and archived ones',()=>{
+  const referred=createBusinessReassignmentPlan(users,[account('1',{groupId:'7'}),account('2',{groupId:'7',status:'in_management',assignedUserEmail:'ana@example.com',referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:'ana@example.com'})]);
   expect(referred.moves[0]?.toEmail).toBe('ana@example.com');
+  const handed=createBusinessReassignmentPlan(users,[account('1',{groupId:'9'}),account('2',{groupId:'9',status:'in_management',assignedUserEmail:'leandro@example.com',referredToLeandro:true,referralMode:'handover',referredOriginalOwnerEmail:'ana@example.com'})]);
+  expect(handed.groups).toEqual([{groupId:'9',accountIds:['1'],toEmail:expect.any(String),kind:'together'}]);
   const archived=createBusinessReassignmentPlan(users,[account('1',{groupId:'8'}),account('2',{groupId:'8',status:'in_management',assignedUserEmail:'bruno@example.com',archivedAt:new Date()})]);
   expect(archived.groups).toEqual([{groupId:'8',accountIds:['1'],toEmail:'ana@example.com',kind:'together'}]);
  });

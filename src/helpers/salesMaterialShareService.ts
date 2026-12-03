@@ -8,7 +8,7 @@ import type {R2Storage} from './r2';
 import {contactChannelOf,materialChannelOf,type MaterialChannel} from './salesMaterialMessage';
 /** Input of {@link createSalesMaterialShare}. `messageId` ties the share to a draft (spec 89 §8, phase F3). */
 export const salesMaterialShareInput=z.object({
- materialId:z.string().uuid(),accountId:z.string().regex(/^[1-9]\d*$/),leadId:z.string().regex(/^[1-9]\d*$/).nullable(),
+ materialId:z.string().uuid(),accountId:z.string().regex(/^[1-9]\d*$/),
  contactId:z.string().regex(/^[1-9]\d*$/).nullable(),channel:z.enum(['email','whatsapp','instagram']),messageId:z.string().uuid().nullable().default(null)
 });
 export type SalesMaterialShareInput=z.input<typeof salesMaterialShareInput>;
@@ -16,9 +16,13 @@ export type SalesMaterialShareInput=z.input<typeof salesMaterialShareInput>;
 export type CreatedSalesMaterialShare={id:string;token:string;path:string;preparedVersion:number};
 /** Attempts to find a free short token before giving up (a collision needs the same 4 characters as a live link: rare, but certain over time). */
 export const SHARE_TOKEN_ATTEMPTS=8;
+/** Error code of a material that never goes to a client (spec 111 T-214: `internal` and «Para tus redes» `social`). */
+export const MATERIAL_NOT_SENDABLE='MATERIAL_NOT_SENDABLE';
+/** A send of a material whose kind is not `deliverable`; the API answers 400 with `code: MATERIAL_NOT_SENDABLE`. */
+export class MaterialNotSendable extends Error{readonly code=MATERIAL_NOT_SENDABLE;}
 /**
- * Creates one share (one token per recipient and message, spec 89 D6) with the same checks as `prepare` (§10): write access to the management
- * or the business, `assertAccountContactAllowed` for the channel and person (trash, archived, No contactar, restrictions, closed management),
+ * Creates one share (one token per recipient and message, spec 89 D6) with the same checks as `prepare` (§10): write access to the business,
+ * `assertAccountContactAllowed` for the channel and person (trash, archived, No contactar, restrictions),
  * and a deliverable, active material with a current version. Runs under the communication lock, so a concurrent No contactar waits for it.
  * Phase F2 exposes no endpoint for it: tests use it, and F3 calls it from `material_add`.
  */
@@ -27,40 +31,40 @@ export async function createSalesMaterialShare(db:Kysely<DB>,{input:raw,user}:{i
  return db.transaction().execute(async e=>{
   await setWorkActor(e,user);
   await lockCommunication(e,async()=>({accountIds:[input.accountId]}));
-  const {account,lead}=await communicationContext(e,input.accountId,input.leadId,user,true);
+  const {account}=await communicationContext(e,input.accountId,user,true);
   if(input.contactId){
    const contact=await e.selectFrom('crmContacts').select(['id']).where('id','=',input.contactId).where('accountId','=',account.id).where('deletedAt','is',null).executeTakeFirst();
    if(!contact)throw new CommunicationConflict('La persona no pertenece a este negocio.');
   }
   // Spec 98 §5.2: an Instagram share is checked against the restrictions of `social`, the channel its message is stored with.
-  await assertAccountContactAllowed(e,String(account.id),lead?String(lead.id):null,input.contactId,contactChannelOf(input.channel));
+  await assertAccountContactAllowed(e,String(account.id),input.contactId,contactChannelOf(input.channel));
   if(input.messageId){
    const m=await messageFor(e,input.messageId,user,true);
    if(String(m.accountId)!==String(account.id)||materialChannelOf(m)!==input.channel)throw new CommunicationConflict('El mensaje no corresponde a este negocio o canal.');
-   if(input.leadId&&(m.leadId==null||String(m.leadId)!==input.leadId))throw new CommunicationConflict('El mensaje no corresponde a esta gestión.');
    if(input.contactId&&(m.contactId==null||String(m.contactId)!==input.contactId))throw new CommunicationConflict('El mensaje no corresponde a esta persona.');
    if(m.status!=='draft')throw new CommunicationConflict('El mensaje ya no es un borrador.');
   }
-  return insertSalesMaterialShare(e,{materialId:input.materialId,accountId:String(account.id),leadId:lead?String(lead.id):null,contactId:input.contactId,channel:input.channel,messageId:input.messageId,user});
+  return insertSalesMaterialShare(e,{materialId:input.materialId,accountId:String(account.id),contactId:input.contactId,channel:input.channel,messageId:input.messageId,user});
  });
 }
 /**
- * Inserts one share after checking only the MATERIAL (deliverable, active, with a current version; locked FOR SHARE so an archive waits).
+ * Inserts one share after checking only the MATERIAL (deliverable, active, not deleted, with a current version; locked FOR SHARE so an archive
+ * waits). Spec 111 T-214: `internal` and `social` materials are refused with {@link MaterialNotSendable}; a deleted one is missing.
  * Callers run it inside their transaction, under the communication lock, after their own business, person and No contactar checks.
  * Spec 101 D1/D2: the link is `/m/<slug>-<4 characters>`; the slug comes from the title now and is stored with the link, so renaming the
  * material later never breaks it. A token already taken (unique `token_hash`) is skipped with `ON CONFLICT DO NOTHING`, which does not abort
  * the caller's transaction, and a new one is drawn, up to {@link SHARE_TOKEN_ATTEMPTS} times. `generate` is injectable for tests.
  */
-export async function insertSalesMaterialShare(e:Executor,{materialId,accountId,leadId,contactId,channel,messageId,user,generate=generateShortShareToken}:{materialId:string;accountId:string;leadId:string|null;contactId:string|null;channel:MaterialChannel;messageId:string|null;user:User;generate?:()=>{token:string;tokenHash:string}}):Promise<CreatedSalesMaterialShare&{title:string}>{
- const material=(await sql<{kind:string;status:string;currentVersion:number|null;title:string}>`SELECT kind,status,current_version,title FROM crm_sales_materials WHERE id=${materialId}::uuid FOR SHARE`.execute(e)).rows[0];
+export async function insertSalesMaterialShare(e:Executor,{materialId,accountId,contactId,channel,messageId,user,generate=generateShortShareToken}:{materialId:string;accountId:string;contactId:string|null;channel:MaterialChannel;messageId:string|null;user:User;generate?:()=>{token:string;tokenHash:string}}):Promise<CreatedSalesMaterialShare&{title:string}>{
+ const material=(await sql<{kind:string;status:string;currentVersion:number|null;title:string}>`SELECT kind,status,current_version,title FROM crm_sales_materials WHERE id=${materialId}::uuid AND deleted_at IS NULL FOR SHARE`.execute(e)).rows[0];
  if(!material)throw new SalesMaterialNotFound('El material no existe.');
- if(material.kind!=='deliverable')throw new CommunicationForbidden(`«${material.title}» es material interno: no se manda a clientes.`);
+ if(material.kind!=='deliverable')throw new MaterialNotSendable(material.kind==='social'?`«${material.title}» es material para tus redes: se descarga, no se manda a clientes.`:`«${material.title}» es material interno: no se manda a clientes.`);
  if(material.status!=='active'||material.currentVersion==null)throw new CommunicationConflict(`«${material.title}» ya no está disponible.`);
  const id=randomUUID(),slug=shareSlug({title:material.title});
  for(let attempt=0;attempt<SHARE_TOKEN_ATTEMPTS;attempt++){
   const {token,tokenHash}=generate();
-  const inserted=await sql`INSERT INTO crm_sales_material_shares(id,token_hash,public_slug,material_id,account_id,original_account_id,lead_id,contact_id,message_id,channel,prepared_version,created_by_email)
-   VALUES(${id}::uuid,${tokenHash},${slug},${materialId}::uuid,${accountId},${accountId},${leadId},${contactId}::bigint,${messageId}::uuid,${channel},${material.currentVersion},${user.email})
+  const inserted=await sql`INSERT INTO crm_sales_material_shares(id,token_hash,public_slug,material_id,account_id,original_account_id,contact_id,message_id,channel,prepared_version,created_by_email)
+   VALUES(${id}::uuid,${tokenHash},${slug},${materialId}::uuid,${accountId},${accountId},${contactId}::bigint,${messageId}::uuid,${channel},${material.currentVersion},${user.email})
    ON CONFLICT (token_hash) DO NOTHING RETURNING id`.execute(e);
   if(inserted.rows.length)return {id,token,path:shortSharePath({slug,token}),preparedVersion:material.currentVersion,title:material.title};
  }
@@ -80,7 +84,7 @@ export type PublicSharedMaterial={
 };
 /** Resolution of a token: `unknown` (malformed or not found, identical for both), `revoked`, `unavailable` (archived, internal or without version) or `available`. */
 export type PublicShareState={state:'unknown'}|{state:'revoked'}|{state:'unavailable'}|{state:'available';material:PublicSharedMaterial};
-type ShareRow={shareId:string;tokenHash:string;publicSlug:string|null;openDirect:boolean;revokedAt:Date|null;kind:string;status:string;currentVersion:number|null;title:string;description:string;coverKey:string|null;coverMime:string|null;url:string|null;objectKey:string|null;fileName:string|null;mimeType:string|null;byteSize:string|number|null;version:number|null};
+type ShareRow={shareId:string;tokenHash:string;publicSlug:string|null;openDirect:boolean;revokedAt:Date|null;deleted:boolean;kind:string;status:string;currentVersion:number|null;title:string;description:string;coverKey:string|null;coverMime:string|null;url:string|null;objectKey:string|null;fileName:string|null;mimeType:string|null;byteSize:string|number|null;version:number|null};
 /**
  * Resolves the `/m/<segment>` of a public link (`token` is the whole segment) to the CURRENT version of its material (spec 89 D6).
  * - Short links (spec 101): `<slug>-<4 characters>`. The token is looked up by its sha256 and the presented slug must equal the slug stored
@@ -93,7 +97,7 @@ export async function resolvePublicShare(db:Kysely<DB>,{token:segment}:{token:st
  const {legacy,short}=parseShareSegment({segment});
  const candidates=[...(legacy?[{token:legacy,slug:null}]:[]),...(short?[{token:short.token,slug:normalizeShareSlug({slug:short.slug})}]:[])];
  if(!candidates.length)return {state:'unknown'};
- const rows=(await sql<ShareRow>`SELECT s.id AS share_id,s.token_hash,s.public_slug,s.revoked_at,m.kind,m.status,m.current_version,m.title,m.description,m.cover_key,m.cover_mime,m.open_direct,v.url,v.object_key,v.file_name,v.mime_type,v.byte_size,v.version
+ const rows=(await sql<ShareRow>`SELECT s.id AS share_id,s.token_hash,s.public_slug,s.revoked_at,m.deleted_at IS NOT NULL AS deleted,m.kind,m.status,m.current_version,m.title,m.description,m.cover_key,m.cover_mime,m.open_direct,v.url,v.object_key,v.file_name,v.mime_type,v.byte_size,v.version
   FROM crm_sales_material_shares s JOIN crm_sales_materials m ON m.id=s.material_id LEFT JOIN crm_sales_material_versions v ON v.material_id=m.id AND v.version=m.current_version
   WHERE s.token_hash=ANY(${candidates.map(c=>hashShareToken({token:c.token}))}::text[])`.execute(db)).rows;
  let r:ShareRow|undefined,path='';
@@ -103,7 +107,7 @@ export async function resolvePublicShare(db:Kysely<DB>,{token:segment}:{token:st
  }
  if(!r)return {state:'unknown'};
  if(r.revokedAt)return {state:'revoked'};
- if(r.kind!=='deliverable'||r.status!=='active'||r.currentVersion==null||r.version==null||(!r.url&&!r.objectKey))return {state:'unavailable'};
+ if(r.deleted||r.kind!=='deliverable'||r.status!=='active'||r.currentVersion==null||r.version==null||(!r.url&&!r.objectKey))return {state:'unavailable'};
  const byteSize=r.byteSize==null?null:Number(r.byteSize);
  const cover=r.coverKey&&r.coverMime?{key:r.coverKey,mime:r.coverMime}:r.objectKey&&r.mimeType?.startsWith('image/')&&byteSize!=null&&byteSize<=SALES_MATERIAL_MAX_COVER_BYTES?{key:r.objectKey,mime:r.mimeType}:null;
  return {state:'available',material:{shareId:r.shareId,path,openDirect:r.openDirect===true,title:r.title,description:r.description,format:salesMaterialFormat({mimeType:r.url?null:r.mimeType}),externalUrl:r.url,fileName:r.fileName,mimeType:r.mimeType,byteSize,objectKey:r.objectKey,cover}};

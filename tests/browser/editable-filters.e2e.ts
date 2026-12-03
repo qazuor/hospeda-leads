@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
 import superjson from 'superjson';
 import { basePreferences } from '../../src/helpers/businessListPreferences';
+import {useAdvancedList} from './support/businessList';
+import {shellStub} from './support/shell';
 
-for (const width of [1280, 390]) test(`edit filter badges and save the reviewed draft as a personal view at ${width}px`, async ({ page }) => {
+// Spec 111: the advanced list is desktop-only; the narrower desktop run covers the dark theme.
+for (const width of [1280, 1024]) test(`edit filter badges and save the reviewed draft as a personal view at ${width}px`, async ({ page }) => {await useAdvancedList({page});
   await page.setViewportSize({ width, height: 844 });
   const filters = [{ rules: [{ field: 'ciudad', operator: 'eq', value: 'Colón' }, { field: 'ciudad', operator: 'neq', value: 'Concordia' }] }, { rules: [{ field: 'tipo', operator: 'empty' }] }, { rules: [{ field: 'assignedUserEmail', operator: 'eq', value: 'owner@example.com' }] }];
   const preferences = { ...basePreferences(), query: 'Inicial', filters, legacyFilters: { classification: 'open' } };
@@ -14,9 +17,9 @@ for (const width of [1280, 390]) test(`edit filter badges and save the reviewed 
     localStorage.setItem('hospeda-business-seller-default-v1-user-3','1');
     localStorage.setItem('hospeda-business-list-v1-user-3', JSON.stringify({ preferences, context: { page: 1, scrollY: 0, scrollX: 0 } }));
     if (dark) localStorage.setItem('hospeda-theme-mode', 'dark');
-  }, { preferences, dark: width === 390 });
+  }, { preferences, dark: width === 1024 });
   await page.route('**/_api/**', async route => {
-    const url = new URL(route.request().url()); let data: unknown = {}, status = 200;
+    const url = new URL(route.request().url()); let data: unknown = shellStub({ pathname: url.pathname }) ?? {}, status = 200;
     if (url.pathname.endsWith('/auth/session')) data = { user: { id: 3, email: 'owner@example.com', displayName: 'Owner', role: 'user' } };
     else if (url.pathname.endsWith('/business_list_defaults')) data = { defaults: null };
     else if (url.pathname.endsWith('/settings')) data = { users: [{id:3,email:'owner@example.com',displayName:'Ana',role:'user'},{id:4,email:'other@example.com',displayName:'Bruno',role:'user'}], cities: [{ id: '1', name: 'Colón' }, { id: '2', name: 'Concordia' }], types: ['Alojamientos'], subtypes: [], templates: [], authorizedEmails: [], opportunityStages: [] };
@@ -64,7 +67,7 @@ for (const width of [1280, 390]) test(`edit filter badges and save the reviewed 
   await popup.getByRole('textbox', { name: 'Búsqueda aplicada', exact: true }).fill('Revisada'); await popup.getByRole('button', { name: 'Aplicar valor', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Buscar negocios', exact: true })).toHaveValue('Revisada');
   await page.getByRole('button', { name: 'Editar filtros', exact: true }).click(); const builder = page.getByRole('dialog', { name: 'Filtrar negocios', exact: true });
-  const overlay=page.locator('.crm-dialog-overlay');await expect(overlay).toBeVisible();await expect(overlay).toHaveCSS('backdrop-filter','blur(2px)');await expect.poll(()=>overlay.evaluate(element=>getComputedStyle(element).backgroundColor)).toContain(width===390?'0.65)':'0.45)');
+  const overlay=page.locator('.crm-dialog-overlay');await expect(overlay).toBeVisible();await expect(overlay).toHaveCSS('backdrop-filter','blur(2px)');await expect.poll(()=>overlay.evaluate(element=>getComputedStyle(element).backgroundColor)).toContain(width===1024?'0.65)':'0.45)');
   await builder.getByRole('textbox', { name: 'Texto libre de búsqueda', exact: true }).fill('Contextual');
   await builder.getByRole('button', { name: 'Aplicar y guardar como vista', exact: true }).click();
   const save = page.getByRole('dialog', { name: 'Guardar como vista', exact: true }); await expect(save).toBeVisible(); await expect(builder).toHaveCount(0);

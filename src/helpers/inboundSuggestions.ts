@@ -5,7 +5,7 @@ import type {AddressOwner,UnmatchedGroup,UnmatchedSuggestion} from './inboundUnm
 /** Spec 103 D1/D2: pure grouping and suggestion rules for «Mensajes sin asociar» (rows are read by `inboundUnmatched.ts`). */
 export type UnmatchedRow={id:string;channel:string;channelDetail:string|null;isOutgoing:boolean;fromAddress:string;fromName:string;subject:string;excerpt:string;receivedAt:Date;instagramIgsid:string|null;headers:unknown};
 /** A business the suggestions may name. Trashed and merged ones are never suggested; archived ones are (they accept incoming messages). */
-export type SuggestionAccount={id:string;nombre:string;ciudad:string|null;archivedAt:Date|null;deletedAt:Date|null;mergedIntoId:string|null;email:string|null;sitioWeb:string|null;perfilInstagram:string|null;openLeadId:string|null};
+export type SuggestionAccount={id:string;nombre:string;ciudad:string|null;archivedAt:Date|null;deletedAt:Date|null;mergedIntoId:string|null;email:string|null;sitioWeb:string|null;perfilInstagram:string|null};
 export type SuggestionContact={id:string;accountId:string;name:string;email:string|null};
 /** Free providers: a shared domain there says nothing about the business. */
 export const FREE_EMAIL_DOMAINS:ReadonlySet<string>=new Set(['gmail','hotmail','outlook','yahoo','live','icloud'].flatMap(p=>[`${p}.com`,`${p}.com.ar`]).concat(['googlemail.com','me.com','msn.com']));
@@ -59,7 +59,7 @@ export function groupUnmatched({rows,usernames=new Map()}:{rows:readonly Unmatch
 export function suggestBusinesses({group,accounts,contacts}:{group:Pick<UnmatchedGroup,'channel'|'address'|'instagramUsername'>;accounts:readonly SuggestionAccount[];contacts:readonly SuggestionContact[]}):UnmatchedSuggestion[]{
  const live=accounts.filter(a=>!a.deletedAt&&a.mergedIntoId==null),byId=new Map(live.map(a=>[String(a.id),a]));
  const people=contacts.filter(c=>byId.has(String(c.accountId)));
- const make=(a:SuggestionAccount,reason:UnmatchedSuggestion['reason'],exact:boolean,contact?:SuggestionContact):UnmatchedSuggestion=>({accountId:String(a.id),nombre:a.nombre,ciudad:a.ciudad,archived:!!a.archivedAt,reason,contactId:contact?String(contact.id):null,contactName:contact?.name??null,exact,instagramEmpty:!a.perfilInstagram?.trim(),emailEmpty:!a.email?.trim(),openLeadId:a.openLeadId});
+ const make=(a:SuggestionAccount,reason:UnmatchedSuggestion['reason'],exact:boolean,contact?:SuggestionContact):UnmatchedSuggestion=>({accountId:String(a.id),nombre:a.nombre,ciudad:a.ciudad,archived:!!a.archivedAt,reason,contactId:contact?String(contact.id):null,contactName:contact?.name??null,exact,instagramEmpty:!a.perfilInstagram?.trim(),emailEmpty:!a.email?.trim()});
  const out:UnmatchedSuggestion[]=[],seen=new Set<string>();
  const add=(items:UnmatchedSuggestion[])=>{for(const s of items)if(!seen.has(s.accountId)){seen.add(s.accountId);out.push(s);}};
  if(group.channel==='instagram'&&group.instagramUsername){const found=live.filter(a=>normalizeInstagramUsername(a.perfilInstagram)===group.instagramUsername);add(found.map(a=>make(a,'instagram',found.length===1)));}

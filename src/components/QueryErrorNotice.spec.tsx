@@ -24,12 +24,12 @@ describe('QueryErrorNotice',()=>{
   wrap(<QueryErrorNotice error={new CrmApiError('No tenés permiso para ver este negocio.',status)} onRetry={onRetry}/>);
   expect(screen.getByRole('alert').textContent).toContain('No tenés permiso para ver este negocio.');
   expect(screen.queryByRole('button',{name:'Reintentar'})).toBeNull();
-  expect(screen.getByRole('link',{name:'Volver a Negocios'}).getAttribute('href')).toBe('/accounts');
+  expect(screen.getByRole('link',{name:'Volver a Mis negocios'}).getAttribute('href')).toBe('/accounts');
   expect(vi.mocked(toast.error).mock.calls[0][1]).toBeUndefined();
  });
  it('honours backTo',()=>{
-  wrap(<QueryErrorNotice error={new CrmApiError('x',404)} onRetry={vi.fn()} backTo="/my-day"/>);
-  expect(screen.getByRole('link',{name:'Volver a Hoy'}).getAttribute('href')).toBe('/my-day');
+  wrap(<QueryErrorNotice error={new CrmApiError('x',404)} onRetry={vi.fn()} backTo="/"/>);
+  expect(screen.getByRole('link',{name:'Volver a Inicio'}).getAttribute('href')).toBe('/');
  });
  it('offers no "Reintentar" on 401: the session-expired dialog handles it',()=>{
   wrap(<QueryErrorNotice error={new CrmApiError('Tu sesión venció. Volvé a ingresar para seguir.',401)} onRetry={vi.fn()}/>);

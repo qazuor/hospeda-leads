@@ -5,7 +5,7 @@ import {MultiSelect} from './MultiSelect';
 import {CreatableMultiSelect} from './CreatableMultiSelect';
 import {useQueryClient} from '@tanstack/react-query';
 import {CrmApiError} from '../helpers/apiClient';
-import {getSalesMaterials,postSalesMaterial,type SalesMaterial,type SalesMaterialCategory,type SalesMaterialLimits} from '../endpoints/salesMaterials.schema';
+import {getSalesMaterials,postSalesMaterial,type SalesMaterial,type SalesMaterialCategory,type SalesMaterialLimits,type SalesMaterialKind} from '../endpoints/salesMaterials.schema';
 import {salesMaterialCategoryKey,SALES_MATERIAL_ACCEPT,SALES_MATERIAL_COVER_MIMES,externalUrlError,formatBytes,mimeForFile,uploadDeclarationError} from '../helpers/salesMaterialTypes';
 import {UploadCancelled,fixMisnamedFile,uploadSalesMaterialFile,type UploadProgress} from '../helpers/salesMaterialUpload';
 import {autoCoverPlan,saveAutoCover,saveLinkAutoCover,saveMissingAutoCover} from '../helpers/salesMaterialAutoCover';
@@ -48,7 +48,7 @@ export function SalesMaterialForm({mode,categories,verticals:catalog=[],limits,o
  const qc=useQueryClient();
  const material='material' in mode?mode.material:null;
  const [title,setTitle]=useState(material?.title??''),[description,setDescription]=useState(material?.description??''),[internalNote,setInternalNote]=useState(material?.internalNote??'');
- const [kind,setKind]=useState<'deliverable'|'internal'>(material?.kind??'deliverable'),[source,setSource]=useState<'file'|'url'>(material?.source??'file');
+ const [kind,setKind]=useState<SalesMaterialKind>(material?.kind??'deliverable'),[source,setSource]=useState<'file'|'url'>(material?.source??'file');
  const [categoryIds,setCategoryIds]=useState<string[]>(material?.categories.map(c=>c.id)??[]),[openDirect,setOpenDirect]=useState(material?.openDirect??false);
  const [extraCategories,setExtraCategories]=useState<SalesMaterialCategory[]>([]),[verticals,setVerticals]=useState<string[]>(material?.verticals??[]);
  const [file,setFile]=useState<File|null>(null),[cover,setCover]=useState<File|null>(null),[url,setUrl]=useState(mode.type==='edit'?material?.currentVersion?.url??'':'');
@@ -79,7 +79,7 @@ export function SalesMaterialForm({mode,categories,verticals:catalog=[],limits,o
  const missing=(mode.type==='create'||mode.type==='edit')&&title.trim().length<3?'Escribí un título de 3 letras o más.':
   (mode.type==='create'||mode.type==='version')&&needsFile&&!file?'Elegí el archivo del material.':needsUrl&&!url.trim()?'Pegá el enlace del material.':mode.type==='cover'&&!cover?'Elegí una imagen para la portada.':
   fileError||coverError||urlError||(!limits.storageConfigured&&((mode.type==='edit'?!!file:needsFile)||!!cover)?'Almacenamiento no configurado: no se pueden subir archivos.':null);
- const becomesInternal=mode.type==='edit'&&material?.kind==='deliverable'&&kind==='internal';
+ const becomesInternal=mode.type==='edit'&&material?.kind==='deliverable'&&kind!=='deliverable';
  /** Keeps the picked file and, once its first bytes are read, swaps in a renamed copy when its extension lies about its content. */
  async function pick(kind:'file'|'cover',picked:File|null){
   const token=++picks.current[kind],set=kind==='file'?setFile:setCover,setNotice=kind==='file'?setFileNotice:setCoverNotice;
@@ -225,7 +225,7 @@ export function SalesMaterialForm({mode,categories,verticals:catalog=[],limits,o
     <label>Título<Input value={title} maxLength={200} disabled={busy} onChange={e=>setTitle(e.target.value)} placeholder="Ej.: Folleto de tarifas 2027" aria-describedby="sales-material-title-hint"/></label><span id="sales-material-title-hint" className={styles.hint}>Lo ve el cliente: en el mensaje («Podés ver «…» en: …»), en la página del material y en la vista previa de WhatsApp.</span>
     <label>Descripción<Textarea value={description} maxLength={4000} disabled={busy} onChange={e=>setDescription(e.target.value)} placeholder="Para qué sirve, a quién conviene mostrarlo"/><span className={styles.hint}>La ven vendedores y clientes en el enlace compartido.</span></label>
     <label>Nota interna<Textarea value={internalNote} maxLength={4000} disabled={busy} onChange={e=>setInternalNote(e.target.value)} placeholder="Información exclusiva para administradores"/><span className={styles.hint}>Solo la ven los administradores. No se muestra a vendedores ni a clientes.</span></label>
-    <label>Tipo<NativeSelect value={kind} disabled={busy} onChange={e=>setKind(e.target.value as 'deliverable'|'internal')}><option value="deliverable">Entregable: se puede mandar a clientes</option><option value="internal">Interno: solo para vendedores</option></NativeSelect></label>
+    <label>Tipo<NativeSelect value={kind} disabled={busy} onChange={e=>setKind(e.target.value as SalesMaterialKind)}><option value="deliverable">Entregable: se puede mandar a clientes</option><option value="internal">Interno: solo para vendedores</option><option value="social">Para tus redes: los vendedores lo descargan, no se manda</option></NativeSelect></label>
     <div><label className={styles.check}><Checkbox checked={openDirect} disabled={busy} disabledReason={BUSY} aria-describedby="sales-material-open-direct-hint" onChange={e=>setOpenDirect(e.currentTarget.checked)}/>Abrir directo</label><span id="sales-material-open-direct-hint" className={styles.hint}>{OPEN_DIRECT_HINTS[mode.type==='create'?source:material?.source??'file']}</span></div>
     {becomesInternal&&<p className={styles.warning} role="note">Al pasarlo a interno, los enlaces que ya se mandaron van a mostrar «Este material ya no está disponible».</p>}
     <CreatableMultiSelect label="Categorías" data={options} compareKey={salesMaterialCategoryKey} unavailable={unavailableCategories} value={categoryIds} onChange={setCategoryIds} onCreate={createCategory} disabled={busy} placeholder="Buscá o escribí una nueva" createLabel={text=>`Crear categoría «${text}»`} creatingLabel="Creando categoría…" nothingFoundMessage="No hay categorías con ese nombre"/>

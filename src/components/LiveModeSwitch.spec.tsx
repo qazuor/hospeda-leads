@@ -10,6 +10,14 @@ beforeAll(() => { window.matchMedia ??= (() => ({ matches: false, media: '', onc
 afterEach(() => { cleanup(); mocks.state = { status: 'live', refreshing: false, lastCheckedAt: null }; });
 
 describe('LiveModeSwitch status', () => {
+  it('shows the last update in 24-hour time (smoke cosmetic)', () => {
+    mocks.state = { status: 'live', refreshing: false, lastCheckedAt: new Date('2026-12-02T18:05:00Z') };
+    const { container } = render(<MantineProvider><LiveModeSwitch/></MantineProvider>);
+    const label = container.querySelector('[data-live-switch]')!.getAttribute('aria-label')!;
+    expect(label).toContain('15:05');
+    expect(label).not.toMatch(/p\.?\s?m|a\.?\s?m/i);
+  });
+
   it('shows the connected state with a visible status dot by default', () => {
     render(<MantineProvider><LiveModeSwitch/></MantineProvider>);
     expect(screen.getByText('En vivo')).toBeTruthy();

@@ -6,7 +6,7 @@ import { cacheAccepted, registrationMessages } from "./register";
 
 vi.mock("./api", async original => ({ ...(await original<typeof import("./api")>()), registerBatch: vi.fn() }));
 vi.mock("./selectors", async original => ({ ...(await original<typeof import("./selectors")>()), getConversationPanel: vi.fn(), outboundDeliveryState: vi.fn(), readChat: vi.fn() }));
-const match=(overrides:Partial<Match>={}):Match=>({accountId:"12",code:"H12",name:"Hospedaje",city:null,assignedUserName:null,doNotContact:false,restrictionActive:false,archived:false,leads:[],url:"/accounts/12",autoRegister:{enabled:true,since:"2026-10-25T00:00:00.000Z"},...overrides});
+const match=(overrides:Partial<Match>={}):Match=>({accountId:"12",code:"H12",name:"Hospedaje",city:null,assignedUserName:null,doNotContact:false,restrictionActive:false,archived:false,url:"/accounts/12",autoRegister:{enabled:true,since:"2026-10-25T00:00:00.000Z"},...overrides});
 const message=(externalId:string,direction:"in"|"out"="in",sentAt:string|null="2026-10-26T12:00:00.000Z")=>({externalId,direction,text:externalId,sentAt,author:null});
 let panel:HTMLElement, current:string, status:ReturnType<typeof vi.fn>;
 const gm=new Map<string,unknown>();

@@ -4,20 +4,20 @@ import type {Message} from '../endpoints/communication.schema';
 import {MESSAGE_BODY_MAX_LENGTH} from '../endpoints/communication.schema';
 import {CommunicationConflict,CommunicationForbidden,communicationJournal,type Executor} from './communicationService';
 import {SalesMaterialNotFound} from './salesMaterialService';
-import {insertSalesMaterialShare} from './salesMaterialShareService';
+import {MaterialNotSendable,insertSalesMaterialShare} from './salesMaterialShareService';
 import {materialShareUrl} from './salesMaterialMessage';
 import {assertAttachable} from './salesMaterialDraft';
 import {dropMaterialReferences,hasMaterialReferences,materialReferenceInTag,materialReferenceReplacement,replaceMaterialReferences,templateMaterialMessage,templateMaterialReferences,type TemplateMaterialProblem,type TemplateMaterialRef,type TemplateMaterialWarning} from './templateMaterials';
 
 /** A template refers to a material that cannot be saved there (missing or internal), or puts a reference where it cannot go. Answered as 400. */
 export class TemplateMaterialInvalid extends Error{constructor(message:string){super(message);this.name='TemplateMaterialInvalid';}}
-type MaterialState={id:string;title:string;kind:string;status:string;currentVersion:number|null};
-/** Why a material cannot go to a client right now (null = it can): missing, internal, or archived / without a version. */
-export const templateMaterialProblem=(m:MaterialState|undefined):TemplateMaterialProblem|null=>!m?'missing':m.kind!=='deliverable'?'internal':m.status!=='active'||m.currentVersion==null?'archived':null;
+type MaterialState={id:string;title:string;kind:string;status:string;currentVersion:number|null;deleted?:boolean};
+/** Why a material cannot go to a client right now (null = it can): missing (or deleted), internal (or «Para tus redes»), or archived / without a version. */
+export const templateMaterialProblem=(m:MaterialState|undefined):TemplateMaterialProblem|null=>!m||m.deleted?'missing':m.kind!=='deliverable'?'internal':m.status!=='active'||m.currentVersion==null?'archived':null;
 /** `lock` takes the rows FOR SHARE (in id order), so an archive or a change to internal waits until the resolving transaction ends. */
 async function materialStates(e:Executor,{materialIds,lock=false}:{materialIds:readonly string[];lock?:boolean}):Promise<Map<string,MaterialState>>{
  if(!materialIds.length)return new Map();
- const rows=(await sql<MaterialState>`SELECT id::text AS id,title,kind,status,current_version FROM crm_sales_materials WHERE id=ANY(${[...new Set(materialIds)]}::uuid[]) ORDER BY id ${lock?sql`FOR SHARE`:sql``}`.execute(e)).rows;
+ const rows=(await sql<MaterialState>`SELECT id::text AS id,title,kind,status,current_version,deleted_at IS NOT NULL AS deleted FROM crm_sales_materials WHERE id=ANY(${[...new Set(materialIds)]}::uuid[]) ORDER BY id ${lock?sql`FOR SHARE`:sql``}`.execute(e)).rows;
  return new Map(rows.map(r=>[r.id,r]));
 }
 /** References of each template with title and problem, for the editor chips and the «no disponible» notice and list indicator (spec 89 §9). */
@@ -65,9 +65,9 @@ export async function resolveTemplateMaterials<T extends Message&{freshDraft?:tr
   // The share insert checks the material again (FOR SHARE): a change it sees (archive, internal, deleted) leaves the material out with a warning
   // instead of failing the whole prepare.
   let share:Awaited<ReturnType<typeof insertSalesMaterialShare>>;
-  try{share=await insertSalesMaterialShare(e,{materialId:ref.materialId,accountId:String(message.accountId),leadId:message.leadId==null?null:String(message.leadId),contactId:message.contactId==null?null:String(message.contactId),channel,messageId:message.id,user});}
+  try{share=await insertSalesMaterialShare(e,{materialId:ref.materialId,accountId:String(message.accountId),contactId:message.contactId==null?null:String(message.contactId),channel,messageId:message.id,user});}
   catch(error){
-   const late:TemplateMaterialProblem|null=error instanceof SalesMaterialNotFound?'missing':error instanceof CommunicationForbidden?'internal':error instanceof CommunicationConflict?'archived':null;
+   const late:TemplateMaterialProblem|null=error instanceof SalesMaterialNotFound?'missing':error instanceof MaterialNotSendable||error instanceof CommunicationForbidden?'internal':error instanceof CommunicationConflict?'archived':null;
    if(!late)throw error;
    const title=late==='missing'?null:m?.title??null;warnings.push({materialId:ref.materialId,title,problem:late,message:templateMaterialMessage({title,problem:late})});continue;
   }
@@ -81,6 +81,6 @@ export async function resolveTemplateMaterials<T extends Message&{freshDraft?:tr
  const body=replaceMaterialReferences({text:dropMaterialReferences({text:message.body,channel,materialIds:dropped}),replace:ref=>links.get(ref.materialId)??''});
  if(body.length>MESSAGE_BODY_MAX_LENGTH)throw new CommunicationConflict(`Con los enlaces del material, el mensaje supera los ${MESSAGE_BODY_MAX_LENGTH.toLocaleString('es-AR')} caracteres. Acortá el modelo.`);
  const saved=(await sql<Message>`UPDATE crm_messages SET body=${body},updated_at=now() WHERE id=${message.id}::uuid RETURNING *`.execute(e)).rows[0]!;
- await communicationJournal(e,{accountId:String(message.accountId),leadId:message.leadId==null?null:String(message.leadId),entityType:'interaction',entityId:message.id,action:'template_materials_resolved',actor:user,after:{shares,skipped:warnings.map(({materialId,problem,title})=>({materialId,problem,title}))}});
+ await communicationJournal(e,{accountId:String(message.accountId),entityType:'interaction',entityId:message.id,action:'template_materials_resolved',actor:user,after:{shares,skipped:warnings.map(({materialId,problem,title})=>({materialId,problem,title}))}});
  return {...message,...saved,materialWarnings:warnings};
 }

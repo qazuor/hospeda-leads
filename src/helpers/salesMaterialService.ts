@@ -1,10 +1,10 @@
 import {sql,type Kysely,type Transaction} from 'kysely';import {randomUUID} from 'node:crypto';import {z} from 'zod';
 import type {DB} from './schema';import type {User} from './User';import {setWorkActor} from './workAudit';
-import {CrmForbidden,assertBusinessAccess,assertLeadAccess} from './crmPermissions';import {salesMaterialRelevance} from './salesMaterialRelevance';import {displayClassification} from './accountClassification';
+import {CrmForbidden,assertBusinessAccess} from './crmPermissions';import {salesMaterialRelevance} from './salesMaterialRelevance';import {displayClassification} from './accountClassification';
 import {LinkPreviewError,fetchLinkPreviewImage} from './linkPreview';import {CommunicationConflict} from './communicationService';
 import {searchSql} from './searchSql';import {r2Configured,r2Storage,R2Unavailable,type R2Storage} from './r2';
 import {salesMaterialCategoryKey,SALES_MATERIAL_MAX_COVER_BYTES,SALES_MATERIAL_MAX_UPLOAD_BYTES,contentDisposition,fileExtension,salesMaterialObjectKey,signatureMatches,uploadDeclarationError} from './salesMaterialTypes';
-import type {SalesMaterial,SalesMaterialCategory,SalesMaterialList,SalesMaterialMutation,SalesMaterialUpload,SalesMaterialUploadInput,SalesMaterialVersion} from '../endpoints/salesMaterials.schema';
+import type {SalesMaterial,SalesMaterialCategory,SalesMaterialList,SalesMaterialKind,SalesMaterialMutation,SalesMaterialUpload,SalesMaterialUploadInput,SalesMaterialVersion} from '../endpoints/salesMaterials.schema';
 type E=Kysely<DB>|Transaction<DB>;
 /** Presigned PUT lifetime (spec 89 §6.3) and GET lifetime (§6.4), in seconds. */
 export const UPLOAD_URL_SECONDS=1800,READ_URL_SECONDS=300,MEDIA_READ_URL_SECONDS=21600;
@@ -33,18 +33,16 @@ export const LIST_LIMIT=500;
  * Spec 102 D5: the vertical of the seller's context: the management's, else its business's; without a management, the business's. Read only
  * when the user may read that management/business: otherwise (or when it does not exist) null, so a foreign business's vertical never leaks.
  */
-export async function salesMaterialContext(e:E,{user,accountId,leadId}:{user:User;accountId?:string|null;leadId?:string|null}):Promise<{contextVertical:string|null;contextVerticals:string[]}>{
+export async function salesMaterialContext(e:E,{user,accountId}:{user:User;accountId?:string|null}):Promise<{contextVertical:string|null;contextVerticals:string[]}>{
  const tipo=(v:string|null|undefined)=>v?.trim()||null;
- // A management of another business than the one given is ignored.
- if(leadId)try{const lead=await assertLeadAccess(e,leadId,user);if(!accountId||String(lead.accountId)===String(accountId)){if(tipo(lead.tipo))return {contextVertical:tipo(lead.tipo),contextVerticals:[tipo(lead.tipo)!]};accountId=String(lead.accountId);}}catch{/* Unreadable or missing: try the business. */}
  if(accountId)try{const account=await assertBusinessAccess(e,accountId,user);const [rows,verticals]=await Promise.all([e.selectFrom('crmAccountClassifications').select(['tipo','subtipo']).where('accountId','=',String(accountId)).execute(),e.selectFrom('crmVerticals').select('name').orderBy('sortOrder').orderBy('name').execute()]);const pairs=rows.map(row=>({tipo:row.tipo,subtipo:row.subtipo})),verticalOrder=verticals.map(row=>row.name),display=displayClassification({pairs,verticalOrder}),rest=[...new Set(pairs.map(row=>row.tipo).filter(name=>name!==display?.tipo))].sort((a,b)=>(verticalOrder.indexOf(a)<0?Number.MAX_SAFE_INTEGER:verticalOrder.indexOf(a))-(verticalOrder.indexOf(b)<0?Number.MAX_SAFE_INTEGER:verticalOrder.indexOf(b))||a.localeCompare(b)),listed=[...new Set([...(display?[display.tipo]:[]),...rest])],fallback=tipo(account.tipo),contextVerticals=listed.length?listed:fallback?[fallback]:[];return {contextVertical:fallback,contextVerticals};}catch{/* Unreadable or missing: no order. */}
  return {contextVertical:null,contextVerticals:[]};
 }
-export async function listSalesMaterials(db:Kysely<DB>,{user,query}:{user:User;query:{search:string;categoryId?:string;categoryIds?:readonly string[];kind?:'deliverable'|'internal';includeArchived:'0'|'1';status?:'archived';forAccountId?:string;forLeadId?:string}}):Promise<SalesMaterialList>{
+export async function listSalesMaterials(db:Kysely<DB>,{user,query}:{user:User;query:{search:string;categoryId?:string;categoryIds?:readonly string[];kind?:SalesMaterialKind;includeArchived:'0'|'1';status?:'archived';forAccountId?:string}}):Promise<SalesMaterialList>{
  const admin=user.role==='admin';
  const categoryIds=[...new Set([...(query.categoryIds??[]),...(query.categoryId?[query.categoryId]:[])])];
  if((query.includeArchived==='1'||query.status==='archived')&&!admin)throw new CrmForbidden('Solo un administrador ve el material archivado.');
- const found=(await sql<MaterialRow>`SELECT m.* FROM crm_sales_materials m WHERE (${query.status==='archived'} AND m.status='archived' OR ${query.status!=='archived'} AND (${query.includeArchived==='1'} OR m.status='active'))
+ const found=(await sql<MaterialRow>`SELECT m.* FROM crm_sales_materials m WHERE m.deleted_at IS NULL AND (${query.status==='archived'} AND m.status='archived' OR ${query.status!=='archived'} AND (${query.includeArchived==='1'} OR m.status='active'))
   AND (${query.kind??null}::text IS NULL OR m.kind=${query.kind??null})
   AND (${categoryIds.length===0} OR EXISTS(SELECT 1 FROM crm_sales_material_category_links l WHERE l.material_id=m.id AND l.category_id=ANY(${categoryIds}::bigint[])))
   AND (${searchSql('m.title',query.search)} OR ${searchSql('m.description',query.search)} OR (${admin} AND ${searchSql('m.internal_note',query.search)}))
@@ -59,7 +57,7 @@ export async function listSalesMaterials(db:Kysely<DB>,{user,query}:{user:User;q
  ]);
  const [verticals,context]=await Promise.all([
   db.selectFrom('crmVerticals').select('name').where('active','=',true).orderBy('sortOrder').orderBy('name').execute(),
-  query.forAccountId||query.forLeadId?salesMaterialContext(db,{user,accountId:query.forAccountId,leadId:query.forLeadId}):Promise.resolve({contextVertical:null,contextVerticals:[]})
+  query.forAccountId?salesMaterialContext(db,{user,accountId:query.forAccountId}):Promise.resolve({contextVertical:null,contextVerticals:[]})
  ]);
  const materials=rows.map(({coverKey,coverMime:_mime,coverBytes:_bytes,coverMode,currentVersion,...m}):SalesMaterial=>{
   const own=versions.rows.filter(v=>v.materialId===m.id).map(publicVersion);
@@ -70,7 +68,8 @@ export async function listSalesMaterials(db:Kysely<DB>,{user,query}:{user:User;q
  return {materials:context.contextVerticals.length?salesMaterialRelevance({materials,contextVerticals:context.contextVerticals}):materials,contextVertical:context.contextVertical,contextVerticals:context.contextVerticals,verticals:verticals.map(v=>v.name),truncated,categories:categories.rows,limits:{maxUploadBytes:config.maxUploadBytes,maxCoverBytes:SALES_MATERIAL_MAX_COVER_BYTES,storageConfigured:r2Configured(),maxEmailAttachmentBytes:config.maxEmailAttachmentBytes}};
 }
 async function materialFor(e:E,id:string,lock=false){
- const m=(await (lock?sql<MaterialRow>`SELECT * FROM crm_sales_materials WHERE id=${id}::uuid FOR UPDATE`:sql<MaterialRow>`SELECT * FROM crm_sales_materials WHERE id=${id}::uuid`).execute(e)).rows[0];
+ // A deleted material (spec 111 D18) is gone for every action and reader.
+ const m=(await (lock?sql<MaterialRow>`SELECT * FROM crm_sales_materials WHERE id=${id}::uuid AND deleted_at IS NULL FOR UPDATE`:sql<MaterialRow>`SELECT * FROM crm_sales_materials WHERE id=${id}::uuid AND deleted_at IS NULL`).execute(e)).rows[0];
  if(!m)throw new SalesMaterialNotFound('El material no existe.');return m;
 }
 const assertRevision=(m:MaterialRow,revision:number)=>{if(m.revision!==revision)throw new CommunicationConflict('La versión cambió. Actualizá antes de continuar.');};
@@ -232,6 +231,8 @@ export async function mutateSalesMaterial(db:Kysely<DB>,{input,user,storage}:{in
   }else if(input.action==='archive'){
    if(m.status==='archived')throw new Error('El material ya está archivado.');
    await sql`UPDATE crm_sales_materials SET status='archived',archived_at=now(),archived_by_email=${user.email},revision=${next},updated_at=now() WHERE id=${m.id}::uuid`.execute(e);
+  }else if(input.action==='delete'){
+   await sql`UPDATE crm_sales_materials SET deleted_at=now(),deleted_by_email=${user.email},revision=${next},updated_at=now() WHERE id=${m.id}::uuid`.execute(e);
   }else{
    if(m.status==='active')throw new Error('El material ya está activo.');
    await sql`UPDATE crm_sales_materials SET status='active',archived_at=NULL,archived_by_email=NULL,revision=${next},updated_at=now() WHERE id=${m.id}::uuid`.execute(e);
@@ -261,7 +262,7 @@ export async function salesMaterialLinkPreview(db:Kysely<DB>,{input,user,log=con
 }
 /** Resolves a version for viewing or download (presigned GET: see {@link readUrlSeconds}). Sellers only reach the current version of an active material (spec 89 §5). */
 export async function salesMaterialFileLocation(db:Kysely<DB>,{versionId,disposition,user,storage}:{versionId:string;disposition:'inline'|'attachment';user:User;storage?:R2Storage}):Promise<string>{
- const v=(await sql<VersionRow&{status:string;currentVersion:number|null}>`SELECT v.*,m.status,m.current_version FROM crm_sales_material_versions v JOIN crm_sales_materials m ON m.id=v.material_id WHERE v.id=${versionId}::uuid`.execute(db)).rows[0];
+ const v=(await sql<VersionRow&{status:string;currentVersion:number|null}>`SELECT v.*,m.status,m.current_version FROM crm_sales_material_versions v JOIN crm_sales_materials m ON m.id=v.material_id WHERE v.id=${versionId}::uuid AND m.deleted_at IS NULL`.execute(db)).rows[0];
  if(!v)throw new SalesMaterialNotFound('La versión no existe.');
  if(user.role!=='admin'&&(v.status!=='active'||v.version!==v.currentVersion))throw new CrmForbidden('Esta versión del material no está disponible.');
  if(v.url)return v.url;

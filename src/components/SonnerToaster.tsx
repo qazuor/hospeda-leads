@@ -28,6 +28,7 @@ export const SonnerToaster = ({ className, style, ...props }: ToasterProps) => {
       className={`${styles.toaster} ${className ?? ""}`}
       toastOptions={{
         unstyled: true,
+        closeButtonAriaLabel: 'Cerrar aviso',
         classNames: {
           toast: styles.toast,
           content: styles.content,

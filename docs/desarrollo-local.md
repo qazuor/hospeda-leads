@@ -71,6 +71,10 @@ Esa base contiene datos personales reales y el login es con usuarios reales: no 
 
 Brevo sin clave real no permite envío productivo. Para probar recorridos, usar mocks/fixtures existentes; no probar comunicación con destinatarios reales desde una base de desarrollo.
 
+### Base local después de la spec 111
+
+La migración 067 falla cerrada si encuentra actividad comercial (gestiones, tareas, mensajes, negocios en Papelera o fusionados). Una base local creada antes de la spec 111 con datos no migra: hay que recrearla (borrar el volumen o la base, `npm run db:migrate` y `CRM_TEST_DATABASE=1 npm run db:seed:test`). Con un dump real, la base debe pasar antes por el paso de datos de `docs/spec111-runbook-datos-produccion.md`, siempre sobre una copia local descartable.
+
 ### Repetir las suites de integración
 
 Las suites `scripts/test-*.ts|mjs` pueden volver a ejecutarse sobre la misma base local descartable. Sus fixtures persistentes usan valores únicos por ejecución (UUID o sufijo temporal) para no chocar con restricciones únicas ni alterar búsquedas exactas por teléfono, email o nombre. La derivación a Leandro exige un único usuario con ese nombre visible: `test-business-state` y `test-permissions` crean el suyo, renombran temporalmente los Leandro que hayan quedado de ejecuciones previas y los restauran al terminar. Las comprobaciones se acotan a las filas creadas por la ejecución.
@@ -100,7 +104,7 @@ CRM_TEST_DATABASE=1 npm run db:seed:test
 npm run dev
 ~~~
 
-`db:seed:test` es exclusivamente para bases de ejemplo: crea/resetea el administrador de prueba y agrega un negocio/gestión sintéticos. No ejecutarlo contra un dump real o la DB productiva.
+`db:seed:test` es exclusivamente para bases de ejemplo: crea/resetea el administrador de prueba y agrega negocios sintéticos. No ejecutarlo contra un dump real o la DB productiva.
 
 ## Herramientas de código
 

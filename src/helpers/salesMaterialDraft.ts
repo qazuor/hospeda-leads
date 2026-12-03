@@ -2,7 +2,7 @@ import {sql,type Kysely,type RawBuilder} from 'kysely';
 import type {DB} from './schema';import type {User} from './User';import {setWorkActor} from './workAudit';
 import type {CommunicationMutation,Message} from '../endpoints/communication.schema';
 import type {MessageMaterial,SalesMaterialShareRevokeInput} from '../endpoints/salesMaterials.schema';
-import {CommunicationConflict,CommunicationForbidden,assertAccountContactAllowed,assertMessageTaskContext,communicationContext,communicationJournal,lockCommunication,messageFor,renderFinal,sanitizeEmail,type Executor} from './communicationService';
+import {CommunicationConflict,CommunicationForbidden,assertAccountContactAllowed,communicationContext,communicationJournal,lockCommunication,messageFor,renderFinal,sanitizeEmail,type Executor} from './communicationService';
 import {CrmForbidden,assertAccountViewable} from './crmPermissions';
 import {insertSalesMaterialShare} from './salesMaterialShareService';
 import {salesMaterialConfig} from './salesMaterialService';
@@ -47,23 +47,23 @@ async function revokeShares(e:Executor,{where,reason,user}:{where:RawBuilder<unk
  return (await sql<{id:string;materialId:string}>`UPDATE crm_sales_material_shares SET revoked_at=now(),revoked_by_email=${user.email},revoke_reason=${reason} WHERE revoked_at IS NULL AND ${where} RETURNING id,material_id`.execute(e)).rows;
 }
 /** Revokes every live link of a draft that is being cancelled or discarded: the link never left (spec 89 §8.1). */
-export async function revokeDraftShares(e:Executor,{message,user}:{message:Pick<Message,'id'|'accountId'|'leadId'>;user:User}):Promise<void>{
+export async function revokeDraftShares(e:Executor,{message,user}:{message:Pick<Message,'id'|'accountId'>;user:User}):Promise<void>{
  const revoked=await revokeShares(e,{where:sql`message_id=${message.id}::uuid AND sent_version IS NULL`,reason:REVOKE_REASONS.cancelled,user});
- if(revoked.length)await communicationJournal(e,{accountId:String(message.accountId),leadId:message.leadId,entityType:'interaction',entityId:message.id,action:'material_links_revoked',actor:user,after:{reason:REVOKE_REASONS.cancelled,shareIds:revoked.map(r=>r.id)}});
+ if(revoked.length)await communicationJournal(e,{accountId:String(message.accountId),entityType:'interaction',entityId:message.id,action:'material_links_revoked',actor:user,after:{reason:REVOKE_REASONS.cancelled,shareIds:revoked.map(r=>r.id)}});
 }
 /**
  * A draft of the user (or any draft for an admin) with the expected revision. Adding or attaching also needs the channel to be contactable and write
- * access unless it is a delegated draft (as `prepare`). `reducing` (removing a link) only needs ownership and read access: it lowers exposure, so it stays
+ * access (spec 111: there are no delegated drafts). `reducing` (removing a link) only needs ownership and read access: it lowers exposure, so it stays
  * allowed under No contactar or on an archived business. Spec 98: an Instagram attempt carries material too (`materialChannelOf`); a «Red social»
  * log or Hospeda's echo does not. The contact check keeps the message channel (`social` for Instagram), as `prepare` does.
  */
-async function draftFor(e:Executor,input:{id:string;revision:number;taskId?:string},user:User,reducing=false):Promise<{m:Message;channel:MaterialChannel}>{
- const m=await messageFor(e,input.id,user,true);await assertMessageTaskContext(e,m,input.taskId,user);
+async function draftFor(e:Executor,input:{id:string;revision:number},user:User,reducing=false):Promise<{m:Message;channel:MaterialChannel}>{
+ const m=await messageFor(e,input.id,user,true);
  if(m.status!=='draft'||m.revision!==input.revision)throw new CommunicationConflict(DRAFT_CHANGED_MESSAGE);
  const channel=materialChannelOf(m);if(!channel)throw new CommunicationConflict('Este canal no lleva material de venta.');
  if(reducing)return {m,channel};
- await assertAccountContactAllowed(e,String(m.accountId),m.leadId==null?null:String(m.leadId),m.contactId==null?null:String(m.contactId),m.channel);
- if(!m.delegatedTaskId)await communicationContext(e,String(m.accountId),m.leadId==null?null:String(m.leadId),user,true);
+ await assertAccountContactAllowed(e,String(m.accountId),m.contactId==null?null:String(m.contactId),m.channel);
+ await communicationContext(e,String(m.accountId),user,true);
  return {m,channel};
 }
 /**
@@ -92,11 +92,11 @@ async function liveShare(e:Executor,m:Message,shareId:string){
 export async function mutateDraftMaterial(e:Executor,input:MaterialAction,user:User):Promise<{message:Message&{materials:MessageMaterial[]};materials:MessageMaterial[]}>{
  const done=async(message:Message)=>{const withList=await withMaterials(e,message);return {message:withList,materials:withList.materials};};
  if(input.action==='material_retry_without_attachments')return done(await retryWithoutAttachments(e,input,user));
- const {m,channel}=await draftFor(e,input,user,input.action==='material_remove'),journal=(action:string,after:unknown)=>communicationJournal(e,{accountId:String(m.accountId),leadId:m.leadId,entityType:'interaction',entityId:m.id,action,actor:user,after});
+ const {m,channel}=await draftFor(e,input,user,input.action==='material_remove'),journal=(action:string,after:unknown)=>communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:m.id,action,actor:user,after});
  if(input.action==='material_add'){
   const active=(await shareRows(e,[m.id])).rows.find(r=>r.materialId===input.materialId&&!r.revokedAt);
   if(active)throw new CommunicationConflict(`«${active.title}» ya está en el mensaje.`);
-  const share=await insertSalesMaterialShare(e,{materialId:input.materialId,accountId:String(m.accountId),leadId:m.leadId==null?null:String(m.leadId),contactId:m.contactId==null?null:String(m.contactId),channel,messageId:m.id,user});
+  const share=await insertSalesMaterialShare(e,{materialId:input.materialId,accountId:String(m.accountId),contactId:m.contactId==null?null:String(m.contactId),channel,messageId:m.id,user});
   if(input.attach){await assertAttachable(e,m,share.id);await sql`UPDATE crm_sales_material_shares SET attach=true WHERE id=${share.id}::uuid`.execute(e);}
   const saved=await saveBody(e,m,appendMaterialLink({channel,body:m.body,title:share.title,url:materialShareUrl({path:share.path})}),user);
   await journal('material_added',{shareId:share.id,materialId:input.materialId,title:share.title,version:share.preparedVersion,attach:input.attach});
@@ -120,24 +120,24 @@ export async function mutateDraftMaterial(e:Executor,input:MaterialAction,user:U
  * «Reintentar sin adjuntos» (spec 89 §8.3): after Brevo refused an email (outbox `error`), a NEW draft with the same subject and body, whose live links
  * move to it without attachments. Links revoked meanwhile (for example from «Comunicación») stay on the failed message and are stripped from the copied
  * text; the copy then needs a new review («Guardar y ver contenido final»). The new draft keeps the owner, the task (`task_id`, completed when the retry
- * is accepted) and the delegation (`delegated_task_id`, so a delegate retries from her task, like `prepare`). Nothing is sent automatically. Idempotent on the new id.
+ * is accepted). Nothing is sent automatically. Idempotent on the new id.
  */
 async function retryWithoutAttachments(e:Executor,input:Extract<MaterialAction,{action:'material_retry_without_attachments'}>,user:User):Promise<Message>{
  const existing=(await sql<Message>`SELECT * FROM crm_messages WHERE id=${input.id}::uuid`.execute(e)).rows[0];if(existing){await messageFor(e,input.id,user);return existing;}
- const m=await messageFor(e,input.messageId,user,true);await assertMessageTaskContext(e,m,input.taskId,user);
+ const m=await messageFor(e,input.messageId,user,true);
  const outbox=m.outboxId?(await sql<{status:string}>`SELECT status FROM email_outbox WHERE id=${m.outboxId}`.execute(e)).rows[0]:null;
  if(m.channel!=='email'||m.status!=='failed'||outbox?.status!=='error')throw new CommunicationConflict('Solo un email que Brevo rechazó se puede reintentar sin adjuntos.');
  const rows=(await shareRows(e,[m.id],true)).rows,shares=rows.filter(r=>!r.revokedAt);
  if(!rows.some(r=>r.attach&&r.sentVersion!=null))throw new CommunicationConflict('Este email no tenía adjuntos.');
- await assertAccountContactAllowed(e,String(m.accountId),m.leadId==null?null:String(m.leadId),m.contactId==null?null:String(m.contactId),'email');
- if(!m.delegatedTaskId)await communicationContext(e,String(m.accountId),m.leadId==null?null:String(m.leadId),user,true);
+ await assertAccountContactAllowed(e,String(m.accountId),m.contactId==null?null:String(m.contactId),'email');
+ await communicationContext(e,String(m.accountId),user,true);
  let body=m.body;
  for(const r of rows.filter(r=>r.revokedAt)){const url=shareUrlInBody({body,tokenHash:r.tokenHash});if(url)body=removeMaterialLink({channel:'email',body,url,title:r.title});}
  const stripped=body!==m.body;
- const created=(await sql<Message>`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,contact_id,channel,recipient,recipient_name,subject,body,html_body,text_body,template_snapshot,owner_email,purpose,other_purpose,task_id,delegated_task_id)
-  SELECT ${input.id}::uuid,account_id,original_account_id,lead_id,contact_id,channel,recipient,recipient_name,subject,${body},CASE WHEN ${stripped} THEN NULL ELSE html_body END,CASE WHEN ${stripped} THEN NULL ELSE text_body END,template_snapshot,owner_email,purpose,other_purpose,task_id,delegated_task_id FROM crm_messages WHERE id=${m.id}::uuid RETURNING *`.execute(e)).rows[0]!;
+ const created=(await sql<Message>`INSERT INTO crm_messages(id,account_id,original_account_id,contact_id,channel,recipient,recipient_name,subject,body,html_body,text_body,template_snapshot,owner_email,purpose,other_purpose,task_id)
+  SELECT ${input.id}::uuid,account_id,original_account_id,contact_id,channel,recipient,recipient_name,subject,${body},CASE WHEN ${stripped} THEN NULL ELSE html_body END,CASE WHEN ${stripped} THEN NULL ELSE text_body END,template_snapshot,owner_email,purpose,other_purpose,task_id FROM crm_messages WHERE id=${m.id}::uuid RETURNING *`.execute(e)).rows[0]!;
  await sql`UPDATE crm_sales_material_shares SET message_id=${created.id}::uuid,attach=false,sent_version=NULL,attached_version=NULL WHERE message_id=${m.id}::uuid AND revoked_at IS NULL`.execute(e);
- await communicationJournal(e,{accountId:String(m.accountId),leadId:m.leadId,entityType:'interaction',entityId:created.id,action:'draft_retry_without_attachments',actor:user,after:{fromMessageId:m.id,shareIds:shares.map(r=>r.shareId),strippedRevokedLinks:rows.filter(r=>r.revokedAt).map(r=>r.shareId),...(m.delegatedTaskId?{delegatedTaskId:String(m.delegatedTaskId)}:{})}});
+ await communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:created.id,action:'draft_retry_without_attachments',actor:user,after:{fromMessageId:m.id,shareIds:shares.map(r=>r.shareId),strippedRevokedLinks:rows.filter(r=>r.revokedAt).map(r=>r.shareId)}});
  return created;
 }
 /** What `dispatch` records and sends for the materials of a draft. */
@@ -177,7 +177,7 @@ export async function claimDraftMaterials(e:Executor,{message:m,user,storage}:{m
  if(attached.reduce((sum,r)=>sum+(bytes(r)??0),0)>maxEmailAttachmentBytes)throw new CommunicationConflict(`Los adjuntos superan el límite de email (${megabytesLabel({bytes:maxEmailAttachmentBytes})}). Destildá alguno.`);
  if(dropped.length){
   await revokeShares(e,{where:sql`id=ANY(${dropped.map(r=>r.shareId)}::uuid[])`,reason:REVOKE_REASONS.removedFromText,user});
-  await communicationJournal(e,{accountId:String(m.accountId),leadId:m.leadId,entityType:'interaction',entityId:m.id,action:'material_links_revoked',actor:user,after:{reason:REVOKE_REASONS.removedFromText,shareIds:dropped.map(r=>r.shareId)}});
+  await communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:m.id,action:'material_links_revoked',actor:user,after:{reason:REVOKE_REASONS.removedFromText,shareIds:dropped.map(r=>r.shareId)}});
  }
  if(kept.length)await sql`UPDATE crm_sales_material_shares s SET sent_version=m.current_version,attach=CASE WHEN ${m.channel==='email'} THEN s.attach ELSE false END FROM crm_sales_materials m WHERE m.id=s.material_id AND s.id=ANY(${kept.map(r=>r.shareId)}::uuid[])`.execute(e);
  const store=attached.length?storage??r2Storage():null;
@@ -197,17 +197,16 @@ export async function revokeSalesMaterialShare(db:Kysely<DB>,{input,user}:{input
  return db.transaction().execute(async e=>{
   await setWorkActor(e,user);
   await lockCommunication(e,async e=>({accountIds:(await sql<{accountId:string}>`SELECT account_id FROM crm_sales_material_shares WHERE id=${input.shareId}::uuid`.execute(e)).rows.map(r=>r.accountId)}));
-  const share=(await sql<{id:string;accountId:string;leadId:string|null;messageId:string|null;createdByEmail:string;revokedAt:Date|null;materialId:string}>`SELECT id,account_id,lead_id,message_id,created_by_email,revoked_at,material_id FROM crm_sales_material_shares WHERE id=${input.shareId}::uuid FOR UPDATE`.execute(e)).rows[0];
+  const share=(await sql<{id:string;accountId:string;messageId:string|null;createdByEmail:string;revokedAt:Date|null;materialId:string}>`SELECT id,account_id,message_id,created_by_email,revoked_at,material_id FROM crm_sales_material_shares WHERE id=${input.shareId}::uuid FOR UPDATE`.execute(e)).rows[0];
   if(!share)throw new CommunicationConflict('El enlace no existe.');
   const account=await e.selectFrom('crmAccounts').selectAll().where('id','=',share.accountId).executeTakeFirstOrThrow();
   assertAccountViewable(user,account);
-  const leadOwner=share.leadId?(await sql<{assignedUserEmail:string|null}>`SELECT assigned_user_email FROM leads WHERE id=${share.leadId}`.execute(e)).rows[0]?.assignedUserEmail??null:null;
-  if(user.role!=='admin'&&share.createdByEmail!==user.email&&account.assignedUserEmail!==user.email&&leadOwner!==user.email)throw new CrmForbidden('Solo quien mandó el enlace, el responsable del negocio o de la gestión, o un administrador, puede revocarlo.');
+  if(user.role!=='admin'&&share.createdByEmail!==user.email&&account.assignedUserEmail!==user.email)throw new CrmForbidden('Solo quien mandó el enlace, el responsable del negocio o un administrador puede revocarlo.');
   const message=share.messageId?(await sql<{status:string}>`SELECT status FROM crm_messages WHERE id=${share.messageId}::uuid`.execute(e)).rows[0]:null;
   if(message?.status==='draft')throw new CommunicationConflict('Este enlace está en un borrador: quitalo desde el mensaje.');
   if(share.revokedAt)return {ok:true};
   await revokeShares(e,{where:sql`id=${share.id}::uuid`,reason:input.reason,user});
-  await communicationJournal(e,{accountId:String(share.accountId),leadId:share.leadId==null?null:String(share.leadId),entityType:share.messageId?'interaction':'business',entityId:share.messageId??String(share.accountId),action:'material_link_revoked',actor:user,after:{shareId:share.id,materialId:share.materialId,reason:input.reason}});
+  await communicationJournal(e,{accountId:String(share.accountId),entityType:share.messageId?'interaction':'business',entityId:share.messageId??String(share.accountId),action:'material_link_revoked',actor:user,after:{shareId:share.id,materialId:share.materialId,reason:input.reason}});
   return {ok:true};
  });
 }

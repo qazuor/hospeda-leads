@@ -1,7 +1,7 @@
 // Spec 91 §12: POST /_api/communication/seen and the lastSeenAt of GET /_api/communication. Permissions (same read check as the GET),
 // GREATEST (never backwards), the future cap at the server's now(), own-row-only writes (no journal, no history) and the cascades.
 import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import superjson from 'superjson';import {sql} from 'kysely';
-import {db} from '../src/helpers/db';import {get,seen} from '../src/endpoints/communication';import {app} from '../src/server/app';import {setServerSession} from '../src/helpers/getSetServerSession';
+import {db} from '../src/helpers/db';import {get,seen} from '../src/endpoints/communication';import {readFileSync} from 'node:fs';import {setServerSession} from '../src/helpers/getSetServerSession';
 assert.equal(process.env.CRM_TEST_DATABASE,'1');const stamp=Date.now();
 async function identity(role:'admin'|'user'){const u=await db.insertInto('users').values({email:`communication-reads-${role}-${randomUUID()}@example.com`,displayName:role,role}).returningAll().executeTakeFirstOrThrow();const s={id:u.email,createdAt:Date.now(),lastAccessed:Date.now()};await db.insertInto('sessions').values({id:s.id,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();const r=new Response();await setServerSession(r,s);return {user:u,cookie:r.headers.get('set-cookie')!.split(';')[0]};}
 const mark=async(body:unknown,cookie:string,status=200)=>{const r=await seen(new Request('http://localhost/_api/communication/seen',{method:'POST',headers:{cookie},body:superjson.stringify(body)}));const d=superjson.parse<any>(await r.text());assert.equal(r.status,status,d?.error);return d;};
@@ -18,8 +18,8 @@ try{
  await mark({accountId:'abc',seenAt:new Date()},owner.cookie,400);await mark({accountId:open,seenAt:'yesterday'},owner.cookie,400);await mark({accountId:open},owner.cookie,400);
  // An oversized body is refused from its Content-Length, before reading it.
  {const r=await seen(new Request('http://localhost/_api/communication/seen',{method:'POST',headers:{cookie:owner.cookie,'content-length':'5000'},body:superjson.stringify({accountId:open,seenAt:new Date()})}));assert.equal(r.status,400);assert.match(superjson.parse<any>(await r.text()).error,/demasiado grande/);assert.equal(await row(owner.user.id,open),undefined);}
- // The route is registered on the server app (same-origin POST).
- assert.notEqual((await app.request('/_api/communication/seen',{method:'POST',headers:{origin:'http://localhost'}})).status,404);
+ // The route is registered on the server app. Spec 111: the app module is not imported here (it pulls the Phase 5 user script code), so its source is checked.
+ assert.match(readFileSync(new URL('../src/server/app.ts',import.meta.url),'utf8'),/app\.post\('\/_api\/communication\/seen',c=>communicationSeenPOST\(c\.req\.raw\)\)/);
  // First visit: GET reports null and does not write anything.
  assert.equal((await read(open,owner.cookie)).lastSeenAt,null);assert.equal(await row(owner.user.id,open),undefined,'GET is read-only');
  const journalBefore=await count('crm_communication_journal',open),historyBefore=await count('crm_commercial_journal',open);

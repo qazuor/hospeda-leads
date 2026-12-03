@@ -6,10 +6,12 @@ import type { UiOptions } from "./ui";
 vi.mock("./api", async original => ({ ...(await original<typeof import("./api")>()), fetchTemplates: vi.fn(), prepareTemplate: vi.fn(), dispatchTemplate: vi.fn(), markTemplateNotSent: vi.fn(), fetchMaterials: vi.fn(), addMaterial: vi.fn(), removeMaterial: vi.fn(), fetchMaterialFile: vi.fn() }));
 vi.mock("./attach", async original => ({ ...(await original<typeof import("./attach")>()), attachToChat: vi.fn() }));
 
-const match: Match = { accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "reviewed", statusLabel: "Revisado", assignedUserName: null, doNotContact: false, restrictionActive: false, archived: false, leads: [], url: "https://crm.example/accounts/7" };
+const match: Match = { accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", verified: true, canContact: true, nextTask: null, assignedUserName: null, doNotContact: false, restrictionActive: false, archived: false, url: "https://crm.example/accounts/7" };
 const listing = (overrides: Partial<TemplatesResponse> = {}): TemplatesResponse => ({
-  blocked: null,
-  leads: [{ id: "10", name: "Primer contacto", type: "hospedaje", stage: "Nueva", templates: [{ id: "1", name: "Seguimiento", recommended: false, body: "Hola {{contacto}},\nte escribo por {{nombre}}." }, { id: "2", name: "Primer contacto · Hospedaje", recommended: true, body: "Hola" }], contacts: [{ id: "5", name: "Marcela", phone: "+54 9 3442 45-3797", default: true }] }],
+  blocked: null, defaultPurpose: "resume", businessPhone: null,
+  templates: [{ id: "1", name: "Seguimiento", recommended: false, body: "Hola {{contacto}},\nte escribo por {{nombre}}." }, { id: "2", name: "Primer contacto · Hospedaje", recommended: true, body: "Hola" }],
+  purposes: [{ value: "resume", label: "Retomar conversación", templates: [{ id: "1", name: "Seguimiento", recommended: false, body: "Hola {{contacto}},\nte escribo por {{nombre}}." }, { id: "2", name: "Primer contacto · Hospedaje", recommended: true, body: "Hola" }] }, { value: "other", label: "Otro", templates: [] }],
+  contacts: [{ id: "5", name: "Marcela", phone: "+54 9 3442 45-3797", default: true }],
   ...overrides,
 });
 const prepared = (overrides = {}) => ({ messageId: "m-1", revision: 1, body: "Hola Marcela, soy Ana de Hospeda.", recipient: "+5493442453797", recipientName: "Marcela", unresolved: [], ...overrides });
@@ -37,10 +39,10 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 describe("compose view", () => {
   it("preselects the recommended model and default person and previews the CRM text", async () => {
     await open();
-    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ leadId: "10", templateId: "2", contactId: "5" }));
+    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ accountId: "7", purpose: "resume", templateId: "2", contactId: "5" }));
     const radios = [...card.querySelectorAll<HTMLInputElement>("input[type=radio]")];
     expect(radios.map(radio => radio.checked)).toEqual([false, true]);
-    expect(card.textContent).toContain("Recomendado para la etapa actual"); expect(card.textContent).toContain("Hola Marcela, soy Ana de Hospeda."); expect(card.textContent).toContain(NOT_SENT_BY_SCRIPT);
+    expect(card.textContent).toContain("Recomendado"); expect(card.textContent).toContain("Hola Marcela, soy Ana de Hospeda."); expect(card.textContent).toContain(NOT_SENT_BY_SCRIPT);
   });
   it("marks WhatsApp as opened, writes into the empty composer and never sends", async () => {
     const sendClick = vi.fn(), keys = vi.fn(); sendButton.addEventListener("click", sendClick); document.addEventListener("keydown", keys, true);
@@ -253,7 +255,7 @@ describe("«Enviar material» in the WhatsApp panel (spec 98 §4.1)", () => {
   });
   it("prepares a free draft in the default scope, adds the material and pastes its link without sending", async () => {
     await open({}, "material"); await pick();
-    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ leadId: "10", contactId: "5", templateId: null }));
+    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ accountId: "7", purpose: "resume", contactId: "5", templateId: null }));
     expect(addMaterial).toHaveBeenCalledWith("https://crm.example", "hcu_test", { messageId: "m-1", revision: 1, materialId: folleto.id });
     expect(card.querySelector(".box")!.textContent).toBe(link); expect(heldTitles()).toEqual(["Folleto 2027"]);
     expect(card.querySelector(".held-materials")!.compareDocumentPosition(card.querySelector(".box")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -336,16 +338,15 @@ describe("«Enviar material» in the WhatsApp panel (spec 98 §4.1)", () => {
     buttonNamed(card, "Reintentar").click(); await flush(); await flush(); await flush();
     expect(prepareTemplate).toHaveBeenCalledTimes(2); expect(addMaterial).toHaveBeenCalledOnce(); expect(card.querySelector(".box")!.textContent).toBe(link);
   });
-  it("«Sin gestión» + «Otro» in material mode shows the aclaración and prepares once it is typed (review item 2A)", async () => {
-    const general = { defaultPurpose: "first_contact" as const, purposes: [{ value: "first_contact" as const, label: "Presentación / primer contacto", templates: [] }, { value: "other" as const, label: "Otro", templates: [] }], contacts: [], businessPhone: "+54 9 3442 45-3797" };
-    vi.mocked(fetchTemplates).mockResolvedValue(listing({ leads: [], general }));
+  it("«Otro» in material mode shows the aclaración and prepares once it is typed (review item 2A)", async () => {
+    vi.mocked(fetchTemplates).mockResolvedValue(listing({ defaultPurpose: "first_contact", templates: [], purposes: [{ value: "first_contact", label: "Presentación / primer contacto", templates: [] }, { value: "other", label: "Otro", templates: [] }], contacts: [], businessPhone: "+54 9 3442 45-3797" }));
     await open({}, "material"); await pick();
     const purpose = [...card.querySelectorAll("select")].find(select => [...select.options].some(option => option.value === "other"))!;
     purpose.value = "other"; purpose.dispatchEvent(new Event("change")); await flush();
     const input = [...card.querySelectorAll<HTMLLabelElement>("label")].find(label => label.textContent?.startsWith("Aclaración del propósito"))!.querySelector("input")!;
     expect(input.disabled).toBe(false); expect(prepareTemplate).toHaveBeenCalledTimes(1);
     input.value = "Pedir fotos"; input.dispatchEvent(new Event("change")); await flush(); await flush(); await flush();
-    expect(prepareTemplate).toHaveBeenLastCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ leadId: null, purpose: "other", otherPurpose: "Pedir fotos", templateId: null }));
+    expect(prepareTemplate).toHaveBeenLastCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ accountId: "7", purpose: "other", otherPurpose: "Pedir fotos", templateId: null }));
   });
   it("shows the CRM's block reason and no picker for a blocked business", async () => {
     vi.mocked(fetchTemplates).mockResolvedValue(listing({ blocked: "El negocio tiene No contactar activo." }));
@@ -354,29 +355,30 @@ describe("«Enviar material» in the WhatsApp panel (spec 98 §4.1)", () => {
   });
 });
 
-describe("«Sin gestión» in the WhatsApp panel (spec 98 decision 4)", () => {
-  const general = { defaultPurpose: "first_contact" as const, purposes: [{ value: "first_contact" as const, label: "Presentación / primer contacto", templates: [{ id: "g1", name: "Presentación", recommended: true, body: "Hola" }] }, { value: "other" as const, label: "Otro", templates: [] }], contacts: [], businessPhone: "+54 9 3442 45-3797" };
-  it("without managements prepares the general contact with the default purpose and the business phone", async () => {
-    vi.mocked(fetchTemplates).mockResolvedValue(listing({ leads: [], general }));
+describe("purposes in the WhatsApp panel (contract v2)", () => {
+  const offer = { defaultPurpose: "first_contact" as const, templates: [{ id: "g1", name: "Presentación", recommended: true, body: "Hola" }], purposes: [{ value: "first_contact" as const, label: "Presentación / primer contacto", templates: [{ id: "g1", name: "Presentación", recommended: true, body: "Hola" }] }, { value: "other" as const, label: "Otro", templates: [] }], contacts: [], businessPhone: "+54 9 3442 45-3797" };
+  it("prepares the contact of the business with the default purpose and the business phone, never a management", async () => {
+    vi.mocked(fetchTemplates).mockResolvedValue(listing(offer));
     await open();
-    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ accountId: "7", leadId: null, contactId: null, templateId: "g1", purpose: "first_contact", otherPurpose: null }));
-    expect(card.textContent).toContain("Propósito"); expect(card.textContent).toContain("Teléfono del negocio");
+    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", { id: expect.any(String), accountId: "7", contactId: null, templateId: "g1", purpose: "first_contact", otherPurpose: null });
+    expect(card.textContent).toContain("Propósito"); expect(card.textContent).toContain("Teléfono del negocio"); expect(card.textContent).not.toMatch(/gesti[oó]n/i);
   });
-  it("with managements offers «Sin gestión» in the scope select, and «Otro» waits for its aclaración", async () => {
-    vi.mocked(fetchTemplates).mockResolvedValue(listing({ general }));
+  it("«Otro» waits for its aclaración", async () => {
+    vi.mocked(fetchTemplates).mockResolvedValue(listing(offer));
     await open();
-    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ leadId: "10" }));
-    const scope = [...card.querySelectorAll("select")].find(select => [...select.options].some(option => option.text === "Sin gestión"))!;
-    scope.value = ""; scope.dispatchEvent(new Event("change")); await flush(); await flush();
-    expect(prepareTemplate).toHaveBeenLastCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ leadId: null, purpose: "first_contact" }));
     const purpose = [...card.querySelectorAll("select")].find(select => [...select.options].some(option => option.value === "other"))!;
     purpose.value = "other"; purpose.dispatchEvent(new Event("change")); await flush();
-    expect(card.textContent).toContain("Aclaración del propósito"); expect(prepareTemplate).toHaveBeenCalledTimes(2);
+    expect(card.textContent).toContain("Aclaración del propósito"); expect(prepareTemplate).toHaveBeenCalledTimes(1);
   });
   it("when people have a phone, one is chosen (never the business phone)", async () => {
-    vi.mocked(fetchTemplates).mockResolvedValue(listing({ leads: [], general: { ...general, businessPhone: null, contacts: [{ id: "5", name: "Marcela", phone: "+54 9 3442 45-3797", default: true }] } }));
+    vi.mocked(fetchTemplates).mockResolvedValue(listing({ ...offer, businessPhone: null, contacts: [{ id: "5", name: "Marcela", phone: "+54 9 3442 45-3797", default: true }] }));
     await open();
-    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ leadId: null, contactId: "5" }));
+    expect(prepareTemplate).toHaveBeenCalledWith("https://crm.example", "hcu_test", expect.objectContaining({ contactId: "5" }));
     expect(card.textContent).not.toContain("Teléfono del negocio");
+  });
+  it("a blocked business shows the CRM's reason and prepares nothing", async () => {
+    vi.mocked(fetchTemplates).mockResolvedValue(listing({ blocked: "Solo el responsable del negocio o un administrador pueden escribirle.", purposes: [], templates: [], contacts: [], defaultPurpose: null }));
+    await open();
+    expect(card.textContent).toContain("Solo el responsable"); expect(prepareTemplate).not.toHaveBeenCalled();
   });
 });

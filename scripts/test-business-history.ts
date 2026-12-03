@@ -1,144 +1,121 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
 import {sql} from 'kysely';
-import superjson from 'superjson';
-import {db} from '../src/helpers/db';
-import {setServerSession} from '../src/helpers/getSetServerSession';
-import {get} from '../src/endpoints/commercial';
-import {post as pipelinePost} from '../src/endpoints/pipeline';
-assert.equal(process.env.CRM_TEST_DATABASE,'1','Use a disposable database');
-const stamp=randomUUID();
-async function session(role:'admin'|'user',tag=''){
- const u=await db.insertInto('users').values({email:stamp+role+tag+'@example.com',displayName:'History test',role}).returningAll().executeTakeFirstOrThrow();
- const id=stamp+role+tag;await db.insertInto('sessions').values({id,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();
- const r=new Response();await setServerSession(r,{id,createdAt:Date.now(),lastAccessed:Date.now()});return r.headers.get('set-cookie')!.split(';')[0];
-}
+import {handle as timeline} from '../src/endpoints/business_timeline_GET';
+import type {OutputType,TimelineItem} from '../src/endpoints/business_timeline_GET.schema';
+import {handle as communicate} from '../src/endpoints/business_communication_POST';
+import {handle as changeStatus} from '../src/endpoints/business_status_POST';
+import {handle as decide} from '../src/endpoints/business_sale_POST';
+import {handle as notes} from '../src/endpoints/business_notes_POST';
+import {handle as verification} from '../src/endpoints/business_verification_POST';
+import {post as commercial} from '../src/endpoints/commercial';
+import {localDay} from '../src/helpers/workDates';
+import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
+
+/** Spec 111 T-203: GET /_api/business/timeline («Historia», D12). */
+const read=(user:TestUser,accountId:string,extra:Record<string,string>={})=>call<OutputType&ApiError>(timeline,{user,path:'/_api/business/timeline',query:{accountId,...extra}});
+const kinds=(items:TimelineItem[])=>items.map(item=>item.kind);
+type Handler=(request:Request)=>Promise<Response>;
 try{
- const admin=await session('admin'),reader=await session('user');
- const a=await db.insertInto('crmAccounts').values({nombre:'History '+stamp,status:'reviewed'}).returningAll().executeTakeFirstOrThrow();
- const lead=await db.insertInto('leads').values({accountId:a.id,nombre:a.nombre,opportunityName:'Propuesta histórica',managementType:'main',estado:'main:contact'}).returningAll().executeTakeFirstOrThrow();
- const activities=await db.insertInto('crmActivities').values(Array.from({length:52},(_,i)=>({accountId:a.id,leadId:lead.id,typeId:'call',title:'Conversación '+i,occurredAt:new Date(1700000000000+i*1000),outcome:'interested',result:'Pidió propuesta',channel:'phone',continuation:i===0?'done':'task',continuationReason:i===0?'Ya tengo otra tarea agendada':null}))).returningAll().execute();
- const addMessage=async(status:string,activityId:string|null=null)=>{
-  const id=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,lead_id,channel,recipient,owner_email,status,activity_id,text_body) VALUES(${id}::uuid,${a.id},${a.id},${lead.id},'whatsapp','5493442000000','history@example.com',${status},${activityId},'Texto registrado')`.execute(db);return id;
- };
- await addMessage('manual_sent',activities[0].id);const opened=await addMessage('whatsapp_opened');await addMessage('draft');await addMessage('cancelled');
- await db.insertInto('crmTasks').values({accountId:a.id,leadId:lead.id,typeId:'followup',title:'Revisar propuesta',dueDate:'2027-01-18',assignedUserEmail:null,continuation:'wait'}).execute();
- // Stage events come from the real leads trigger (insert with a stage + an update), never hand-inserted.
- await db.updateTable('leads').set({estado:'main:contacted'}).where('id','=',lead.id).execute();
- await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name) VALUES(${a.id},'account_updated','history@example.com','History test')`.execute(db);
- await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,lead_id,entity_type,entity_id,action,actor_email,after_value) VALUES(${a.id},${a.id},${lead.id},'interaction','x','contact_completed','history@example.com',${JSON.stringify({status:'manual_sent',channel:'whatsapp',outboxId:7,destination:'549344'})}::text::jsonb)`.execute(db);
- async function history(page=1,cookie=reader,status=200,kind='all'){const r=await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId:a.id,historyPage:String(page),...(kind==='all'?{}:{historyKind:kind})}),{headers:{cookie}}));const d=superjson.parse<any>(await r.text());assert.equal(r.status,status,d.error);return d;}
- const first=await history(),second=await history(2);assert.equal(first.total,58);assert.equal(first.events.length,50);assert.equal(second.events.length,8);assert.equal(new Set([...first.events,...second.events].map(e=>e.id)).size,58);
- assert(first.events.some(e=>e.id==='message:'+opened&&e.messageStatus==='whatsapp_opened'));
- const combined=[...first.events,...second.events].find(e=>e.id==='activity:'+activities[0].id);assert.equal(combined.messageStatus,'manual_sent');assert.equal(combined.result,'Pidió propuesta');assert.equal(combined.opportunityName,'Propuesta histórica');assert.equal(combined.continuationReason,'Ya tengo otra tarea agendada');
- const all=[...first.events,...second.events];
- const stages=all.filter(e=>e.kind==='stage');assert.deepEqual(stages.map(e=>e.title).sort(),['Gestión iniciada → Por contactar','Por contactar → Contactado'],'stage events use stage names');assert(stages.every(e=>e.opportunityName==='Propuesta histórica'&&e.result===null),'management notes are not shown');
- assert.equal(all.find(e=>e.kind==='communication').title,'Contacto realizado','raw journal actions are labeled');assert.equal(all.find(e=>e.kind==='change').title,'Datos del negocio editados');
- assert(all.every(e=>!/^[a-z]+(_[a-z]+)+$/.test(e.title)),'no internal key reaches the timeline');
- const journalled=all.find(e=>e.kind==='communication');assert.equal(journalled.result,'Envío confirmado manualmente · WhatsApp','communication entries read as plain words');
- assert(all.every(e=>![e.result,e.messageText].some(v=>typeof v==='string'&&/[{}]|"status"|outboxId|triggeredBy/.test(v))),'no raw JSON or internal keys in any entry');assert(all.filter(e=>e.kind==='communication').every(e=>e.messageText===null));assert(all.every(e=>e.messageStatus!=='no_linked_message'),'the internal evidence marker never reaches the timeline');
- const contacts=await history(1,reader,200,'contact'),managements=await history(1,reader,200,'management'),changes=await history(1,reader,200,'change');
- assert.equal(contacts.total,54);assert(contacts.events.every(e=>['activity','message','response','communication'].includes(e.kind)));assert.equal(managements.total,2);assert(managements.events.every(e=>e.kind==='stage'));assert.equal(changes.total,2,'the edit plus the status change the management trigger made');assert(changes.events.every(e=>e.kind==='change'));
- assert(all.some(e=>e.id===first.lastContact?.id),'page 1 carries the latest qualifying contact');assert.equal(first.lastContact?.id,'activity:'+activities[51]!.id,'opened WhatsApp is visible in history but is not latest contact evidence');assert(!('lastContact' in second)&&!('lastContact' in contacts),'only page 1 of the full stream computes it');
- assert.equal(first.totalPending,1);assert.equal(first.pending[0].title,'Revisar propuesta');assert.equal(first.pending[0].continuation,'wait');
- await db.updateTable('leads').set({deletedAt:new Date()}).where('id','=',lead.id).execute();assert.equal((await history()).total,3,'only business-level data changes stay once the management is deleted (the status trigger added one more)');assert.equal((await history()).totalPending,0);
- await db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',a.id).execute();await history(1,reader,403);await history(1,admin);
- const r=await get(new Request('http://localhost/_api/commercial?accountId='+a.id+'&historyPage=1'));assert.equal(r.status,401);
- // U-28B: stage-change notes (and the reason's label) of managements reach the timeline for every business reader; the legacy comment still shows.
- {
-  const colleague=await session('user','colleague'),ownerEmail=stamp+'user@example.com';
-  const b=await db.insertInto('crmAccounts').values({nombre:'Notes '+stamp,status:'reviewed',assignedUserEmail:ownerEmail}).returningAll().executeTakeFirstOrThrow();
-  const typed=await db.insertInto('leads').values({accountId:b.id,nombre:b.nombre,opportunityName:'Gestión con nota',managementType:'main',estado:'main:contact',assignedUserEmail:ownerEmail} as never).returningAll().executeTakeFirstOrThrow();
-  const legacy=await db.insertInto('leads').values({accountId:b.id,nombre:b.nombre,opportunityName:'Gestión heredada',estado:'Cargado',assignedUserEmail:ownerEmail}).returningAll().executeTakeFirstOrThrow();
-  const reason=await db.selectFrom('crmManagementReasons').selectAll().where('managementType','=','main').where('outcomeKey','=','lost').where('active','=',true).where('doNotContact','=',false).where('requiresNote','=',false).executeTakeFirstOrThrow();
-  const transition=async(leadId:string,stage:string,extra:object)=>{const rev=(await db.selectFrom('leads').select('pipelineRevision').where('id','=',leadId).executeTakeFirstOrThrow()).pipelineRevision;const r=await pipelinePost(new Request('http://localhost/_api/pipeline',{method:'POST',headers:{cookie:reader},body:superjson.stringify({action:'transition',leadId,revision:rev,stage,...extra})}));assert.equal(r.status,200,await r.text());};
-  await transition(typed.id,'main:lost',{reasonId:reason.id,comment:'Prefiere seguir con su proveedor actual'});
-  await transition(legacy.id,'En tratativas',{comment:'Nota de gestión anterior'});
-  const stored=await db.selectFrom('crmPipelineEvents').select(['managementNote','comment']).where('leadId','=',typed.id).where('newStage','=','main:lost').executeTakeFirstOrThrow();assert.equal(stored.managementNote,'Prefiere seguir con su proveedor actual');assert.equal(stored.comment,null,'a typed management keeps its note in management_note, not comment');
-  const historyOf=async(cookie:string|null,status=200)=>{const r=await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId:b.id,historyPage:'1',historyKind:'management'}),{headers:cookie?{cookie}:{}}));const d=superjson.parse<any>(await r.text());assert.equal(r.status,status,d.error);return d;};
-  const checkNotes=(d:any)=>{
-   const t=d.events.find((e:any)=>e.opportunityName==='Gestión con nota'&&!e.title.startsWith('Gestión iniciada'));assert(t,'typed stage entry present');assert.equal(t.result,'Motivo: '+reason.name+' · Prefiere seguir con su proveedor actual','typed note shows with the reason label');
-   const l=d.events.find((e:any)=>e.opportunityName==='Gestión heredada'&&e.result);assert(l,'legacy stage entry with a note present');assert.equal(l.result,'Nota de gestión anterior','legacy comment still shows');
-   assert(d.events.every((e:any)=>typeof e.result!=='string'||!/[{}]|reason_id|^\d+$/.test(e.result)),'no raw ids or keys');
-  };
-  checkNotes(await historyOf(reader));checkNotes(await historyOf(colleague));checkNotes(await historyOf(admin));
-  await historyOf(null,401);
-  await db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',b.id).execute();
-  checkNotes(await historyOf(reader));await historyOf(colleague,403);
- }
- // Spec 90: one entry per Instagram echo (its automatic «Contacto realizado» journal row is folded in), calls titled «Llamada»,
- // received-message journal actions with real titles, and Instagram named as such.
- {
-  const c=await db.insertInto('crmAccounts').values({nombre:'Zz Channels '+stamp,status:'reviewed'}).returningAll().executeTakeFirstOrThrow();
-  const echo=randomUUID(),call=randomUUID(),inbound=randomUUID(),wa=randomUUID(),mail=randomUUID(),fb=randomUUID(),mid='mid-'+stamp;
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,subject,owner_email,status,text_body,last_interaction_at) VALUES(${wa}::uuid,${c.id},${c.id},'whatsapp','+5493442000000','Julia','','history@example.com','whatsapp_opened','Hola',now()-interval '6 hours'),(${mail}::uuid,${c.id},${c.id},'email','julia@example.com','','Propuesta','history@example.com','accepted','Te paso',now()-interval '5 hours')`.execute(db);
-  await sql`INSERT INTO crm_inbound_messages(id,channel,channel_detail,external_id,account_id,match_method,from_address,text_body,received_at,status,source) VALUES(${fb}::uuid,'social','facebook',${'fb-'+mid},${c.id},'manual','Aguas FB','Hola',now()-interval '30 minutes','pending_review','instagram_webhook')`.execute(db);
-  await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,after_value) VALUES(${c.id},${c.id},'inbound',${fb},'inbound_received',NULL,'instagram-webhook','{}'::jsonb)`.execute(db);
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,text_body,last_interaction_at,external_id) VALUES(${echo}::uuid,${c.id},${c.id},'social','@channels','instagram@hospeda','manual_sent','Por mail es mejor',now()-interval '3 hours',${mid})`.execute(db);
-  await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,after_value) VALUES(${c.id},${c.id},'interaction',${echo},'contact_completed',NULL,'instagram-webhook',${JSON.stringify({channel:'instagram',status:'manual_sent',externalId:mid,to:'@channels'})}::jsonb)`.execute(db);
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,summary,last_interaction_at) VALUES(${call}::uuid,${c.id},${c.id},'call','+5493442000000','history@example.com','manual_no_contact','No atendió',now()-interval '2 hours')`.execute(db);
-  await sql`INSERT INTO crm_inbound_messages(id,channel,channel_detail,external_id,account_id,match_method,from_address,text_body,received_at,status,source) VALUES(${inbound}::uuid,'social','instagram',${'in-'+mid},${c.id},'instagram_handle','@channels','Hola',now()-interval '1 hour','pending_review','instagram_webhook')`.execute(db);
-  await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,after_value) VALUES(${c.id},${c.id},'inbound',${inbound},'inbound_received',NULL,'instagram-webhook',${JSON.stringify({channel:'instagram',from:'@channels'})}::jsonb)`.execute(db);
-  const r=await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId:c.id,historyPage:'1'}),{headers:{cookie:admin}}));assert.equal(r.status,200);
-  const events=superjson.parse<any>(await r.text()).events as any[];
-  assert.equal(events.filter(e=>e.id==='message:'+echo).length,1,'the echo is one message entry');
-  assert.equal(events.filter(e=>e.kind==='communication'&&e.title==='Contacto realizado').length,0,'no extra «Contacto realizado» for the echo');
-  const echoed=events.find(e=>e.id==='message:'+echo);assert.equal(echoed.title,'Mensaje por Instagram');assert.equal(echoed.channel,'social');assert.equal(echoed.isInstagram,true);
-  const called=events.find(e=>e.id==='message:'+call);assert.equal(called.title,'Llamada');assert.equal(called.channel,'call');
-  const received=events.find(e=>e.kind==='communication'&&e.title.includes('@channels'));assert.equal(received.title,'Mensaje recibido por Instagram de @channels');assert.equal(received.channel,'social');assert.equal(received.isInstagram,true);
-  // A: outgoing messages say channel and recipient (never delivery); an email keeps its subject.
-  assert.equal(events.find(e=>e.id==='message:'+wa).title,'WhatsApp a Julia');assert.equal(events.find(e=>e.id==='message:'+mail).title,'Email a julia@example.com · «Propuesta»');
-  // L2/L3: a received social row from another network is «Red social», not Instagram.
-  const other=events.find(e=>e.kind==='communication'&&e.title.includes('Aguas FB'));assert.equal(other.title,'Mensaje recibido por Red social de Aguas FB');assert.equal(other.isInstagram,false);
-  assert.equal(events.length,6,'echo, call, two messages and two received messages, nothing duplicated');
- }
- // Spec 99 block 1: source labels are derived at read time, and later draft/open rows do not move lastContact.
- {
-  const c=await db.insertInto('crmAccounts').values({nombre:'Zz contact evidence '+stamp,status:'reviewed'}).returningAll().executeTakeFirstOrThrow(),messageId=randomUUID();
-  const activityId=(await sql<{id:string}>`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,result,outcome,actor_email) VALUES(${c.id},'call','WhatsApp a Julia',now()-interval '3 hours','Envío confirmado manualmente','interested','history@example.com') RETURNING id::text AS id`.execute(db)).rows[0]!.id;
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,owner_email,status,activity_id,external_id,last_interaction_at) VALUES(${messageId}::uuid,${c.id},${c.id},'whatsapp','+5493442000000','Julia','history@example.com','manual_sent',${activityId}::bigint,${'wa-'+stamp},now()-interval '3 hours')`.execute(db);
-  await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,after_value) VALUES(${c.id},${c.id},'interaction',${messageId},'contact_completed',NULL,'userscript','{"status":"manual_sent"}'::jsonb)`.execute(db);
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,last_interaction_at) VALUES(${randomUUID()}::uuid,${c.id},${c.id},'whatsapp','+5493442000000','history@example.com','whatsapp_opened',now()-interval '1 hour'),(${randomUUID()}::uuid,${c.id},${c.id},'whatsapp','+5493442000000','history@example.com','draft',now())`.execute(db);
-  const result=await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId:c.id,historyPage:'1'}),{headers:{cookie:admin}}));assert.equal(result.status,200);
-  const data=superjson.parse<any>(await result.text());const activity=data.events.find((e:any)=>e.id==='activity:'+activityId);
-  assert.equal(activity.result,'Envío confirmado por el script de WhatsApp','legacy activity result is corrected on display');
-  assert.equal(data.lastContact.id,'activity:'+activityId,'draft and opened WhatsApp do not replace contact evidence');
-  const editedMessage=randomUUID();
-  const editedId=(await sql<{id:string}>`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,result,outcome,actor_email) VALUES(${c.id},'call','WhatsApp a Julia',now()-interval '2 hours','Resultado corregido por vendedor','replied','history@example.com') RETURNING id::text AS id`.execute(db)).rows[0]!.id;
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,owner_email,status,activity_id,external_id,last_interaction_at) VALUES(${editedMessage}::uuid,${c.id},${c.id},'whatsapp','+5493442000000','Julia','history@example.com','manual_sent',${editedId}::bigint,${'wa-edited-'+stamp},now()-interval '2 hours')`.execute(db);
-  const editedHistory=superjson.parse<any>(await (await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId:c.id,historyPage:'1'}),{headers:{cookie:admin}}))).text());
-  assert.equal(editedHistory.events.find((e:any)=>e.id==='activity:'+editedId).result,'Resultado corregido por vendedor','edited activity results are preserved');
-  assert.equal(activity.messageStatus,'userscript_sent','legacy script confirmation keeps the script status');
-  // N1: new script confirmations store USERSCRIPT_CONFIRMED_RESULT; the status line follows the journal, not the stored text.
-  const scriptMessage=randomUUID(),scriptId=(await sql<{id:string}>`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,result,actor_email) VALUES(${c.id},'call','WhatsApp a Julia',now()-interval '4 hours','Envío confirmado por el script de WhatsApp','history@example.com') RETURNING id::text AS id`.execute(db)).rows[0]!.id;
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,owner_email,status,activity_id,external_id,last_interaction_at) VALUES(${scriptMessage}::uuid,${c.id},${c.id},'whatsapp','+5493442000000','Julia','history@example.com','manual_sent',${scriptId}::bigint,${'wa-n1-'+stamp},now()-interval '4 hours')`.execute(db);
-  await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,after_value) VALUES(${c.id},${c.id},'interaction',${scriptMessage},'contact_resolved',NULL,'userscript','{"status":"manual_sent"}'::jsonb)`.execute(db);
-  const igMessage=randomUUID(),igId=(await sql<{id:string}>`INSERT INTO crm_activities(account_id,type_id,title,occurred_at,result,actor_email) VALUES(${c.id},'call','Instagram a Julia',now()-interval '5 hours','Envío confirmado por Instagram','history@example.com') RETURNING id::text AS id`.execute(db)).rows[0]!.id;
-  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,destination_detail,recipient,recipient_name,owner_email,status,activity_id,external_id,last_interaction_at) VALUES(${igMessage}::uuid,${c.id},${c.id},'social','instagram','@julia','Julia','history@example.com','manual_sent',${igId}::bigint,${'mid-n1-'+stamp},now()-interval '5 hours')`.execute(db);
-  await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,after_value) VALUES(${c.id},${c.id},'interaction',${igMessage},'contact_resolved',NULL,'instagram-webhook','{"status":"manual_sent"}'::jsonb)`.execute(db);
-  const newHistory=superjson.parse<any>(await (await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId:c.id,historyPage:'1'}),{headers:{cookie:admin}}))).text());
-  const scriptEntry=newHistory.events.find((e:any)=>e.id==='activity:'+scriptId),igEntry=newHistory.events.find((e:any)=>e.id==='activity:'+igId);
-  assert.equal(scriptEntry.messageStatus,'userscript_sent','a new script confirmation shows the script status');assert.equal(scriptEntry.result,'Envío confirmado por el script de WhatsApp');
-  assert.equal(igEntry.messageStatus,'instagram_sent','an echo confirmation shows the Instagram status');assert.equal(igEntry.result,'Envío confirmado por Instagram');
- }
- // Spec 99 E2/E3/M3: the summary uses response and received-message timestamps, excludes no-answer and automatic inbound, and ignores inbound journal time.
- {
-  const makeAccount=async(name:string)=>db.insertInto('crmAccounts').values({nombre:name+stamp,status:'reviewed'}).returningAll().executeTakeFirstOrThrow();
-  const historyOf=async(accountId:string)=>{const r=await get(new Request('http://localhost/_api/commercial?'+new URLSearchParams({accountId,historyPage:'1'}),{headers:{cookie:admin}}));assert.equal(r.status,200,await r.clone().text());return superjson.parse<any>(await r.text());};
-  const answered=await makeAccount('Response evidence '),responseId=randomUUID(),responseAt=new Date(Date.now()-90*60_000);
-  await sql`INSERT INTO crm_communication_responses(id,account_id,original_account_id,channel,recipient,category,summary,actor_email,occurred_at) VALUES(${responseId}::uuid,${answered.id},${answered.id},'whatsapp','Julia','interested','Respondió',${stamp+'admin@example.com'},${responseAt})`.execute(db);
-  const responseHistory=await historyOf(answered.id);assert.equal(responseHistory.lastContact.id,'response:'+responseId);assert.equal(new Date(responseHistory.lastContact.occurredAt).getTime(),responseAt.getTime());
-  for(const automatic of [false,true]){
-   const account=await makeAccount(automatic?'Automatic inbound ':'Received inbound '),inboundId=randomUUID(),receivedAt=new Date(Date.now()-3*60*60_000);
-   await sql`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,match_method,from_address,text_body,is_automatic,received_at,status,source) VALUES(${inboundId}::uuid,'whatsapp',${'inbound-'+randomUUID()},${account.id},'manual','guest@example.com','Consulta',${automatic},${receivedAt},'pending_review','userscript')`.execute(db);
-   await sql`INSERT INTO crm_communication_journal(account_id,original_account_id,entity_type,entity_id,action,actor_email,triggered_by_email,created_at,after_value) VALUES(${account.id},${account.id},'inbound',${inboundId},'inbound_registered',NULL,'userscript',now(),'{"status":"registered"}'::jsonb)`.execute(db);
-   const history=await historyOf(account.id);
-   if(automatic)assert.equal(history.lastContact,null,'automatic inbound does not count');
-   else{assert.equal(history.lastContact.id,'inbound:'+inboundId);assert.equal(new Date(history.lastContact.occurredAt).getTime(),receivedAt.getTime(),'inbound uses received_at rather than journal created_at');}
-  }
-  const unanswered=await makeAccount('Unanswered ');
-  await db.insertInto('crmActivities').values({accountId:unanswered.id,typeId:'call',title:'No atendió',outcome:'no_answer',occurredAt:new Date()}).execute();
-  assert.equal((await historyOf(unanswered.id)).lastContact,null,'no_answer does not count as a contact');
- }
- console.log('Commercial history: pagination, one event per linked message/activity, honest WhatsApp state, pending commitments and archived/deleted permissions passed');
-}finally{await db.destroy()}
+ const seller=await makeUser({role:'user',tag:'tl-seller',displayName:'Marta Vendedora'}),admin=await makeUser({role:'admin',tag:'tl-admin',displayName:'Admin Secreto'}),other=await makeUser({role:'user',tag:'tl-other'});
+ const account=await makeAccount({assignedUserEmail:seller.email,verified:false});
+ const post=async<T>(user:TestUser,handler:Handler,body:Record<string,unknown>,label:string)=>expectStatus(await call<T>(handler,{user,body}),200,label);
+
+ await post(seller,communicate,{accountId:account,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'},note:'Atendió el dueño'},'communication');
+ await post(seller,notes,{accountId:account,body:'Tiene 6 cabañas',requestKey:randomUUID()},'note');
+ await post(seller,changeStatus,{accountId:account,status:'interested',expectedStatus:'contacted',reason:'Pidió precios'},'seller manual');
+ const sold=await post<{saleId:string}>(seller,changeStatus,{accountId:account,status:'sold_pending',expectedStatus:'interested'},'sold');
+ await post(admin,decide,{action:'reject',saleId:sold.saleId,reason:'Falta el pago',retakeOn:localDay()},'reject');
+ await post(admin,changeStatus,{accountId:account,status:'contacted',expectedStatus:'interested',reason:'Corrección del admin'},'admin manual');
+ await post(admin,notes,{accountId:account,body:'Nota del admin',requestKey:randomUUID()},'admin note');
+ await post(seller,verification,{action:'verify',accountId:account},'verify');
+ await sql`INSERT INTO crm_inbound_messages(id,channel,match_method,from_address,from_name,text_body,status,source,external_id,account_id,received_at)
+  VALUES(gen_random_uuid(),'whatsapp','phone','5493442000000','Dueño','¡Hola! Me interesa','registered','userscript',${'tl-'+randomUUID()},${account},now())`.execute(db);
+ await post(admin,commercial,{action:'account_save',id:account,nombre:'Renombrado '+randomUUID().slice(0,4),assignedUserEmail:other.email},'reassign');
+
+ const adminView=expectStatus(await read(admin,account),200,'admin timeline');
+ assert.equal(adminView.nextCursor,null);
+ const all=adminView.items;
+ for(const kind of ['communication','note','status_change','verified','assignment','task_created','inbound'])assert.ok(kinds(all).includes(kind as TimelineItem['kind']),`timeline has ${kind}: ${kinds(all).join(',')}`);
+ const changes=all.filter((item):item is Extract<TimelineItem,{kind:'status_change'}>=>item.kind==='status_change');
+ const origins=changes.map(item=>item.origin);
+ for(const origin of ['automatic','seller','admin','sale_rejected'])assert.ok(origins.includes(origin as never),`status origin ${origin}: ${origins.join(',')}`);
+ assert.equal(changes.find(item=>item.origin==='sale_rejected')?.reason,'Falta el pago');
+ assert.equal(changes.find(item=>item.origin==='seller'&&item.to==='interested')?.actorName,'Marta Vendedora');
+ assert.equal(changes.find(item=>item.origin==='automatic')?.reason,null,'automatic changes carry no reason');
+ assert.ok(all.every((item,index)=>index===0||new Date(all[index-1]!.at).getTime()>=new Date(item.at).getTime()),'newest first');
+ const assignment=all.find((item):item is Extract<TimelineItem,{kind:'assignment'}>=>item.kind==='assignment');
+ assert.equal(assignment?.fromName,'Marta Vendedora');
+
+ // A seller never sees an admin's name (the business is now another seller's, so the original owner cannot open it).
+ expectStatus(await read(seller,account),403,'former owner cannot open');
+ const sellerView=expectStatus(await read(other,account),200,'new owner timeline').items;
+ const adminNote=sellerView.find((item):item is Extract<TimelineItem,{kind:'note'}>=>item.kind==='note'&&item.body==='Nota del admin');
+ assert.equal(adminNote?.authorName,null);assert.equal(adminNote?.byAdmin,true);assert.equal(adminNote?.canDelete,false);
+ assert.ok(!JSON.stringify(sellerView).includes('Admin Secreto'),'no admin name anywhere');
+
+ // Filters and keyset pagination.
+ assert.deepEqual([...new Set(kinds(expectStatus(await read(admin,account,{filter:'notes'}),200,'notes').items))],['note']);
+ assert.deepEqual([...new Set(kinds(expectStatus(await read(admin,account,{filter:'contacts'}),200,'contacts').items))],['communication']);
+ assert.deepEqual([...new Set(kinds(expectStatus(await read(admin,account,{filter:'messages'}),200,'messages').items))],['inbound']);
+ const pages:TimelineItem[]=[];let cursor:string|null=null;
+ do{const page:OutputType=expectStatus(await read(admin,account,{limit:'3',...(cursor?{cursor}:{})}),200,'page');pages.push(...page.items);cursor=page.nextCursor;}while(cursor);
+ assert.deepEqual(pages.map(item=>item.id),all.map(item=>item.id),'pages concatenate to the full timeline without gaps or repeats');
+
+ // Smoke N4: a business created through the CRM and its person (added, then edited) appear in Historia; the admin's name never reaches the seller.
+ const created=await post<{id:string}>(admin,commercial,{action:'account_save',requestKey:randomUUID(),nombre:'Alta '+randomUUID().slice(0,6),rubro:'Alojamiento',ciudad:'Colón',assignedUserEmail:seller.email},'create');
+ const person=await post<{id:string}>(seller,commercial,{action:'contact_save',accountId:created.id,name:'Carla',isPrimary:true},'person added');
+ await post(seller,commercial,{action:'contact_save',accountId:created.id,id:person.id,name:'Carla Gómez',isPrimary:true},'person edited');
+ const fresh=expectStatus(await read(seller,created.id),200,'fresh timeline').items;
+ const persons=fresh.filter(item=>item.kind==='person');
+ assert.deepEqual(persons.map(item=>item.kind==='person'&&[item.added,item.personName,item.actorName]),[[false,'Carla Gómez','Marta Vendedora'],[true,'Carla','Marta Vendedora']]);
+ const born=fresh.find(item=>item.kind==='business_created');
+ assert.ok(born&&born.kind==='business_created');assert.equal(born.actorName,null,'the seller does not see the admin who created it');
+
+ // Smoke 2: an «Editar» of the data shows in Historia with the field labels; a postponed task keeps its original date in «Tarea creada».
+ await post(seller,commercial,{action:'account_save',id:created.id,nombre:(await db.selectFrom('crmAccounts').select('nombre').where('id','=',created.id).executeTakeFirstOrThrow()).nombre,telefono:'03447 421100',perfilInstagram:'alta.hotel'},'edit data');
+ const edited=expectStatus(await read(seller,created.id),200,'edited timeline').items.find((item):item is Extract<TimelineItem,{kind:'data_updated'}>=>item.kind==='data_updated');
+ assert.deepEqual([edited?.fields,edited?.actorName],[['telefono','perfilInstagram'],'Marta Vendedora']);
+ await post(seller,communicate,{accountId:created.id,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}},'follow-up task');
+ const task=await db.selectFrom('crmTasks').select(['id','dueDate']).where('accountId','=',created.id).where('status','=','pending').where('origin','=','automatic').executeTakeFirstOrThrow();
+ const original=String((await sql<{d:string}>`SELECT due_date::text AS d FROM crm_tasks WHERE id=${task.id}`.execute(db)).rows[0]!.d);
+ await sql`INSERT INTO crm_task_postponements(task_id,account_id,from_date,to_date,reason_code,actor_email) VALUES(${task.id},${created.id},${original}::date,${original}::date+3,'no_answer',${seller.email})`.execute(db);
+ await sql`UPDATE crm_tasks SET due_date=due_date+3 WHERE id=${task.id}`.execute(db);
+ const createdTask=expectStatus(await read(seller,created.id),200,'postponed timeline').items.find((item):item is Extract<TimelineItem,{kind:'task_created'}>=>item.kind==='task_created'&&item.taskId===String(task.id));
+ assert.equal(createdTask?.dueDate,original,'«Tarea creada» shows the original due date');
+
+ // Review of ac1001ca: `account_updated` rows with no labelled field show nothing, but they no longer leave a page short: a page of 3 still
+ // holds 3 items when 6 such rows are the newest ones, and paging still covers everything once.
+ const noisy=await makeAccount({assignedUserEmail:seller.email});
+ for(let i=0;i<3;i++)await db.insertInto('crmAccountNotes').values({accountId:noisy,body:`Nota ${i}`,authorEmail:seller.email,createdAt:new Date(Date.now()-60000*(10-i))}).execute();
+ for(let i=0;i<6;i++)await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${noisy},'account_updated',${admin.email},'Admin',${JSON.stringify({before:{id:noisy,updatedAt:'a'},after:{id:noisy,updatedAt:'b'}})}::jsonb,now()+make_interval(secs=>${i}))`.execute(db);
+ const firstNoisy=expectStatus(await read(admin,noisy,{limit:'3'}),200,'noisy page');
+ assert.equal(firstNoisy.items.filter(item=>item.kind==='note').length,3,'the page fills past the unlabelled rows');
+ const noisyAll:string[]=[];let noisyCursor:string|null=null;
+ do{const page:OutputType=expectStatus(await read(admin,noisy,{limit:'2',...(noisyCursor?{cursor:noisyCursor}:{})}),200,'noisy paging');noisyAll.push(...page.items.map(item=>item.id));noisyCursor=page.nextCursor;}while(noisyCursor);
+ assert.deepEqual(noisyAll,expectStatus(await read(admin,noisy,{limit:'100'}),200,'noisy all').items.map(item=>item.id));
+
+ // Smoke 3 m5/C6/C11: archive lines, cancelled tasks and channel attempts reach Historia; a referral's responsible change is told once.
+ {const extra=await makeAccount({assignedUserEmail:seller.email});
+  await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${extra},'account_archived',${admin.email},'Admin Secreto',${JSON.stringify({reason:'Cerró por temporada'})}::text::jsonb,now()-interval '3 minutes')`.execute(db);
+  await db.insertInto('crmTasks').values({accountId:extra,title:'Volver a contactar',typeId:'followup',assignedUserEmail:seller.email,dueDate:localDay() as never,status:'cancelled',result:'El negocio se archivó'} as never).execute();
+  await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status,created_at,updated_at,last_actor_email) VALUES(gen_random_uuid(),${extra},${extra},'whatsapp','+5493447000000',${seller.email},'whatsapp_opened',now()-interval '2 minutes',now()-interval '2 minutes',${seller.email})`.execute(db);
+  await sql`INSERT INTO crm_commercial_journal(account_id,action,actor_email,actor_name,metadata,created_at) VALUES(${extra},'leandro_referral_changed',${seller.email},'Marta Vendedora',${JSON.stringify({before:{referredToLeandro:false},after:{referredToLeandro:true,referralMode:'handover'}})}::text::jsonb,now()-interval '1 minute'),(${extra},'account_updated',${seller.email},'Marta Vendedora',${JSON.stringify({before:{assignedUserEmail:seller.email},after:{assignedUserEmail:admin.email}})}::text::jsonb,now()-interval '1 minute')`.execute(db);
+  const items=expectStatus(await read(seller,extra,{limit:'100'}),200,'smoke 3 history').items;
+  const archived=items.find(item=>item.kind==='archived');
+  assert.ok(archived&&archived.kind==='archived'&&archived.archived&&archived.reason==='Cerró por temporada'&&archived.byAdmin,'archive line with its reason, by «el admin»');
+  assert.ok(items.some(item=>item.kind==='task_cancelled'&&item.title==='Volver a contactar'&&item.reason==='El negocio se archivó'),'cancelled task line');
+  // Review of bc0f83ee: another person's cancelled manual task (and its result) never reaches the seller; the admin reads it.
+  await db.insertInto('crmTasks').values({accountId:extra,title:'Tarea privada de otro',typeId:'followup',assignedUserEmail:other.email,dueDate:localDay() as never,status:'cancelled',result:'Motivo privado',kind:'manual',origin:'admin'} as never).execute();
+  assert.equal(expectStatus(await read(seller,extra,{limit:'100'}),200,'seller hidden task').items.some(item=>item.kind==='task_cancelled'&&item.title==='Tarea privada de otro'),false,'someone else\'s cancelled task is hidden from the seller');
+  assert.ok(expectStatus(await read(admin,extra,{limit:'100'}),200,'admin sees task').items.some(item=>item.kind==='task_cancelled'&&item.title==='Tarea privada de otro'),'the admin reads every cancelled task');
+  assert.ok(items.some(item=>item.kind==='channel_opened'&&item.channel==='whatsapp'),'WhatsApp attempt line');
+  assert.equal(items.filter(item=>item.kind==='communication').length,0,'an opened channel is never a contact');
+  assert.equal(items.filter(item=>item.kind==='referral').length,1,'the referral line is there');
+  assert.equal(items.filter(item=>item.kind==='assignment').length,0,'its responsible change is not repeated');
+  assert.ok(items.some(item=>item.kind==='channel_opened')&&expectStatus(await read(seller,extra,{limit:'100',filter:'messages'}),200,'messages filter').items.some(item=>item.kind==='channel_opened'),'attempts show under Mensajes');}
+
+ // Unknown business 404; schema errors 400.
+ expectStatus(await read(admin,'999999999'),404,'missing');
+ expectStatus(await read(admin,account,{limit:'500'}),400,'limit');
+ console.log('business timeline tests passed');
+}finally{await finish();}

@@ -22,23 +22,44 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 
-describe('ContactTemplateDialog · «Sin gestión» (spec 96 D5)',()=>{
- it('uses the same template list, filtered by the purpose, and prepares a general draft with it',async()=>{
+describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
+ it('speaks only of the business: no management wording in the header or the scope line (spec 111)',async()=>{
+  show({initialContactId:'21'});
+  await screen.findByRole('button',{name:/Presentación/});
+  expect(document.body.textContent).not.toMatch(/gesti[oó]n/i);
+  expect(await screen.findByText(/^Modelos generales y de Hotel que corresponden al estado del negocio\./)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/Perfil: sin definir/);
+ });
+ it('lists the status purpose first, keeps the other allowed generic templates (smoke M5) and prepares a general draft with the template purpose',async()=>{
   vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
   show({initialContactId:'21',pickers:<p>pickers here</p>});
   expect(screen.getByText('pickers here')).toBeTruthy();
   const template=await screen.findByRole('button',{name:/Presentación/});
-  expect(screen.queryByRole('button',{name:/Seguimiento/})).toBeNull();
+  expect(screen.getByRole('button',{name:/Seguimiento/})).toBeTruthy();
   await waitFor(()=>expect((template as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002/.test(el.textContent??''))).toBeTruthy();
   fireEvent.click(template);
-  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',accountId:'5',leadId:null,contactId:'21',channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:'1'}));
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',accountId:'5',contactId:'21',channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:'1'}));
  });
- it('asks for the person when several have the channel, and offers no business fallback then',async()=>{
+ it('starts on the business WhatsApp/phone and still offers every person (smoke N17)',async()=>{
   show();
+  fireEvent.click(await screen.findByRole('button',{name:'Cambiar'}));
   const select=await screen.findByLabelText('Destinatario') as HTMLSelectElement;
-  expect([...select.options].map(o=>o.textContent)).toEqual(['Elegí una persona','Ana · Principal','Beto']);
-  expect(screen.getByText('Elegí a quién enviar este mensaje.')).toBeTruthy();
+  await waitFor(()=>expect([...select.options].map(o=>o.textContent)).toEqual(['Del negocio · +5493447111111','Ana · Principal','Beto']));
+  expect(select.value).toBe('');
+ });
+ it('uses the business WhatsApp (over its landline) as a usable recipient when the business also has a primary person with a phone (smoke 2)',async()=>{
+  // Arrange
+  vi.mocked(getCommercialDetail).mockResolvedValue({account:{...account,whatsapp:'3447 15 222222',telefono:'03447 421100'},contacts:[contacts[0]],opportunities:[],users:[],senderProfiles:[]} as never);
+  vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
+  show();
+  // Act
+  const template=await screen.findByRole('button',{name:/Presentación/});
+  await waitFor(()=>expect((template as HTMLButtonElement).disabled).toBe(false));
+  // Assert
+  expect(screen.getByText((_,el)=>el?.tagName==='P'&&/^Para: 3447 15 222222/.test(el.textContent??''))).toBeTruthy();
+  fireEvent.click(template);
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',contactId:null,templateId:'1'}));
  });
  it('keeps the templates off with the parent reason and shows only the pickers without a scope',async()=>{
   show({blockReason:'Completá la aclaración del propósito.',initialContactId:'21'});

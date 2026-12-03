@@ -22,59 +22,44 @@ vi.mock('../helpers/db',async()=>{
 });
 import {handle} from './leads_GET';
 
-const user={id:7,email:'seller@example.com',displayName:'Vendedor Ñandú',role:'seller'};
+const user={id:7,email:'seller@example.com',displayName:'Vendedor Ñandú',role:'user'};
 const admin={...user,role:'admin'};
 const json=(value:unknown)=>JSON.stringify(value);
 const rule=(field:string,operator:string,value?:string,value2?:string)=>({field,operator,...(value===undefined?{}:{value}),...(value2===undefined?{}:{value2})});
-// Each case is a query string; the matrix covers every branch of the filter builder.
+// Spec 111: each case is a query string; the matrix covers every branch of the filter builder over crm_accounts.
 const cases:Record<string,{query:Record<string,string>;user?:typeof user}>={
-  'business default':{query:{entity:'business',pageSize:'50',sortBy:'nombre',sortDir:'asc'}},
-  'opportunity default seller':{query:{entity:'opportunity'}},
-  'opportunity default admin':{query:{entity:'opportunity'},user:admin},
-  'quick search with ñ and accents':{query:{entity:'business',q:'Ñandú José cañón'}},
-  'quick search by name and city':{query:{entity:'business',q:'hotel Colón'}},
-  'quick search by phone in another format':{query:{entity:'business',q:'+54 9 351 555-1234'}},
-  'set filters include/exclude':{query:{entity:'business',ciudades:json(['Paraná','__EMPTY__']),excludeCiudades:json(['Gualeguay']),estados:json(['Nuevo']),excludeEstados:json(['__EMPTY__','Perdido']),prioridades:json(['Alta','__EMPTY__']),excludePrioridades:json(['__EMPTY__']),asignados:json(['A','B']),suscripciones:json(['__EMPTY__']),excludeOrigenes:json(['__EMPTY__','web']),origenes:json(['x']),quienesCargaron:json(['q']),mediosContacto:json(['m']),creadosPor:json(['c']),excludeCreadosPor:json(['d']),tipos:json(['t']),subtipos:json(['s']),commercialProfiles:json(['p']),assignedUsers:json(['u@example.com'])}},
-  'singular legacy filters':{query:{ciudad:'Paraná',estado:'Nuevo',tipo:'Hotel',subtipo:'3',commercialProfile:'p',prioridad:'Alta',asignado:'A',assignedUser:'u@x.com'}},
-  'text filters all modes':{query:{entity:'business',textFilters:json([{field:'nombre',mode:'contains',value:' Ñu '},{field:'email',mode:'not_contains',value:'Gmail'},{field:'telefono',mode:'equals',value:'123'},{field:'contactPhone',mode:'contains',value:'222'},{field:'contactEmail',mode:'equals',value:'ana@example.com'},{field:'whatsapp',mode:'not_empty'},{field:'sitioWeb',mode:'not_equals',value:'x'},{field:'contactName',mode:'empty'},{field:'urlGmap',mode:'not_empty'},{field:'archivoAdjunto',mode:'contains',value:''}])}},
-  'date filters':{query:{entity:'business',dateFilters:json([{field:'fechaCreacion',from:'2026-01-02',to:'2026-02-03'},{field:'createdAt',from:'2026-01-02',to:'2026-02-03'},{field:'updatedAt',presence:'with'},{field:'fechaProximaAccion',presence:'without'},{field:'fechaUltimoContacto',presence:'all',from:'2026-03-01'}])}},
-  'ids recurrent flags':{query:{idExact:' 5 ',idMin:'2',idMax:'9',recurrent:'true'}},
-  'recurrent false':{query:{recurrent:'false'}},
+  'business default seller':{query:{pageSize:'50',sortBy:'nombre',sortDir:'asc'}},
+  'business default admin':{query:{pageSize:'50'},user:admin},
+  'quick search with ñ and accents':{query:{q:'Ñandú José cañón'}},
+  'quick search by phone in another format':{query:{q:'+54 9 351 555-1234'}},
+  'set filters include/exclude':{query:{ciudades:json(['Paraná','__EMPTY__']),excludeCiudades:json(['Gualeguay']),tipos:json(['Alojamiento','__EMPTY__']),excludeSubtipos:json(['__EMPTY__','Hotel']),assignedUsers:json(['u@example.com']),suscripciones:json(['__EMPTY__']),excludeOrigenes:json(['__EMPTY__','web']),origenes:json(['x'])},user:admin},
+  'singular legacy filters':{query:{ciudad:'Paraná',tipo:'Alojamiento',subtipo:'Hotel',assignedUser:'u@x.com'}},
+  'text filters all modes':{query:{textFilters:json([{field:'nombre',mode:'contains',value:' Ñu '},{field:'email',mode:'not_contains',value:'Gmail'},{field:'telefono',mode:'equals',value:'123'},{field:'contactPhone',mode:'contains',value:'222'},{field:'whatsapp',mode:'not_empty'},{field:'sitioWeb',mode:'not_equals',value:'x'},{field:'contactName',mode:'empty'}])}},
+  'date filters':{query:{dateFilters:json([{field:'fechaCreacion',from:'2026-01-02',to:'2026-02-03'},{field:'updatedAt',presence:'with'},{field:'fechaProximaAccion',presence:'without'},{field:'fechaUltimoContacto',presence:'all',from:'2026-03-01'}])}},
+  'ids':{query:{idExact:' H5 ',idMin:'2',idMax:'9'}},
   'notes contains':{query:{notesMode:'contains',notesText:'Ñoño'}},
   'notes not_equals':{query:{notesMode:'not_equals',notesText:'x'}},
   'notes empty':{query:{notesMode:'empty'}},
-  'notes not_empty':{query:{notesMode:'not_empty'}},
-  'filter groups AND of OR':{query:{entity:'business',filterGroups:json([
-    {rules:[rule('ciudad','eq','Paraná'),rule('ciudad','eq','__EMPTY__'),rule('estado','neq','Perdido')]},
-    {rules:[rule('nombre','contains','Ñandú'),rule('email','not_contains','x'),rule('telefono','eq','1'),rule('sitioWeb','neq','y'),rule('urlGmap','empty'),rule('perfilInstagram','not_empty')]},
+  'filter groups AND of OR':{query:{filterGroups:json([
+    {rules:[rule('ciudad','eq','Paraná'),rule('ciudad','eq','__EMPTY__'),rule('businessStatus','neq','client')]},
+    {rules:[rule('nombre','contains','Ñandú'),rule('email','not_contains','x'),rule('telefono','eq','1'),rule('urlGmap','empty'),rule('perfilInstagram','not_empty')]},
   ])}},
-  'filter groups current user':{query:{entity:'business',filterGroups:json([{rules:[rule('assignedUserEmail','eq','__CURRENT_USER__'),rule('creadoPor','neq','__CURRENT_USER__'),rule('quienCargo','neq','__EMPTY__'),rule('asignadoA','empty'),rule('prioridad','not_empty')]}])}},
-  'filter groups current user on non user field':{query:{filterGroups:json([{rules:[rule('ciudad','eq','__CURRENT_USER__'),rule('tipo','neq','__CURRENT_USER__')]}])}},
-  'filter groups dates':{query:{entity:'business',filterGroups:json([{rules:[
-    rule('fechaCreacion','on','2026-01-02'),rule('fechaUltimoContacto','before','2026-01-02'),rule('fechaProximaAccion','after','2026-01-02'),rule('fechaCreacion','between','2026-01-02','2026-02-02'),
-    rule('createdAt','on','2026-01-02'),rule('updatedAt','before','2026-01-02'),rule('createdAt','after','2026-01-02'),rule('updatedAt','between','2026-01-02','2026-02-02'),rule('createdAt','empty'),rule('updatedAt','not_empty'),rule('createdAt','on','')]}])}},
-  'filter groups notes':{query:{filterGroups:json([{rules:[rule('notes','contains','Ñu'),rule('notes','not_contains','x'),rule('notes','eq','a'),rule('notes','neq','b'),rule('notes','empty'),rule('notes','not_empty')]}])}},
-  'filter groups misc':{query:{entity:'business',filterGroups:json([{rules:[rule('clientePotencialRecurrente','is_true'),rule('clientePotencialRecurrente','is_false'),rule('reviewStatus','is_true'),rule('reviewStatus','is_false'),rule('businessStatus','empty'),rule('businessStatus','not_empty'),rule('businessStatus','eq','active'),rule('businessStatus','neq','new'),rule('id','eq','4'),rule('id','gte','4'),rule('id','lte','8'),rule('id','between','4','8')]}])}},
-  'filter groups fallthrough':{query:{filterGroups:json([{rules:[rule('id','contains','x'),rule('nombre','gte','x'),rule('clientePotencialRecurrente','eq','x'),rule('reviewStatus','eq')]}])}},
-  'deleted filter admin':{query:{entity:'business',filterGroups:json([{rules:[rule('deletedAt','is_true')]}])},user:admin},
-  'deleted filter admin false':{query:{filterGroups:json([{rules:[rule('deletedAt','is_false')]}])},user:admin},
-  'contact presence + inactivity + next action':{query:{entity:'business',contactPresence:'contacted',inactiveDays:'30',nextAction:'overdue'}},
-  'no contact + next action with':{query:{contactPresence:'noContact',nextAction:'with'}},
-  'next action without':{query:{nextAction:'without'}},
-  'classification and commercial status':{query:{classification:'won',commercialStatus:'client'}},
-  'business sorts businessStatus':{query:{entity:'business',sortBy:'businessStatus',sortDir:'desc'}},
-  'opportunity sorts businessStatus':{query:{sortBy:'businessStatus',sortDir:'asc'}},
-  'opportunity sorts reviewStatus':{query:{sortBy:'reviewStatus',sortDir:'desc'}},
-  'sort by column':{query:{sortBy:'ciudad',sortDir:'asc'}},
-  'default sort':{query:{}},
-  'anchor page':{query:{entity:'business',anchorAccountId:'12',alignAnchorPage:'true',pageSize:'25',page:'3'}},
-  'board view':{query:{entity:'business',view:'board'}},
-  'board view opportunity totals':{query:{entity:'opportunity',view:'board',classification:'open'}},
-  'filter options include':{query:{entity:'business',filterOptions:'include'}},
-  'filter groups management type':{query:{filterGroups:json([{rules:[rule('managementType','eq','partner'),rule('managementType','eq','editor')]},{rules:[rule('managementType','neq','main')]}])}},
+  'filter groups current user and classifications':{query:{filterGroups:json([{rules:[rule('assignedUserEmail','eq','__CURRENT_USER__'),rule('tipo','eq','Alojamiento'),rule('subtipo','neq','__EMPTY__'),rule('tipo','empty')]}])},user:admin},
+  'filter groups dates':{query:{filterGroups:json([{rules:[rule('fechaCreacion','on','2026-01-02'),rule('fechaUltimoContacto','before','2026-01-02'),rule('fechaProximaAccion','after','2026-01-02'),rule('updatedAt','between','2026-01-02','2026-02-02'),rule('createdAt','empty')]}])}},
+  'filter groups notes':{query:{filterGroups:json([{rules:[rule('notes','contains','Ñu'),rule('notes','neq','b'),rule('notes','not_empty')]}])}},
+  'filter groups spec 111 fields':{query:{filterGroups:json([{rules:[rule('verified','is_true'),rule('doNotContact','is_false'),rule('noAnswerStreak','gte','2'),rule('noAnswerStreak','between','1','3'),rule('businessStatus','eq','interested'),rule('businessStatus','empty'),rule('id','eq','H4')]}])}},
+  'legacy filters are dropped':{query:{estados:json(['Nuevo']),prioridades:json(['Alta']),recurrent:'true',classification:'won',sortBy:'prioridad',filterGroups:json([{rules:[rule('estado','eq','Nuevo')]},{rules:[rule('businessStatus','eq','reviewed'),rule('ciudad','eq','Colón')]}])}},
+  'deleted filter admin':{query:{filterGroups:json([{rules:[rule('deletedAt','is_true')]}])},user:admin},
+  'contact presence + inactivity + next action':{query:{contactPresence:'contacted',inactiveDays:'30',nextAction:'overdue'}},
+  'no contact + commercial status':{query:{contactPresence:'noContact',commercialStatus:'client'}},
+  'sort by business status':{query:{sortBy:'businessStatus',sortDir:'desc'}},
+  'sort by no answer streak':{query:{sortBy:'noAnswerStreak',sortDir:'asc'}},
+  'anchor page':{query:{anchorAccountId:'12',alignAnchorPage:'true',pageSize:'25',page:'3'}},
+  'filter options include':{query:{filterOptions:'include'}},
+  'admin export':{query:{exportAll:'true'},user:admin},
 };
 
-describe('leads_GET compiled SQL (no behavior change)',()=>{
+describe('leads_GET compiled SQL (spec 111 projection over crm_accounts)',()=>{
   beforeEach(()=>{h.compiled.length=0;vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-20T15:00:00Z'))});
   afterEach(()=>{vi.useRealTimers()});
   for(const [name,{query,user:who}] of Object.entries(cases)){
@@ -83,13 +68,30 @@ describe('leads_GET compiled SQL (no behavior change)',()=>{
       const response=await handle(new Request('http://x/_api/leads?'+new URLSearchParams(query)));
       expect(response.status).toBe(200);
       const normalized=h.compiled.map(({sql,parameters})=>({sql,parameters:parameters.map(p=>p instanceof Date?'Date:'+p.toISOString():p)}));
+      expect(normalized.every(({sql})=>!/\bleads\b/.test(sql.replace(/"leads"/g,'')))).toBe(true);
       await expect(JSON.stringify(normalized,null,1)+'\n').toMatchFileSnapshot(`./__sql_snapshots__/leads_GET/${name.replace(/[^a-z0-9]+/gi,'-')}.json`);
     });
   }
-  it('rejects a management type filter on the business list',async()=>{
+  it('forces the seller scope on every statement',async()=>{
     h.session.getServerUserSession.mockResolvedValue({user});
-    const response=await handle(new Request('http://x/_api/leads?'+new URLSearchParams({entity:'business',filterGroups:json([{rules:[rule('managementType','eq','main')]}])})));
-    expect(response.status).toBe(400);
+    await handle(new Request('http://x/_api/leads?filterOptions=include'));
+    expect(h.compiled.length).toBeGreaterThan(0);
+    for(const statement of h.compiled.filter(({sql})=>sql.includes('crm_accounts a'))){expect(statement.sql).toContain('b.assigned_user_email=');expect(statement.sql).not.toContain('b.referred_original_owner_email=');}
+  });
+  it('flags removed legacy filters',async()=>{
+    h.session.getServerUserSession.mockResolvedValue({user});
+    const response=await handle(new Request('http://x/_api/leads?'+new URLSearchParams({estados:json(['Nuevo'])})));
+    expect(await response.text()).toContain('"removedLegacyFilters":true');
+  });
+  it('rejects a seller export',async()=>{
+    h.session.getServerUserSession.mockResolvedValue({user});
+    const response=await handle(new Request('http://x/_api/leads?exportAll=true'));
+    expect(response.status).toBe(403);
     expect(h.compiled).toHaveLength(0);
+  });
+  it('rejects the trash filter for a seller',async()=>{
+    h.session.getServerUserSession.mockResolvedValue({user});
+    const response=await handle(new Request('http://x/_api/leads?'+new URLSearchParams({filterGroups:json([{rules:[rule('deletedAt','is_true')]}])})));
+    expect(response.status).toBe(403);
   });
 });

@@ -15,7 +15,7 @@ import { startInstagramApp, type HandoffOutcome, type InstagramApp } from "./sta
 
 const USER = "cabanas_del_rio", THREAD = "17848251833510164", CHAT = `/direct/t/${THREAD}/`, NONCE = "0123456789abcdef0123456789abcdef", TEXT = "Hola, soy de Hospeda.";
 const status = (instagramAccount: string | null = "hospeda.com.ar"): StatusResponse => ({ minVersion: "1.5.0", latestVersion: "1.6.0", user: { email: "ana@hospeda.test", displayName: "Ana" }, instagramAccount });
-const match: InstagramMatch = { accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restrictionActive: false, archived: false, canContact: true, leads: [], url: "https://crm.test/accounts/7" };
+const match: InstagramMatch = { accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", status: "contacted", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restrictionActive: false, archived: false, canContact: true, verified: true, nextTask: null, url: "https://crm.test/accounts/7" };
 const contextOf = (username: string, matches: InstagramMatch[] = [match], threadId: string | null = null, displayName: string | null = null): InstagramContextResponse => ({ ...status(), instagramAccount: "hospeda.com.ar", hiddenMatches: 0, matches, instagram: { username, threadId, displayName } });
 const threadFor = (user: string, html = threadEs) => html.split("qaz.uor").join(user);
 const lexical = () => { for (const composer of document.querySelectorAll<HTMLElement>('[contenteditable="true"]')) composer.addEventListener("paste", event => { event.preventDefault(); composer.textContent = (event as ClipboardEvent).clipboardData?.getData("text/plain") ?? ""; }); };
@@ -266,7 +266,7 @@ describe("Instagram app: panel and learning (spec 97 §4.3–4.4, decision 12.3)
 });
 
 describe("Instagram app: conversation list badges (spec 97 §15)", () => {
-  const learned = [{ username: "qaz.uor", displayName: "Leandro Asrilevich", badge: { kind: "single" as const, accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restricted: false, openManagement: null } }];
+  const learned = [{ username: "qaz.uor", displayName: "Leandro Asrilevich", badge: { kind: "single" as const, accountId: "7", code: "H7", name: "Cabañas del Río", city: "Colón", statusLabel: "Contactado", assignedUserName: "Ana", doNotContact: false, restricted: false, nextTask: null } }];
   const hosts = () => document.querySelectorAll(`[${INBOX_BADGE_ATTRIBUTE}]`).length;
   const inboxPage = (html = inboxList) => { history.replaceState(null, "", "/direct/inbox/"); document.body.innerHTML = html; };
   it("on the inbox, loads the learned chats once and marks the matching row; re-applies after a re-render without a new request", async () => {

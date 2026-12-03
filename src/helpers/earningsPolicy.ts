@@ -36,3 +36,6 @@ export const DEFAULT_UPGRADE_PAYMENT = 9;
 export const FEES_CHECKED_ON = '20/11/2026';
 /** Maximum number of sales months in a scenario. */
 export const MAX_SALES_MONTHS = 12;
+
+/** Rule of the quantity bonus as the guide and the simulator explain it (spec 111 D19); the engine does not change. */
+export const QUANTITY_BONUS_RULE = 'Cada venta cuenta una vez, en el mes en que la cerraste, sin importar cuántos meses pague o adelante el cliente después.';

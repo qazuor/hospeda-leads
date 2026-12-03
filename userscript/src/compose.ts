@@ -1,4 +1,4 @@
-import { ApiError, addMaterial, dispatchTemplate, removeMaterial, fetchMaterials, fetchTemplates, markTemplateNotSent, prepareTemplate, type Match, type PreparedTemplate, type ScriptMaterial, type ScriptPurpose, type TemplateLead, type TemplatesResponse, type WhatsappGeneral, type WhatsappPrepare } from "./api";
+import { ApiError, addMaterial, dispatchTemplate, removeMaterial, fetchMaterials, fetchTemplates, markTemplateNotSent, prepareTemplate, type Match, type PreparedTemplate, type ScriptMaterial, type ScriptPurpose, type TemplatesResponse, type WhatsappPrepare } from "./api";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext, type AttachContext } from "./attach";
 import { MATERIAL_ADD_FAILED, MATERIAL_REMOVE_FAILED, addMissingMaterials, applyMaterialChange, emptyMaterialListing, heldMaterialsList, materialPicker, materialsInDraft, missingMaterials, removeHeldMaterial, type AddedMaterial, type MaterialListing } from "./materials";
 import { chatMatchesRecipient, clearComposer, composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
@@ -10,9 +10,8 @@ export const PASTE_FAILED = "No pude escribir en la caja de WhatsApp. Copialo y 
 const CHAT_CHANGED = "El chat cambió. Volvé al negocio y abrí los modelos desde este chat.";
 const WRONG_PHONE = "El teléfono del chat no coincide con la persona elegida. No pegué el mensaje.";
 
-type Choice = { leadId: string; templateId: string; contactId: string | null };
-/** «Sin gestión» (spec 98 decision 4, as the Instagram panel): an empty `leadId` with the purpose of the contact. */
-type Scope = Choice & { purpose: ScriptPurpose | null; otherPurpose: string };
+/** What the seller chose (contract v2): the purpose of the contact, its aclaración for «Otro», the model and the person (null = business phone). */
+type Scope = { templateId: string; contactId: string | null; purpose: ScriptPurpose | null; otherPurpose: string };
 type Done = "pasted" | "copied" | null;
 /** `template` is «Mandar un mensaje»; `material` is «Enviar material» (spec 98 §4.1): the material first, a free draft, the model optional. */
 export type ComposeMode = "template" | "material";
@@ -22,7 +21,6 @@ export type ComposeMode = "template" | "material";
  */
 type Materials = { picker: boolean; listing: MaterialListing; refreshMaterials: boolean; added: AddedMaterial[]; inDraft: string[]; removeFailed: string | null; chosen: boolean };
 type State = Scope & Materials & { mode: ComposeMode; busy: boolean; prepared: PreparedTemplate | null; error: string; dispatched: boolean; done: Done; pasteFailed: boolean; confirmReplace: boolean; progress:number|null; cancelDownload:(()=>void)|null; attachmentReady:boolean; blockedPreview:boolean;downloadFailed:boolean };
-const GENERAL = "";
 
 /**
  * The last model the script pasted in each business's chat, kept across reloads (a week, like an open attempt). Its text in the composer is
@@ -44,20 +42,10 @@ function button(text: string, className: string, onClick: () => void, disabled =
 const token = () => GM_getValue<string>(TOKEN_KEY, "");
 const failure = (cause: unknown, fallback: string) => cause instanceof Error && cause.message ? cause.message : fallback;
 
-/** First open management, its recommended model and its default person: what the CRM itself would preselect. */
-export function initialComposeChoice(leads: TemplateLead[]): Choice {
-  const lead = leads[0];
-  return { leadId: lead?.id || "", templateId: lead?.templates.find(t => t.recommended)?.id || lead?.templates[0]?.id || "", contactId: lead?.contacts.find(c => c.default)?.id ?? null };
-}
-/** «Sin gestión» with the CRM's default purpose, its recommended model and the default person (or the business phone). */
-export function initialGeneralChoice(general: WhatsappGeneral): Scope {
-  const purpose = general.purposes.find(p => p.value === general.defaultPurpose) ?? general.purposes[0];
-  return { leadId: GENERAL, purpose: purpose?.value ?? null, otherPurpose: "", templateId: purpose?.templates.find(t => t.recommended)?.id ?? purpose?.templates[0]?.id ?? "", contactId: general.contacts.find(c => c.default)?.id ?? general.contacts[0]?.id ?? null };
-}
-/** The first open management, else «Sin gestión» (decision 4); nothing to choose when the CRM offers neither. */
+/** The CRM's default purpose, its recommended model and the default person (or the business phone): what the CRM itself would preselect. */
 export function initialScope(data: TemplatesResponse): Scope {
-  if (!data.leads.length && data.general) return initialGeneralChoice(data.general);
-  return { ...initialComposeChoice(data.leads), purpose: null, otherPurpose: "" };
+  const purpose = data.purposes.find(p => p.value === data.defaultPurpose) ?? data.purposes[0];
+  return { purpose: purpose?.value ?? null, otherPurpose: "", templateId: purpose?.templates.find(t => t.recommended)?.id ?? purpose?.templates[0]?.id ?? "", contactId: data.contacts.find(c => c.default)?.id ?? data.contacts[0]?.id ?? null };
 }
 /** A model with missing data, an empty text (a free draft without its material) or a blocked business never reaches the chat. */
 export function canPasteTemplate(prepared: PreparedTemplate | null, blocked: string | null): boolean { return !!prepared && !blocked && !prepared.unresolved.length && !!prepared.body.trim(); }
@@ -85,15 +73,14 @@ function templatePopover(row: HTMLElement, template: { name: string; body: strin
 /**
  * The «Mandar un mensaje» view (spec 84) and, with `mode: "material"`, «Enviar material» (spec 98 §4.1). It prepares the draft through the CRM, and
  * pasting or copying marks it as «WhatsApp abierto». It never sends: no Enter, no click on WhatsApp's send button. The seller reviews the text
- * in the chat and sends it. Without open managements it offers «Sin gestión» with a purpose (spec 98 decision 4).
+ * in the chat and sends it. Every draft is a contact of the business with a purpose (spec 111 contract v2).
  */
 export function openCompose(card: HTMLElement, options: UiOptions, match: Match, back: () => void, header: (title: string) => HTMLElement, mode: ComposeMode = "template"): void {
-  const base = options.crmBase || "", state: State = { mode, leadId: "", templateId: "", contactId: null, purpose: null, otherPurpose: "", busy: false, prepared: null, error: "", dispatched: false, done: null, pasteFailed: false, confirmReplace: false, picker: mode === "material", listing: emptyMaterialListing(), refreshMaterials: mode === "material", added: [], inDraft: [], removeFailed: null, chosen: false,progress:null,cancelDownload:null,attachmentReady:false,blockedPreview:false,downloadFailed:false };
+  const base = options.crmBase || "", state: State = { mode, templateId: "", contactId: null, purpose: null, otherPurpose: "", busy: false, prepared: null, error: "", dispatched: false, done: null, pasteFailed: false, confirmReplace: false, picker: mode === "material", listing: emptyMaterialListing(), refreshMaterials: mode === "material", added: [], inDraft: [], removeFailed: null, chosen: false,progress:null,cancelDownload:null,attachmentReady:false,blockedPreview:false,downloadFailed:false };
   let data: TemplatesResponse | null = null;
   const head = header, title = mode === "material" ? "Enviar material" : "Mandar un mensaje";
-  const general = () => (state.leadId === GENERAL ? data?.general ?? null : null);
-  /** The models of the chosen scope: the management's, or those of the purpose without one. */
-  const scopeTemplates = () => state.leadId ? data?.leads.find(lead => lead.id === state.leadId)?.templates ?? [] : general()?.purposes.find(p => p.value === state.purpose)?.templates ?? [];
+  /** The models of the chosen purpose. */
+  const scopeTemplates = () => data?.purposes.find(p => p.value === state.purpose)?.templates ?? [];
 
   function picker(heading: string, closeLabel: string, onClose: () => void): HTMLElement {
     const refresh = state.refreshMaterials && !state.busy; if (refresh) state.refreshMaterials = false;
@@ -120,18 +107,11 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
       if (!canAddMaterial) footer.append(button("Volver al negocio", "btn", back));
       card.replaceChildren(head(title), body, footer); return;
     }
-    const scopes = [...data.leads.map(lead => ({ id: lead.id, label: `${lead.name} · ${lead.stage}` })), ...(data.general ? [{ id: GENERAL, label: "Sin gestión" }] : [])];
-    if (scopes.length > 1) {
-      const field = el("label", "field", "Gestión"), select = el("select"); select.disabled = state.busy;
-      for (const scope of scopes) { const option = el("option", undefined, scope.label); option.value = scope.id; option.selected = scope.id === state.leadId; select.append(option); }
-      select.addEventListener("change", () => { const next = data!.leads.find(lead => lead.id === select.value); const scope = next ? { ...initialComposeChoice([next]), purpose: null, otherPurpose: "" } : data!.general ? initialGeneralChoice(data!.general) : null; if (scope) choose(state.mode === "material" ? { ...scope, templateId: "" } : scope); });
-      field.append(select); body.append(field);
-    }
-    const scopeGeneral = general();
-    if (scopeGeneral) {
+    const offer = data.blocked ? null : data;
+    if (offer && offer.purposes.length) {
       const field = el("label", "field", "Propósito"), select = el("select"); select.disabled = state.busy;
-      for (const purpose of scopeGeneral.purposes) { const option = el("option", undefined, purpose.label); option.value = purpose.value; option.selected = purpose.value === state.purpose; select.append(option); }
-      select.addEventListener("change", () => { const purpose = scopeGeneral.purposes.find(p => p.value === select.value); if (purpose) choose({ ...state, purpose: purpose.value, otherPurpose: "", templateId: state.mode === "material" ? "" : purpose.templates.find(t => t.recommended)?.id ?? purpose.templates[0]?.id ?? "" }); });
+      for (const purpose of offer.purposes) { const option = el("option", undefined, purpose.label); option.value = purpose.value; option.selected = purpose.value === state.purpose; select.append(option); }
+      select.addEventListener("change", () => { const purpose = offer.purposes.find(p => p.value === select.value); if (purpose) choose({ ...state, purpose: purpose.value, otherPurpose: "", templateId: state.mode === "material" ? "" : purpose.templates.find(t => t.recommended)?.id ?? purpose.templates[0]?.id ?? "" }); });
       field.append(select); body.append(field);
       if (state.purpose === "other") {
         const other = el("label", "field", "Aclaración del propósito"), input = el("input"); input.value = state.otherPurpose; input.maxLength = 300; input.disabled = state.busy;
@@ -139,8 +119,8 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
         other.append(input); body.append(other);
       }
     }
-    const lead = data.leads.find(item => item.id === state.leadId), templates = scopeTemplates();
-    if (lead || scopeGeneral) {
+    const templates = scopeTemplates();
+    if (offer && offer.purposes.length) {
       if (state.mode === "material") {
         // Spec 98 §4.1: the model is optional above the preview and keeps the material (D2).
         const field = el("label", "field", "Mensaje modelo"), select = el("select"); select.disabled = state.busy;
@@ -148,13 +128,13 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
         select.addEventListener("change", () => choose({ ...state, templateId: select.value }));
         field.append(select); body.append(field);
       } else {
-        const section = el("div", "section"); section.append(el("h3", undefined, "MODELOS PARA ESTA GESTIÓN"));
-        if (!templates.length) section.append(el("p", "muted", "No hay modelos de WhatsApp compatibles con esta gestión."));
+        const section = el("div", "section"); section.append(el("h3", undefined, "MODELOS"));
+        if (!templates.length) section.append(el("p", "muted", "No hay modelos de WhatsApp para este propósito."));
         for (const template of templates) {
           const row = el("label", "row"), radio = el("input"), content = el("span", "content");
           radio.type = "radio"; radio.name = "hospeda-template"; radio.checked = template.id === state.templateId; radio.disabled = state.busy;
           radio.addEventListener("change", () => choose({ ...state, templateId: template.id }));
-          content.append(el("strong", undefined, template.name)); if (template.recommended) content.append(el("span", "muted", "Recomendado para la etapa actual"));
+          content.append(el("strong", undefined, template.name)); if (template.recommended) content.append(el("span", "muted", "Recomendado"));
           row.append(radio, content); section.append(row);
           let pop: HTMLElement | null = null;
           const hide = () => { pop?.remove(); pop = null; };
@@ -162,7 +142,7 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
         }
         body.append(section);
       }
-      const people = lead ? [{ id: "", name: "Teléfono del negocio" }, ...lead.contacts.map(contact => ({ id: contact.id, name: `${contact.name} · ${contact.phone}` }))] : [...(scopeGeneral!.businessPhone ? [{ id: "", name: "Teléfono del negocio" }] : []), ...scopeGeneral!.contacts.map(contact => ({ id: contact.id, name: `${contact.name} · ${contact.phone}` }))];
+      const people = [...(offer.businessPhone ? [{ id: "", name: "Teléfono del negocio" }] : []), ...offer.contacts.map(contact => ({ id: contact.id, name: `${contact.name} · ${contact.phone}` }))];
       const field = el("label", "field", "Persona"), select = el("select"); select.disabled = state.busy;
       for (const person of people) { const option = el("option", undefined, person.name); option.value = person.id; option.selected = (state.contactId || "") === person.id; select.append(option); }
       select.addEventListener("change", () => choose({ ...state, contactId: select.value || null }));
@@ -209,19 +189,18 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
     footer.append(actions); card.replaceChildren(head(title), body, footer);
   }
 
-  /** A new model, person, purpose or management is a new draft: it has not been opened in WhatsApp yet. The chosen materials follow it (D2). */
-  function choose(next: Scope): void { state.leadId = next.leadId; state.templateId = next.templateId; state.contactId = next.contactId; state.purpose = next.purpose; state.otherPurpose = next.otherPurpose; state.prepared = null; state.inDraft = []; state.removeFailed = null; state.dispatched = false; state.pasteFailed = false; state.confirmReplace = false; state.picker = false; void prepare(); }
+  /** A new model, person or purpose is a new draft: it has not been opened in WhatsApp yet. The chosen materials follow it (D2). */
+  function choose(next: Scope): void { state.templateId = next.templateId; state.contactId = next.contactId; state.purpose = next.purpose; state.otherPurpose = next.otherPurpose; state.prepared = null; state.inDraft = []; state.removeFailed = null; state.dispatched = false; state.pasteFailed = false; state.confirmReplace = false; state.picker = false; void prepare(); }
   async function run(work: () => Promise<void>, fallback: string): Promise<void> {
     if (state.busy) return; state.busy = true; state.error = ""; render();
     try { await work(); } catch (cause) { state.error = cause instanceof Error&&cause.message==="Descarga cancelada."?"":failure(cause, fallback); } finally { state.busy = false; render(); }
   }
-  /** The prepare request of the chosen scope, or null while it is incomplete (no scope, «Otro» without its aclaración, a person missing). */
+  /** The prepare request of the chosen purpose, or null while it is incomplete (blocked, «Otro» without its aclaración, a person missing). */
   function request(): WhatsappPrepare | null {
     const templateId = state.templateId || null;
-    if (state.leadId) return data?.leads.some(lead => lead.id === state.leadId) ? { id: crypto.randomUUID(), leadId: state.leadId, contactId: state.contactId, templateId } : null;
-    const scope = data?.general; if (!scope || !state.purpose || (state.purpose === "other" && !state.otherPurpose.trim())) return null;
+    const scope = data; if (!scope || scope.blocked || !state.purpose || (state.purpose === "other" && !state.otherPurpose.trim())) return null;
     if (state.contactId ? !scope.contacts.some(c => c.id === state.contactId) : !scope.businessPhone) return null;
-    return { id: crypto.randomUUID(), accountId: match.accountId, leadId: null, contactId: state.contactId, templateId, purpose: state.purpose, otherPurpose: state.purpose === "other" ? state.otherPurpose.trim() : null };
+    return { id: crypto.randomUUID(), accountId: match.accountId, contactId: state.contactId, templateId, purpose: state.purpose, otherPurpose: state.purpose === "other" ? state.otherPurpose.trim() : null };
   }
   /** Re-adds the chosen materials the new draft does not hold yet; a refusal stays on screen with «Reintentar» (no auto-retry). */
   async function fillMaterials(): Promise<void> {

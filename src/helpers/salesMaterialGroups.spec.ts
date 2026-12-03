@@ -29,6 +29,12 @@ describe('filters',()=>{
   // «Archivados» asks the server for archived material only, so the 500-row limit is not spent on active material.
   expect(salesMaterialQuery({filters:{...f,status:'archived'},search:'',admin:true})).toEqual({search:'',categoryIds:undefined,kind:undefined,includeArchived:false,status:'archived'});
   expect(salesMaterialQuery({filters:{...f,status:'archived'},search:'',admin:false})).not.toHaveProperty('status');
+  // Spec 111 D18: «Para tus redes» is a kind filter too.
+  expect(salesMaterialQuery({filters:{...f,status:'social'},search:'',admin:false})).toEqual({search:'',categoryIds:undefined,kind:'social',includeArchived:false});
+ });
+ it('keeps only «Para tus redes» material with that filter',()=>{
+  const list=[m('deliv',[]),m('social',[],{kind:'social'})];
+  expect(filterSalesMaterials({materials:list,filters:{...EMPTY_SALES_MATERIAL_FILTERS,status:'social'}}).map(x=>x.id)).toEqual(['social']);
  });
  it('filters by format and archived only on the client',()=>{
   const list=[m('pdf',[]),m('link',[],{source:'url',currentVersion:{id:'v',version:1,url:'https://x.example',fileName:null,mimeType:null,byteSize:null,actorEmail:'a',createdAt:new Date()}}),m('old',[],{status:'archived',archivedAt:new Date()})];

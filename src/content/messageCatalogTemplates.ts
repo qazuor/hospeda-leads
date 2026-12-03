@@ -1,5 +1,6 @@
 import type { ContactPurpose } from "../helpers/contactPurpose";
-import type { ManagementType } from "../helpers/businessManagement";
+/** Legacy template scope of the catalog source; the applied catalog migrations (054+) were built from it, so it stays as plain data after spec 111. */
+type ManagementType = "main" | "partner" | "provider" | "editor" | "accompaniment";
 
 /** Message catalog source. Variable copy and selection rules live in messageCatalogVariables.ts. */
 export type CatalogChannel = "email" | "whatsapp" | "social";

@@ -1,23 +1,22 @@
 import {sql,type RawBuilder} from 'kysely';
+import {SENT_MESSAGE_STATUSES} from './businessContactSummary';
 
 /** Every completed activity outcome except an unanswered attempt. */
 export const CONTACT_EVIDENCE_OUTCOMES=['interested','later','replied','not_interested','do_not_contact','other','delivered','needs_help','awaiting_confirmation','care_completed'] as const;
 /** Message states that prove communication took place. */
 export const CONTACT_EVIDENCE_STATUSES=['manual_sent','accepted','delivery_confirmed','replied','rejected'] as const;
-/** Set based latest-contact aggregate for the business projection. */
+/**
+ * Set based latest-contact aggregate per business, with the single rule of spec 111 §Último contacto (the same branches as
+ * `businessLastContactSql`): (a) registered communication (`crm_activities.how` set, not deleted), (b) outgoing message with evidence
+ * of sending, (c) associated incoming message that is not dismissed (nor voided). Opening a channel or saving a draft never counts.
+ */
 export function lastContactByAccountSql():RawBuilder<unknown>{
  return sql`(SELECT account_id,max(at) AS occurred_at FROM (
-  SELECT m.account_id,coalesce(m.last_interaction_at,m.created_at) AS at FROM crm_messages m LEFT JOIN leads ml ON ml.id=m.lead_id
-   WHERE m.status=ANY(${[...CONTACT_EVIDENCE_STATUSES]}::text[]) AND (m.lead_id IS NULL OR ml.deleted_at IS NULL)
+  SELECT act.account_id,act.occurred_at AS at FROM crm_activities act WHERE act.deleted_at IS NULL AND act.how IS NOT NULL
   UNION ALL
-  SELECT r.account_id,r.occurred_at AS at FROM crm_communication_responses r LEFT JOIN leads rl ON rl.id=r.lead_id WHERE r.lead_id IS NULL OR rl.deleted_at IS NULL
+  SELECT m.account_id,coalesce(m.completed_at,m.last_interaction_at,m.created_at) AS at FROM crm_messages m WHERE m.status=ANY(${[...SENT_MESSAGE_STATUSES]}::text[])
   UNION ALL
-  SELECT i.account_id,i.received_at AS at FROM crm_inbound_messages i LEFT JOIN leads il ON il.id=i.lead_id WHERE i.status IN ('pending_review','registered') AND i.is_automatic=false AND (i.lead_id IS NULL OR il.deleted_at IS NULL)
-  UNION ALL
-  SELECT a.account_id,a.occurred_at AS at FROM crm_activities a LEFT JOIN leads al ON al.id=a.lead_id LEFT JOIN crm_messages am ON am.activity_id=a.id
-   WHERE a.deleted_at IS NULL AND (a.lead_id IS NULL OR al.deleted_at IS NULL) AND (
-    (am.id IS NULL AND (a.outcome IS NULL OR a.outcome<>'no_answer')) OR (am.id IS NOT NULL AND am.status=ANY(${[...CONTACT_EVIDENCE_STATUSES]}::text[]))
-   )
+  SELECT i.account_id,i.received_at AS at FROM crm_inbound_messages i WHERE i.account_id IS NOT NULL AND i.status NOT IN ('dismissed','voided')
  ) evidence GROUP BY account_id)`;
 }
 

@@ -1,0 +1,105 @@
+import type { MyBusinessChip, MyBusinessRow, MyBusinessSort } from './myBusinesses';
+
+/**
+ * Spec 111 «Mis negocios», basic mode (D10, tablero 2, M2, M3): labels, URL state and per-row presentation. Pure and client-side; the
+ * server owns the rules (myBusinesses.ts). Kept free of server imports so the page bundle stays small.
+ */
+
+/** Chips in screen order with their label. */
+export const CHIP_OPTIONS: readonly { value: MyBusinessChip; label: string }[] = [
+  { value: 'all', label: 'Todos' }, { value: 'replied', label: 'Te respondieron' }, { value: 'today', label: 'Para contactar hoy' },
+  { value: 'never', label: 'Nunca contactados' }, { value: 'contacted', label: 'Ya contactados' }, { value: 'interested', label: 'Interesados' },
+  { value: 'retake', label: 'Para retomar' }, { value: 'clients', label: 'Clientes' }, { value: 'not_interested', label: 'No les interesa' },
+  { value: 'unverified', label: 'Sin verificar' },
+];
+/** Chips shown in the horizontal row on phones (M2); the rest live in the filters sheet. */
+export const MOBILE_ROW_CHIPS: readonly MyBusinessChip[] = ['all', 'replied', 'never'];
+/** «Ordenar por» options in screen order. */
+export const SORT_OPTIONS: readonly { value: MyBusinessSort; label: string }[] = [
+  { value: 'urgent', label: 'Lo urgente primero' }, { value: 'last_contact_asc', label: 'Último contacto más viejo' },
+  { value: 'last_contact_desc', label: 'Último contacto más reciente' }, { value: 'next_task', label: 'Próxima tarea' },
+  { value: 'name', label: 'Nombre A‑Z' }, { value: 'recent', label: 'Agregados hace poco' },
+];
+/** Rubros of the basic mode. */
+export const RUBRO_OPTIONS = ['Alojamiento', 'Gastronomía', 'Experiencias'] as const;
+/** A rubro of the basic mode. */
+export type Rubro = typeof RUBRO_OPTIONS[number];
+
+/** Filters of the basic mode as they live in the URL (`chip=`, `q=`, `city=`, `rubro=`, `sort=`, `responsible=`). */
+export type BasicListState = { chip: MyBusinessChip; q: string; city: string; rubro: Rubro | ''; sort: MyBusinessSort; responsible: string };
+
+const isChip = (value: string | null): value is MyBusinessChip => CHIP_OPTIONS.some(option => option.value === value);
+const isSort = (value: string | null): value is MyBusinessSort => SORT_OPTIONS.some(option => option.value === value);
+const isRubro = (value: string | null): value is Rubro => (RUBRO_OPTIONS as readonly string[]).includes(value ?? '');
+
+/** Reads the basic-mode state from the URL; unknown values fall back to the defaults (Todos, Lo urgente primero, admin «Todos»). */
+export function readBasicListState({ params }: { params: URLSearchParams }): BasicListState {
+  const chip = params.get('chip'), sort = params.get('sort'), rubro = params.get('rubro');
+  return { chip: isChip(chip) ? chip : 'all', q: params.get('q') ?? '', city: params.get('city') ?? '', rubro: isRubro(rubro) ? rubro : '', sort: isSort(sort) ? sort : 'urgent', responsible: params.get('responsible') ?? 'all' };
+}
+
+/** Writes the state back keeping unrelated params; defaults are omitted so a clean list has a clean URL. */
+export function writeBasicListState({ params, state }: { params: URLSearchParams; state: BasicListState }): URLSearchParams {
+  const next = new URLSearchParams(params);
+  const values: Record<keyof BasicListState, string> = { chip: state.chip === 'all' ? '' : state.chip, q: state.q.trim() ? state.q : '', city: state.city, rubro: state.rubro, sort: state.sort === 'urgent' ? '' : state.sort, responsible: state.responsible === 'all' ? '' : state.responsible };
+  for (const [key, value] of Object.entries(values)) { if (value) next.set(key, value); else next.delete(key); }
+  return next;
+}
+
+/** True when any filter other than the chip and the sort is applied (Limpiar shows then). */
+export const hasNarrowingFilters = ({ state }: { state: BasicListState }): boolean => !!(state.q.trim() || state.city || state.rubro || state.chip !== 'all');
+
+/** Empty-state text of each chip (spec §Casos borde: «No tenés negocios para contactar hoy»). */
+export const CHIP_EMPTY_TEXT: Readonly<Record<MyBusinessChip, string>> = {
+  all: 'Todavía no tenés negocios a tu nombre.', replied: 'Nadie te respondió todavía. Cuando un negocio te escriba, aparece acá.',
+  today: 'No tenés negocios para contactar hoy.', never: 'Ya contactaste a todos tus negocios.', contacted: 'No tenés negocios en Contactado.',
+  interested: 'No tenés negocios interesados por ahora.', retake: 'No tenés negocios para retomar hoy.', clients: 'Todavía no tenés clientes.',
+  not_interested: 'Ningún negocio te dijo que no.', unverified: 'Todos tus negocios están verificados.',
+};
+
+/** «Próximo paso» of a row: tag tone/text plus the task title; Nuevo without contact says «Primer contacto». */
+export function nextStepView({ row, today }: { row: Pick<MyBusinessRow, 'nextTask' | 'status' | 'lastContact'>; today: string }): { tone: 'late' | 'today' | 'plain' | 'new' | 'none'; tag: string | null; title: string } {
+  const task = row.nextTask;
+  if (task) {
+    if (task.overdue) return { tone: 'late', tag: 'Vencida', title: task.title };
+    if (task.dueDate === today) return { tone: 'today', tag: 'Hoy', title: task.title };
+    return { tone: 'plain', tag: relativeDueText({ dueDate: task.dueDate, today }), title: task.title };
+  }
+  if (row.status === 'new' && !row.lastContact) return { tone: 'new', tag: 'Nuevo', title: 'Primer contacto' };
+  return { tone: 'none', tag: null, title: 'Sin próximo paso' };
+}
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] as const;
+/** Future due day in words: «Mañana», «En 5 días» within two weeks, otherwise «12 mar». */
+export function relativeDueText({ dueDate, today }: { dueDate: string; today: string }): string {
+  const days = Math.round((Date.parse(`${dueDate}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
+  if (days === 1) return 'Mañana';
+  if (days > 1 && days <= 14) return `En ${days} días`;
+  const [, month, day] = dueDate.split('-');
+  return `${Number(day)} ${MONTHS[Number(month) - 1]}`;
+}
+
+/** Contact channel of a row, in the mockup order. */
+export type RowChannel = 'whatsapp' | 'call' | 'instagram' | 'email';
+/** Channels the business has (icons only for those, spec §Mis negocios columnas). WhatsApp also works from the phone. */
+export function availableChannels({ channels }: { channels: MyBusinessRow['channels'] }): RowChannel[] {
+  return [...(channels.whatsapp || channels.phone ? ['whatsapp' as const] : []), ...(channels.phone || channels.whatsapp ? ['call' as const] : []), ...(channels.instagram ? ['instagram' as const] : []), ...(channels.email ? ['email' as const] : [])];
+}
+/** Label of each channel icon. */
+export const CHANNEL_LABELS: Readonly<Record<RowChannel, string>> = { whatsapp: 'WhatsApp', call: 'Llamar', instagram: 'Instagram', email: 'Email' };
+
+/** Subtitle of the page: sellers read the fixed scope (theirs plus the ones they referred to the admin, smoke 2), admins the plain count. */
+export function listSubtitle({ admin, total }: { admin: boolean; total: number }): string {
+  const count = `${total.toLocaleString('es-AR')} ${total === 1 ? 'negocio' : 'negocios'}`;
+  return admin ? count : `Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin · ${total.toLocaleString('es-AR')} en total`;
+}
+
+const MODE_KEY = 'hospeda-business-list-mode';
+/** The list mode the user picked last («Básico» by default); storage may be unavailable. */
+export function readListMode({ userId }: { userId: number }): 'basic' | 'advanced' {
+  try { return localStorage.getItem(`${MODE_KEY}:${userId}`) === 'advanced' ? 'advanced' : 'basic'; } catch { return 'basic'; }
+}
+/** Remembers the list mode per user; a storage failure keeps the in-memory choice. */
+export function writeListMode({ userId, mode }: { userId: number; mode: 'basic' | 'advanced' }): void {
+  try { localStorage.setItem(`${MODE_KEY}:${userId}`, mode); } catch { /* Storage may be unavailable. */ }
+}

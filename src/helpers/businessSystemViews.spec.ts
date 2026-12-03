@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyBusinessSystemView,defaultSystemViews,resolveSystemViews,systemViewHelp,systemViewsSchema} from './businessSystemViews';
+import {applyBusinessSystemView,visibleSystemViews,defaultSystemViews,resolveSystemViews,systemViewHelp,systemViewsSchema} from './businessSystemViews';
 import {basePreferences,teamDefaultsSchema} from './businessListPreferences';
 describe('business system views',()=>{
  it('recovers the original views plus the recent one without requiring stored configuration',()=>{expect(defaultSystemViews().map(v=>v.id)).toEqual(['all','mine','today','overdue','unassigned','noNext','recent']);expect(teamDefaultsSchema.parse({preferences:basePreferences(),presets:[],initialPresetId:null}).systemViews).toBeUndefined();});
@@ -9,4 +9,14 @@ describe('business system views',()=>{
  it('accepts and applies a configured shared custom view',()=>{const preferences={...basePreferences(),query:'termas',filters:[{rules:[{field:'ciudad',operator:'eq',value:'Colón'}]}]};const view={id:'custom:123e4567-e89b-12d3-a456-426614174000',name:'Termas',enabled:true,preferences};expect(systemViewsSchema.parse([view])).toEqual([view]);expect(teamDefaultsSchema.safeParse({systemViews:[view],preferences:basePreferences(),presets:[],initialPresetId:null}).success).toBe(true);expect(applyBusinessSystemView(basePreferences(),'all','user@example.com')).not.toEqual(preferences);expect(applyBusinessSystemView(basePreferences(),view,'user@example.com')).toEqual(preferences);expect(teamDefaultsSchema.safeParse({systemViews:[{...view,preferences:{unknown:true}}],preferences:basePreferences(),presets:[],initialPresetId:null}).success).toBe(false);});
  it('builds "Hablé hace poco" as the own businesses contacted in the last 14 Argentina days, inclusive',()=>{const now=new Date('2026-10-08T01:00:00Z');const applied=applyBusinessSystemView({...basePreferences(),query:'x'},'recent','marta@x.com',now);expect(applied.query).toBe('');expect(applied.filters).toEqual([{rules:[{field:'assignedUserEmail',operator:'eq',value:'marta@x.com'}]},{rules:[{field:'fechaUltimoContacto',operator:'between',value:'2026-09-24',value2:'2026-10-07'}]}]);expect(defaultSystemViews().find(v=>v.id==='recent')?.name).toBe('Hablé hace poco');expect(systemViewHelp.recent).toBe('Tus negocios con los que hablaste en las últimas dos semanas.');});
  it('appends built-in views missing from a stored team configuration without reordering it',()=>{const stored=defaultSystemViews().filter(v=>v.id!=='recent').reverse().map(v=>({...v,enabled:v.id!=='today'}));const resolved=resolveSystemViews(stored);expect(resolved.slice(0,-1)).toEqual(stored);expect(resolved.at(-1)).toMatchObject({id:'recent',enabled:true});expect(resolveSystemViews(resolved)).toEqual(resolved);expect(resolveSystemViews(undefined)).toEqual(defaultSystemViews());});
+});
+
+describe('visibleSystemViews (spec 111 smoke N13)',()=>{
+ it('hides «Todos» and «Sin responsable» from a seller and renames the retired «Sin próxima acción»',()=>{
+  const stored=defaultSystemViews().map(view=>view.id==='noNext'?{...view,name:'Sin próxima acción'}:view);
+  const seller=visibleSystemViews({views:stored,admin:false});
+  expect(seller.map(view=>view.id)).toEqual(['mine','today','overdue','noNext','recent']);
+  expect(seller.find(view=>view.id==='noNext')?.name).toBe('Sin próximo paso');
+  expect(visibleSystemViews({views:stored,admin:true}).map(view=>view.id)).toContain('unassigned');
+ });
 });

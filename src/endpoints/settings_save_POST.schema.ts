@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {postJson} from "../helpers/apiClient";
+import {normalizeUserSex} from "../helpers/userSex";
 
 const nullableSender=z.union([z.string().email(),z.literal(""),z.null()]).optional();
 const sex=z.enum(["masculino","femenino","otro","prefiero_no_decir"]);
@@ -28,7 +29,7 @@ export const schema=z.discriminatedUnion("action",[
     displayName:z.string().min(1),
     phone:z.string().nullable().optional(),
     whatsappPhones:z.array(z.string()).max(5).optional(),
-    sex:z.union([sex,z.literal(""),z.null()]).optional(),
+    sex:z.preprocess(value=>value===undefined?undefined:normalizeUserSex(value),z.union([sex,z.null()]).optional()),
     senderEmail:nullableSender
   }),
   z.object({
@@ -49,14 +50,14 @@ export const schema=z.discriminatedUnion("action",[
     subject:z.string().nullable().optional(),
     body:z.string().min(1),
     vertical:z.string().nullable().optional(),
-    managementType:z.enum(['main','partner','provider','editor','accompaniment']).nullable().optional(),
     commercialProfile:z.enum(["Independiente","Consolidado","Referente"]).nullable().optional()
     ,purpose:z.enum(["verification","first_contact","resume","relationship","care","operations","other"]).nullable().optional()
   })
 ]);
 export type InputType=z.infer<typeof schema>;
 /** `city`: the catalog spelling kept or reactivated by `addCity` (spec 104, 37). */
-export type OutputType={ok:true;city?:string};
+/** `warning`: the action was saved but something secondary failed (an invited user whose email could not be sent). */
+export type OutputType={ok:true;city?:string;warning?:string};
 export const postSettingsSave=async(body:InputType):Promise<OutputType>=>{
   return postJson<OutputType>("/_api/settings_save",schema.parse(body));
 };

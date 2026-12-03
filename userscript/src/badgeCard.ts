@@ -8,7 +8,7 @@
 export type BadgeCardBusiness = { readonly accountId?: string; readonly code: string; readonly name: string; readonly statusLabel: string | null };
 /** What the card shows, already reduced from either app's badge payload. */
 export type BadgeCardData =
-  | { readonly kind: "single"; readonly accountId?: string; readonly code: string; readonly name: string; readonly city: string | null; readonly statusLabel: string | null; readonly assignedUserName: string | null; readonly blocked: boolean; readonly openManagement: { readonly stageLabel: string; readonly typeLabel: string | null } | null; readonly lastWhatsapp?: string | null }
+  | { readonly kind: "single"; readonly accountId?: string; readonly code: string; readonly name: string; readonly city: string | null; readonly statusLabel: string | null; readonly assignedUserName: string | null; readonly blocked: boolean; readonly nextTask: { readonly title: string; readonly dueDate: string } | null; readonly lastWhatsapp?: string | null }
   | { readonly kind: "multiple"; readonly businesses: readonly BadgeCardBusiness[] }
   | { readonly kind: "none" };
 /** Pill color: blue (linked), red (no contact), amber (several businesses), dashed (not in the CRM). */
@@ -53,11 +53,13 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 function link(doc: Document, className: string, href: string): HTMLAnchorElement {
   const a = el(doc, "a", className); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.addEventListener("click", event => event.stopPropagation()); return a;
 }
+/** «12/03» for a task date (`YYYY-MM-DD`, an Argentine business day), never converted to an instant. */
+export const taskDay = (day: string): string => { const [, , month, date] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) ?? []; return month && date ? `${date}/${month}` : day; };
 function kv(doc: Document, key: string, value: string): HTMLElement {
   const row = el(doc, "div", "kv"); row.append(el(doc, "span", "k", key), el(doc, "span", "v", value)); return row;
 }
 
-/** The hover card: header, status chips, owner and management, the businesses of a «multiple», and «Abrir en el CRM». */
+/** The hover card: header, status chips, owner and next task (spec 111), the businesses of a «multiple», and «Abrir en el CRM». */
 export function buildBadgeCard({ doc, base, data }: { doc: Document; base: string; data: BadgeCardData }): HTMLElement {
   const card = el(doc, "div", "card"); card.setAttribute("role", "group");
   if (data.kind === "none") { card.setAttribute("aria-label", "Sin asociar al CRM"); card.append(el(doc, "div", "name", "Sin asociar al CRM"), el(doc, "div", "lead", "Ningún negocio del CRM tiene este chat.")); return card; }
@@ -75,8 +77,8 @@ export function buildBadgeCard({ doc, base, data }: { doc: Document; base: strin
   const head = el(doc, "div", "head"), titles = el(doc, "div", "titles");
   titles.append(el(doc, "div", "name", data.name || data.code), el(doc, "div", "city", data.city || "Sin ciudad")); head.append(el(doc, "span", "code", data.code), titles);
   const chips = el(doc, "div", "chips"); chips.append(el(doc, "span", "chip", data.statusLabel || "Sin estado")); if (data.blocked) chips.append(el(doc, "span", "chip danger", "No contactar"));
-  const mgmt = data.openManagement, rows = el(doc, "div", "rows");
-  rows.append(kv(doc, "Responsable", data.assignedUserName || "Sin responsable"), kv(doc, "Gestión", mgmt ? [mgmt.stageLabel, mgmt.typeLabel].filter(Boolean).join(" · ") : "Sin gestión abierta"));
+  const task = data.nextTask, rows = el(doc, "div", "rows");
+  rows.append(kv(doc, "Responsable", data.assignedUserName || "Sin responsable"), kv(doc, "Próxima tarea", task ? `${task.title} · ${taskDay(task.dueDate)}` : "Sin tareas pendientes"));
   if (data.lastWhatsapp) rows.append(kv(doc, "Último WhatsApp", data.lastWhatsapp));
   card.append(head, chips, rows);
   if (data.accountId) { const foot = el(doc, "div", "foot"), open = link(doc, "btn", accountUrl(base, data.accountId)); open.textContent = "Abrir en el CRM"; foot.append(open); card.append(foot); }

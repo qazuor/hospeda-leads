@@ -1,22 +1,74 @@
-import { describe, expect, it } from 'vitest';
-import { businessStatuses, businessStatusLabels, isReviewedBusinessStatus } from './businessStatus';
+import {describe,expect,it} from 'vitest';
+import {allowedOutcomes,businessStatuses,businessStatusLabels,businessStatusPluralLabels,canSellerSetStatus,canSetStatusManually,communicationOutcomes,isBusinessStatus,isSalePreviousStatus,isSellerLockedStatus,manualStatusOptions,nextStatusForOutcome,type BusinessStatus,type CommunicationOutcome} from './businessStatus';
 
-describe('isReviewedBusinessStatus', () => {
-  it('treats only new or missing status as not reviewed', () => {
-    expect(isReviewedBusinessStatus('new')).toBe(false);
-    expect(isReviewedBusinessStatus(null)).toBe(false);
-    expect(isReviewedBusinessStatus(undefined)).toBe(false);
-    expect(isReviewedBusinessStatus('reviewed')).toBe(true);
-    expect(isReviewedBusinessStatus('in_management')).toBe(true);
-    expect(isReviewedBusinessStatus('no_follow_up_scheduled')).toBe(true);
-    expect(isReviewedBusinessStatus('recontact')).toBe(true);
-    expect(isReviewedBusinessStatus('archived')).toBe(true);
-  });
+// Transition table of spec 111 (§Tabla de transiciones de estado). '=' keeps the status, null means «no ofrecido».
+const table:Record<BusinessStatus,Record<CommunicationOutcome,BusinessStatus|'='|null>>={
+ new:{no_answer:'=',talked:'contacted',interested:'interested',not_interested:'not_interested',sold:'sold_pending'},
+ contacted:{no_answer:'=',talked:'=',interested:'interested',not_interested:'not_interested',sold:'sold_pending'},
+ interested:{no_answer:'=',talked:'=',interested:'=',not_interested:'not_interested',sold:'sold_pending'},
+ not_interested:{no_answer:'=',talked:'=',interested:'interested',not_interested:'=',sold:'sold_pending'},
+ sold_pending:{no_answer:'=',talked:'=',interested:null,not_interested:null,sold:null},
+ client:{no_answer:'=',talked:'=',interested:null,not_interested:null,sold:null},
+};
+
+describe('business status catalog',()=>{
+ it('stores exactly the six spec 111 statuses with their screen labels',()=>{
+  expect(businessStatuses).toEqual(['new','contacted','interested','sold_pending','client','not_interested']);
+  expect(businessStatusLabels).toEqual({new:'Nuevo',contacted:'Contactado',interested:'Interesado',sold_pending:'Vendido · por confirmar',client:'Cliente',not_interested:'No le interesa'});
+  expect(businessStatusPluralLabels).toEqual({interested:'Interesados',client:'Clientes',not_interested:'No les interesa'});
+ });
+ it('rejects the retired statuses',()=>{
+  for(const old of ['reviewed','in_management','no_follow_up_scheduled','recontact','archived',null,undefined,3])expect(isBusinessStatus(old)).toBe(false);
+  for(const status of businessStatuses)expect(isBusinessStatus(status)).toBe(true);
+ });
 });
 
-describe('businessStatusLabels', () => {
-  it('labels the stored no_follow_up_scheduled value as "Sin tarea agendada" (decision 6c)', () => {
-    expect(businessStatusLabels.no_follow_up_scheduled).toBe('Sin tarea agendada');
-    expect(businessStatuses).toContain('no_follow_up_scheduled');
+describe('nextStatusForOutcome',()=>{
+ for(const status of businessStatuses)for(const outcome of communicationOutcomes){
+  const expected=table[status][outcome];
+  it(`${status} + ${outcome} → ${expected??'not offered'}`,()=>{
+   const result=nextStatusForOutcome({status,outcome});
+   if(expected===null){expect(result).toEqual({ok:false,code:'OUTCOME_NOT_ALLOWED'});return;}
+   const next=expected==='='?status:expected;
+   expect(result).toEqual({ok:true,status:next,changed:next!==status});
   });
+ }
+ it('never moves a business back along Nuevo → Contactado → Interesado automatically',()=>{
+  const rank:Partial<Record<BusinessStatus,number>>={new:0,contacted:1,interested:2};
+  for(const status of ['new','contacted','interested'] as const)for(const outcome of ['no_answer','talked','interested'] as const){
+   const result=nextStatusForOutcome({status,outcome});
+   if(result.ok)expect(rank[result.status]!).toBeGreaterThanOrEqual(rank[status]!);
+  }
+ });
+ it('offers only No atendió and Hablamos for sold_pending and client',()=>{
+  expect(allowedOutcomes({status:'sold_pending'})).toEqual(['no_answer','talked']);
+  expect(allowedOutcomes({status:'client'})).toEqual(['no_answer','talked']);
+  expect(allowedOutcomes({status:'interested'})).toEqual(communicationOutcomes);
+ });
+});
+
+describe('manual status changes',()=>{
+ it('lets a seller move between the open statuses and to Vendido, never to Cliente',()=>{
+  expect(manualStatusOptions({role:'user',from:'new'})).toEqual(['contacted','interested','sold_pending','not_interested']);
+  expect(manualStatusOptions({role:'user',from:'contacted'})).toEqual(['new','interested','sold_pending','not_interested']);
+  expect(manualStatusOptions({role:'user',from:'interested'})).toEqual(['new','contacted','sold_pending','not_interested']);
+  expect(manualStatusOptions({role:'user',from:'not_interested'})).toEqual(['new','contacted','interested','sold_pending']);
+  for(const from of businessStatuses)expect(canSellerSetStatus({from,to:'client'})).toBe(false);
+ });
+ it('locks sold_pending and client for sellers',()=>{
+  for(const from of ['sold_pending','client'] as const){
+   expect(isSellerLockedStatus({status:from})).toBe(true);
+   expect(manualStatusOptions({role:'user',from})).toEqual([]);
+  }
+  expect(isSellerLockedStatus({status:'interested'})).toBe(false);
+ });
+ it('lets an admin make any transition, including to Cliente, but not a no-op',()=>{
+  expect(manualStatusOptions({role:'admin',from:'sold_pending'})).toEqual(['new','contacted','interested','client','not_interested']);
+  expect(canSetStatusManually({role:'admin',from:'new',to:'client'})).toBe(true);
+  expect(canSetStatusManually({role:'admin',from:'client',to:'client'})).toBe(false);
+  expect(canSetStatusManually({role:'user',from:'new',to:'new'})).toBe(false);
+ });
+ it('starts a sale only from statuses a rejection can return to',()=>{
+  expect(businessStatuses.filter(isSalePreviousStatus)).toEqual(['new','contacted','interested','not_interested']);
+ });
 });

@@ -2,6 +2,7 @@ import { PANEL_CSS } from "../styles";
 import { LOGO_SRC } from "../logo";
 import { compareSemver } from "../parse";
 import type { InstagramMatch } from "../api";
+import { taskDay } from "../badgeCard";
 import type { PanelTheme } from "./storage";
 import { bodyKind, chatUsername, contactBlockReason, launcherState, selectedMatch, type AppState } from "./state";
 
@@ -159,8 +160,10 @@ function business(input: PanelInput, el: El, match: InstagramMatch, username: st
   const chips = el("div", "chips");
   chips.append(el("span", "chip", `Responsable: ${match.assignedUserName || "Sin responsable"}`));
   if (match.statusLabel) chips.append(el("span", "chip", match.statusLabel));
-  chips.append(el("span", "chip", match.leads.length === 1 ? "1 gestión abierta" : `${match.leads.length} gestiones abiertas`));
+  if (match.verified !== undefined) chips.append(el("span", "chip", match.verified ? "Verificado" : "Sin verificar"));
   nodes.push(chips);
+  // Spec 111 contract v2: the business's next task replaces the open managements.
+  nodes.push(el("p", "muted", match.nextTask ? `Próxima tarea: ${match.nextTask.title} · ${taskDay(match.nextTask.dueDate)}` : "Sin tareas pendientes"));
   const seller = state.sellerConfirmed && state.sellerConfirmed.threadId === state.threadId && !(state.proof?.ok) ? state.sellerConfirmed.by : null;
   nodes.push(el("p", "muted", seller ? `@${username} · confirmado por ${seller}` : `@${username} · chat verificado`));
   if (match.doNotContact) nodes.push(el("p", "note danger", NOT_CONTACT_NOTE));

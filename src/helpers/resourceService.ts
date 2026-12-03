@@ -1,4 +1,4 @@
-import {assertAccountReadable,assertAccountViewable,assertAccountWritable,assertLeadAccess,lockAccounts} from './crmPermissions';
+import {assertAccountReadable,assertAccountViewable,assertAccountWritable,lockAccounts} from './crmPermissions';
 import {sql,type Kysely,type Transaction} from 'kysely';import {createHash,randomUUID} from 'node:crypto';
 import type {DB} from './schema';import type {User} from './User';import {setWorkActor} from './workAudit';
 import {communicationConfig,CommunicationForbidden,CommunicationConflict} from './communicationService';
@@ -8,17 +8,14 @@ type E=Kysely<DB>|Transaction<DB>;
 export async function documentFor(e:E,id:string,user:User,write=false,view=false){const d=(await sql<ResourceDocument>`SELECT * FROM crm_documents WHERE id=${id}::uuid AND deleted_at IS NULL`.execute(e)).rows[0];if(!d)throw new Error('Documento inexistente');
  if(write&&d.library&&user.role!=='admin')throw new CommunicationForbidden('Solo admin administra la biblioteca');
  if(d.accountId){const account=await e.selectFrom('crmAccounts').selectAll().where('id','=',d.accountId).executeTakeFirstOrThrow();if(view&&!write)assertAccountViewable(user,account);else assertAccountReadable(user,account);if(write)assertAccountWritable(user,account);}
- if(d.leadId){const lead=await e.selectFrom('leads').select('deletedAt').where('id','=',d.leadId).executeTakeFirstOrThrow();if(lead.deletedAt&&user.role!=='admin')throw new CommunicationForbidden('La gestión está en la papelera.');}
  if(user.role==='admin'||d.ownerEmail===user.email)return d;
  const account=d.accountId?await e.selectFrom('crmAccounts').selectAll().where('id','=',d.accountId).executeTakeFirst():null;
- const lead=d.leadId?await e.selectFrom('leads').selectAll().where('id','=',d.leadId).executeTakeFirst():null;
  if(!write&&((d.library&&d.status==='approved')||(!d.library&&!!account)))return d;
  throw new CommunicationForbidden('No tenés acceso a este documento');}
-async function validateContext(e:E,user:User,accountId:string|null,leadId:string|null,activityId:string|null){if(!accountId){if(leadId||activityId)throw new Error('Seleccioná negocio');return;}
- const a=await e.selectFrom('crmAccounts').selectAll().where('id','=',accountId).where('mergedIntoId','is',null).executeTakeFirstOrThrow();assertAccountReadable(user,a);if(leadId)await assertLeadAccess(e,leadId,user,true);else assertAccountWritable(user,a);let owner=a.assignedUserEmail===user.email;
- if(leadId){const l=await e.selectFrom('leads').selectAll().where('id','=',leadId).where('accountId','=',accountId).where('deletedAt','is',null).executeTakeFirstOrThrow();owner ||=l.assignedUserEmail===user.email;}
- if(activityId){const act=await e.selectFrom('crmActivities').selectAll().where('id','=',activityId).where('accountId','=',accountId).where('deletedAt','is',null).executeTakeFirstOrThrow();if(leadId&&act.leadId!==leadId)throw new Error('La actividad no corresponde a la gestión');}
- if(user.role!=='admin'&&!owner)throw new CommunicationForbidden('Negocio ajeno');}
+async function validateContext(e:E,user:User,accountId:string|null,activityId:string|null){if(!accountId){if(activityId)throw new Error('Seleccioná negocio');return;}
+ const a=await e.selectFrom('crmAccounts').selectAll().where('id','=',accountId).where('mergedIntoId','is',null).executeTakeFirstOrThrow();assertAccountReadable(user,a);assertAccountWritable(user,a);
+ if(activityId)await e.selectFrom('crmActivities').select('id').where('id','=',activityId).where('accountId','=',accountId).where('deletedAt','is',null).executeTakeFirstOrThrow();
+ if(user.role!=='admin'&&a.assignedUserEmail!==user.email)throw new CommunicationForbidden('Negocio ajeno');}
 async function insertVersion(e:E,documentId:string,version:number,v:Extract<ResourceMutation,{action:'version'}>['version'],user:User){
  if(!!v.url===!!v.fileData)throw new Error('Elegí archivo o vínculo');if(v.expiresOn&&(!Number.isFinite(Date.parse(v.expiresOn))||new Date(v.expiresOn).toISOString().slice(0,10)!==v.expiresOn))throw new Error('Vencimiento inválido');
  let url:string|null=null,data:string|null=null,mime:string|null=null,name:string|null=null,size:number|null=null,sha:string|null=null;
@@ -38,7 +35,7 @@ export async function mutateResource(db:Kysely<DB>,input:ResourceMutation,user:U
  if(user.role!=='admin')throw new CommunicationForbidden('Solo un administrador puede administrar materiales.');
  await setWorkActor(e,user);
  // ROW EXCLUSIVE excludes merges/imports (SHARE ROW EXCLUSIVE) without blocking other writers; the business row, then the document row, serialize per account and per document.
- await sql`LOCK TABLE crm_accounts,leads,crm_documents IN ROW EXCLUSIVE MODE`.execute(e);
+ await sql`LOCK TABLE crm_accounts,crm_documents IN ROW EXCLUSIVE MODE`.execute(e);
  if(input.action!=='category'){const doc=input.action==='create'?null:(await sql<{accountId:string|null}>`SELECT account_id FROM crm_documents WHERE id=${input.id}::uuid`.execute(e)).rows[0];await lockAccounts(e,['accountId' in input?input.accountId:null,doc?.accountId]);if(input.action!=='create')await sql`SELECT id FROM crm_documents WHERE id=${input.id}::uuid FOR UPDATE`.execute(e);}
  if(input.action==='category'){if(user.role!=='admin')throw new CommunicationForbidden('Solo admin configura categorías');if(input.id)await sql`UPDATE crm_document_categories SET name=${input.name},active=${input.active} WHERE id=${input.id}`.execute(e);else await sql`INSERT INTO crm_document_categories(name,active) VALUES(${input.name},${input.active})`.execute(e);return {ok:true};}
  if(input.action==='create'){
@@ -46,9 +43,9 @@ export async function mutateResource(db:Kysely<DB>,input:ResourceMutation,user:U
   // A double submit of the same document id waits here and then returns the stored document instead of a duplicate-key error.
   await sql`SELECT pg_advisory_xact_lock(hashtext('crm_documents'),hashtext(${input.id}))`.execute(e);
   const existing=(await sql`SELECT id FROM crm_documents WHERE id=${input.id}::uuid`.execute(e)).rows[0];if(existing){await documentFor(e,input.id,user,true);return {id:input.id};}
-  await validateContext(e,user,input.accountId,input.leadId,input.activityId);
+  await validateContext(e,user,input.accountId,input.activityId);
   if(input.categoryId&&!(await sql`SELECT id FROM crm_document_categories WHERE id=${input.categoryId} AND active`.execute(e)).rows.length)throw new Error('Categoría inactiva');
-  await sql`INSERT INTO crm_documents(id,title,type,owner_email,account_id,original_account_id,lead_id,activity_id,library,category_id) VALUES(${input.id}::uuid,${input.title},${input.type},${user.email},${input.accountId},${input.accountId},${input.leadId},${input.activityId},${input.library},${input.categoryId})`.execute(e);
+  await sql`INSERT INTO crm_documents(id,title,type,owner_email,account_id,original_account_id,activity_id,library,category_id) VALUES(${input.id}::uuid,${input.title},${input.type},${user.email},${input.accountId},${input.accountId},${input.activityId},${input.library},${input.categoryId})`.execute(e);
   await insertVersion(e,input.id,1,input.version,user);return {id:input.id};
  }
  const d=await documentFor(e,input.id,user,true);

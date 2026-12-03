@@ -36,7 +36,7 @@ export async function autoRegisterEligibility(e:Executor,accountId:string,user:U
  const pref=preference.rows[0];
  const since=new Date(Math.max(pref?.since.getTime()??Date.now(),Date.now()-24*60*60_000)).toISOString();
  let writeAccess=true,restricted=false;
- try{if(account)await assertBusinessAccess(e,accountId,user,true,false);else writeAccess=false;await assertAccountContactAllowed(e,accountId,null,null,'whatsapp');}
+ try{if(account)await assertBusinessAccess(e,accountId,user,true,false);else writeAccess=false;await assertAccountContactAllowed(e,accountId,null,'whatsapp');}
  catch{restricted=true;}
  const reason=autoRegisterReason({global:globalEnabled,preference:pref?.enabled??false,accountExists:!!account,status:account?.status??null,doNotContact:account?.doNotContact??false,restricted,archived:!!account?.archivedAt,merged:!!account?.mergedIntoId,writeAccess});
  return reason?{enabled:false,reason,since}:{enabled:true,since};
@@ -83,13 +83,14 @@ export async function voidAutoRegistration(database:Kysely<DB>,input:{id:string;
     }else if(activity?.id)skipped.push('La actividad no se revirtió porque fue modificada después.');
     const taskId=effects.taskId;
     if(typeof taskId==='string'){const restored=await e.updateTable('crmTasks').set({status:'pending',completedAt:null,result:null,updatedAt:new Date()}).where('id','=',taskId).where('status','=','completed').where('result','in',[...USERSCRIPT_CONFIRMATION_RESULTS]).executeTakeFirst();if(!restored.numUpdatedRows)skipped.push('La tarea no se reabrió porque se modificó después.');}
-    if(effects.clientMarked===true){const changed=await sql`UPDATE crm_accounts SET is_client=false,updated_at=now() WHERE id=${registration.accountId}::bigint AND is_client=true AND client_since IS NOT DISTINCT FROM ${typeof effects.clientSince==='string'?effects.clientSince:null}::timestamptz`.execute(e);if(!changed.numAffectedRows)skipped.push('El negocio no se desmarcó como cliente porque se modificó después.');}
+    // Spec 111: Cliente comes only from an admin-confirmed sale (crm_accounts.status), so a void never unmarks it.
+    if(effects.clientMarked===true)skipped.push('El negocio sigue como cliente: ese estado solo lo cambia la confirmación de una venta.');
     }
    }else if(row?.externalId===registration.externalId){await sql`UPDATE crm_messages SET external_id=NULL,updated_at=now() WHERE id=${registration.messageId}::uuid AND account_id=${registration.accountId}::bigint`.execute(e);skipped.push('El mensaje no se restauró porque fue modificado después.');}
    else skipped.push('El mensaje no se modificó porque cambió después del registro.');
   }
   await sql`UPDATE crm_auto_registrations SET voided_at=now(),voided_by_email=${user.email},void_reason=${input.reason} WHERE id=${input.id}::uuid`.execute(e);
-  await communicationJournal(e,{accountId:registration.accountId,leadId:null,entityType:'auto_registration',entityId:registration.id,action:'auto_registration_voided',actor:user,before:{effects:registration.effects,before},after:{reason:input.reason,effects:after,skipped}});
+  await communicationJournal(e,{accountId:registration.accountId,entityType:'auto_registration',entityId:registration.id,action:'auto_registration_voided',actor:user,before:{effects:registration.effects,before},after:{reason:input.reason,effects:after,skipped}});
   return {voided:true,skipped};
  });
 }

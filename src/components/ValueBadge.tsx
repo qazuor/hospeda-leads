@@ -1,7 +1,5 @@
 import React from "react";
 import { Badge } from "@mantine/core";
-import {businessStatusLabels} from "../helpers/businessStatus";
-import {managementStageCatalog,managementTypes} from "../helpers/businessManagement";
 import {verticalTone} from "../helpers/verticalColors";
 import {toneHue,toneOfValue,toneToken,type ToneName} from "../helpers/tones";
 import styles from "./ValueBadge.module.css";
@@ -9,7 +7,7 @@ import styles from "./ValueBadge.module.css";
 type Category="vertical"|"subtype"|"status"|"review"|"priority"|"city"|"person"|"contact"|"profile"|"generic";
 
 export type BadgeTone=ToneName;
-const legacy=new Map<string,readonly [number,number]>(Object.entries({"status:Cargado":[215,12],"status:Filtrado":[210,76],"status:1er contacto":[190,74],"status:En tratativas":[38,90],"status:Suscripto":[143,61],"status:Promocionado a Leandro":[268,63],"status:Rechazado":[0,68],"status:No interesado":[355,43],"status:Re contactar mas adelante":[238,55],"priority:alta":[0,68],"priority:media":[38,90],"priority:baja":[143,52],"profile:Independiente":[162,57],"profile:Consolidado":[205,69],"profile:Referente":[274,61]} as Record<string,readonly [number,number]>));
+const legacy=new Map<string,readonly [number,number]>(Object.entries({"priority:alta":[0,68],"priority:media":[38,90],"priority:baja":[143,52],"profile:Independiente":[162,57],"profile:Consolidado":[205,69],"profile:Referente":[274,61]} as Record<string,readonly [number,number]>));
 const hashTone=(value:string):readonly [number,number]=>{let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))|0;return [Math.abs(hash)%360,65];};
 const isPlaceholder=(value:string)=>['sin responsable','—','-',''].includes(value.trim().toLocaleLowerCase('es-AR'));
 export const badgeTone=(category:Category,value:string):BadgeTone=>toneOfValue(category,value);

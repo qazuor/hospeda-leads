@@ -11,6 +11,7 @@ import { Skeleton } from "./Skeleton";
 import { AUTH_QUERY_KEY } from "../helpers/useAuth";
 import { getProfile } from "../endpoints/profile_GET.schema";
 import { postProfile } from "../endpoints/profile_POST.schema";
+import {normalizeUserSex} from "../helpers/userSex";
 import styles from "./ProfileDialog.module.css";
 
 export function ProfileDialog({open,onOpenChange}:{open:boolean;onOpenChange:(open:boolean)=>void}){
@@ -30,12 +31,12 @@ export function ProfileDialog({open,onOpenChange}:{open:boolean;onOpenChange:(op
     if(!open){initialized.current=false;return;}
     if(!q.data?.profile||initialized.current)return;
     initialized.current=true;
-    setDisplayName(q.data.profile.displayName);setFullName(q.data.profile.fullName??"");setPhone(q.data.profile.phone??"");setSex(q.data.profile.sex??"");
+    setDisplayName(q.data.profile.displayName);setFullName(q.data.profile.fullName??"");setPhone(q.data.profile.phone??"");setSex(normalizeUserSex(q.data.profile.sex)??"");
   },[open,q.data?.profile]);
 
   const submit=()=>save.mutate({
     displayName:displayName.trim(),fullName:fullName.trim()||null,phone:phone.trim()||null,
-    sex:(sex||null) as "masculino"|"femenino"|"otro"|"prefiero_no_decir"|null
+    sex:normalizeUserSex(sex)
   });
 
   return <Dialog open={open} onOpenChange={value=>{if(!save.isPending)onOpenChange(value)}}><DialogContent className={styles.dialog}>

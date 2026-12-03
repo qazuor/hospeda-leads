@@ -8,7 +8,7 @@ import {Button} from './Button';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from './Dialog';
 import styles from './Communication.module.css';
 
-const VOID_REASONS=['Era de otro negocio','No era de esta gestión','Mensaje personal','Otro'] as const;
+const VOID_REASONS=['Era de otro negocio','No era de esta conversación','Mensaje personal','Otro'] as const;
 const BUSY='La operación está en curso. Esperá a que termine.';
 
 /**

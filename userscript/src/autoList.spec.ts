@@ -4,7 +4,7 @@ import { openAutoList } from "./autoList";
 import { openSettings, renderBanner, resetPanelState } from "./ui";
 
 vi.mock("./api", async original => ({ ...(await original<typeof import("./api")>()), fetchAutoRegistrations: vi.fn(), voidAutoRegistration: vi.fn(), saveAutoRegisterPreference: vi.fn() }));
-const match:Match={accountId:"12",code:"H12",name:"Hospedaje",city:null,assignedUserName:null,doNotContact:false,restrictionActive:false,archived:false,leads:[],url:"/accounts/12"};
+const match:Match={accountId:"12",code:"H12",name:"Hospedaje",city:null,assignedUserName:null,doNotContact:false,restrictionActive:false,archived:false,url:"/accounts/12"};
 const registration:AutoRegistration={id:"r1",direction:"out",excerpt:"Hola, ¿cómo estás?",sentAt:"2026-10-26T12:00:00Z",receivedAt:null,status:"created"};
 const button=(root:ParentNode,text:string)=>[...root.querySelectorAll("button")].find(item=>item.textContent===text)!;
 let card:HTMLElement;const gm=new Map<string,unknown>();

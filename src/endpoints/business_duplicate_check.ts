@@ -1,15 +1,14 @@
-import superjson from 'superjson';
 import {sql,type Kysely,type Transaction} from 'kysely';
 import {z} from 'zod';
 import {db} from '../helpers/db';
 import type {DB} from '../helpers/schema';
 import {getServerUserSession} from '../helpers/getServerUserSession';
-import {errorResponse} from '../helpers/errorResponse';
+import {errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
+import {searchSimilarBusinesses} from '../helpers/businessDuplicates';
 import {normalizeSearchSql} from '../helpers/searchSql';
 import {matchAccounts,phoneSignificantKeys,strictComparisonName} from '../helpers/dataNormalization';
-import {assertAccountReadable} from '../helpers/crmPermissions';
 import {instagramProfilePattern,normalizeInstagramUsername} from '../helpers/instagramChat';
-import {DNC_DUPLICATE_MESSAGE,type DuplicateCandidate} from './business_duplicate_check.schema';
+import {DNC_DUPLICATE_MESSAGE,schema as similarSchema,type OutputType as SimilarOutput} from './business_duplicate_check.schema';
 export {DNC_DUPLICATE_MESSAGE};
 
 const text=z.string().trim().max(200).optional();
@@ -72,11 +71,18 @@ type Values={nombre?:string|null;ciudad?:string|null;telefono?:string|null;email
 const pick=(v:Values):Input=>({nombre:v.nombre??undefined,ciudad:v.ciudad??undefined,telefono:v.telefono??undefined,email:v.email??undefined,whatsapp:v.whatsapp??undefined,instagram:v.perfilInstagram??undefined});
 /** First No contactar business that `after` newly duplicates, or null. On edits (`before` given) only identity fields that changed count, and a business the record already matched before the change does not block. */
 export async function findNewDncBlocker(executor:Executor,{after,before,excludeId}:{after:Values;before?:Values;excludeId?:string}){
+ return (await findNewDncMatches(executor,{after,before,excludeId}))[0]?.account??null;
+}
+/**
+ * Every No contactar business that `after` newly duplicates (same rules as `findNewDncBlocker`), with whether it is a name+city match
+ * (`byName`) or only a shared phone, WhatsApp or Instagram. The record edit turns the contact ones into warned candidates.
+ */
+export async function findNewDncMatches(executor:Executor,{after,before,excludeId}:{after:Values;before?:Values;excludeId?:string}){
  const keys=['nombre','ciudad','telefono','email','whatsapp','perfilInstagram'] as const;
- if(before&&keys.every(k=>(before[k]?.trim()||null)===(after[k]?.trim()||null)))return null;
+ if(before&&keys.every(k=>(before[k]?.trim()||null)===(after[k]?.trim()||null)))return [];
  const blockers=async(v:Values)=>(await findDuplicateAccounts(executor,pick(v),{excludeId})).filter(f=>f.account.doNotContact&&isBlockingMatch(f.match));
  const previous=before?new Set((await blockers(before)).map(f=>String(f.account.id))):new Set<string>();
- return (await blockers(after)).find(f=>!previous.has(String(f.account.id)))?.account??null;
+ return (await blockers(after)).filter(f=>!previous.has(String(f.account.id))).map(f=>({account:f.account,byName:f.match.kind==='duplicate_candidate',reasons:f.match.reasons}));
 }
 
 const personReasons:Record<string,string>={'Teléfono compartido':'Teléfono de la persona compartido','Teléfono parecido':'Teléfono de la persona parecido'};
@@ -111,22 +117,16 @@ export async function findDncPhoneBusinessesForPeople(executor:Executor,people:r
  return result;
 }
 
-/** GET /_api/business/duplicate-check: any authenticated user. Exposes only id, name, city, archived/No contactar flags and the match reasons; status and the responsible's display name (never email) only for businesses the caller can open. */
-export async function handle(request:Request){try{
- const {user}=await getServerUserSession(request);
- const input=querySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
- const {personPhone,...business}=input;
- const merged=new Map<string,{match:{id:string;reasons:string[]};account:Awaited<ReturnType<typeof findDuplicateAccounts>>[number]['account'];blocking:boolean}>();
- for(const f of [...(await findDuplicateAccounts(db,business)).map(f=>({...f,blocking:f.account.doNotContact&&isBlockingMatch(f.match)})),...await findPersonPhoneMatches(db,personPhone)]){
-  const previous=merged.get(f.match.id);
-  merged.set(f.match.id,previous?{...previous,blocking:previous.blocking||f.blocking,match:{...previous.match,reasons:[...new Set([...previous.match.reasons,...f.match.reasons])]}}:f);
- }
- const found=[...merged.values()].sort((a,b)=>Number(b.account.doNotContact)-Number(a.account.doNotContact));
- const names=new Map((await db.selectFrom('users').select(['email','displayName']).where('email','in',[...new Set(found.flatMap(f=>f.account.assignedUserEmail?[f.account.assignedUserEmail]:[]))].concat('')).execute()).map(u=>[u.email,u.displayName]));
- const candidates:DuplicateCandidate[]=found.map(({match,account,blocking})=>{
-  let canOpen=true;try{assertAccountReadable(user,account);}catch{canOpen=false;}
-  const status=(account as typeof account&{status?:string|null}).status??null;
-  return {id:match.id,nombre:account.nombre,ciudad:account.ciudad,doNotContact:account.doNotContact,archived:!!account.archivedAt,deleted:false,...(canOpen?{status,responsibleName:account.assignedUserEmail?names.get(account.assignedUserEmail)??null:null}:{}),reasons:match.reasons,canOpen,blocking};
- });
- return new Response(superjson.stringify({candidates}),{headers:{'Content-Type':'application/json'}});
-}catch(e){return errorResponse(e);}}
+/**
+ * GET /_api/business/similar (spec 111 §API, §Algoritmo de parecido). Auth: session, any role. Classifies `q` (phone, email, Instagram or name),
+ * returns up to 10 live businesses (archived included) with relation, score and reason, and the block decision for the typed city.
+ * Never exposes contact data; `ownerName` only for admins. Runs in a read-only transaction so the trigram threshold stays local.
+ */
+export async function handle(request:Request):Promise<Response>{
+ try{
+  const {user}=await getServerUserSession(request);
+  const input=similarSchema.parse(queryParams(request));
+  const {candidates,block}=await db.transaction().execute(trx=>searchSimilarBusinesses(trx,{q:input.q,city:input.city,actor:user}));
+  return jsonResponse({candidates,blocked:block.blocked,blockReason:block.blockReason,requestable:block.requestable,confirmable:block.confirmable} satisfies SimilarOutput);
+ }catch(error){return errorJson(error);}
+}

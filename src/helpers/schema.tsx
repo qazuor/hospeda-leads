@@ -23,8 +23,6 @@ export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
-export type LeadPriority = "alta" | "baja" | "media";
-
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export type UserRole = "admin" | "user";
@@ -72,7 +70,6 @@ export interface EmailOutbox {
   htmlBody: string;
   id: Generated<Int8>;
   lastError: string | null;
-  leadId: Int8 | null;
   messageId: string | null;
   recipientEmail: string;
   recipientName: string | null;
@@ -95,87 +92,6 @@ export interface EmailOutbox {
   updatedAt: Generated<Timestamp>;
 }
 
-export interface LeadJournal {
-  accountId: Int8 | null;
-  action: string;
-  actorEmail: string | null;
-  actorName: string;
-  actorUserId: number | null;
-  createdAt: Generated<Timestamp>;
-  fieldName: string | null;
-  id: Generated<Int8>;
-  leadCity: string | null;
-  leadId: Int8 | null;
-  leadName: string;
-  leadType: string | null;
-  metadata: Json | null;
-  newValue: string | null;
-  oldValue: string | null;
-}
-
-export interface LeadNotes {
-  author: string | null;
-  createdAt: Generated<Timestamp>;
-  id: Generated<Int8>;
-  leadId: Int8;
-  note: string;
-}
-
-export interface Leads {
-  creationRequestKey: Generated<string | null>;
-  creationRequestHash: Generated<string | null>;
-  stageSince: Timestamp | null;
-  pipelineRevision: Generated<number>;
-  reactivatedFromId: Int8 | null;
-  assignedAt:Timestamp|null;
-  contactBaselineDate:Timestamp|null;
-  contactBaselineResult:string|null;
-  accountId: Generated<Int8>;
-  opportunityName: string | null;
-  primaryContactId: Int8 | null;
-  serviceInterest: string | null;
-  estimatedCloseDate: Timestamp | null;
-  archivoAdjunto: string | null;
-  asignadoA: string | null;
-  assignedUserEmail: string | null;
-  ciudad: string | null;
-  clientePotencialRecurrente: Generated<boolean>;
-  commercialProfile: string | null;
-  contactName: string | null;
-  creadoPor: string | null;
-  createdAt: Generated<Timestamp>;
-  deletedAt: Timestamp | null;
-  deletedByEmail: string | null;
-  deletedByName: string | null;
-  deletedByUserId: number | null;
-  email: string | null;
-  estado: string | null;
-  fechaCreacion: Timestamp | null;
-  fechaProximaAccion: Timestamp | null;
-  fechaUltimoContacto: Timestamp | null;
-  fuenteReferencia: string | null;
-  id: Generated<Int8>;
-  medioContactoPreferido: string | null;
-  nombre: string;
-  notas: string | null;
-  origen: string | null;
-  perfilAirbnb: string | null;
-  perfilBooking: string | null;
-  perfilFacebook: string | null;
-  perfilInstagram: string | null;
-  perfilTurismoEntreRios: string | null;
-  prioridad: LeadPriority | null;
-  quienCargo: string | null;
-  resultadoUltimoContacto: string | null;
-  sitioWeb: string | null;
-  subtipo: string | null;
-  suscripcion: string | null;
-  telefono: string | null;
-  tipo: string | null;
-  updatedAt: Generated<Timestamp>;
-  urlGmap: string | null;
-}
-
 export interface LoginAttempts {
   attemptedAt: Generated<Timestamp | null>;
   email: string;
@@ -191,7 +107,6 @@ export interface MessageTemplates {
   purpose: string | null;
   createdAt: Generated<Timestamp>;
   id: Generated<Int8>;
-  managementType: string | null;
   name: string;
   subject: string | null;
   updatedAt: Generated<Timestamp>;
@@ -229,6 +144,8 @@ export interface Users {
   updatedAt: Generated<Timestamp | null>;
   userscriptAutoRegister: Generated<boolean>;
   userscriptAutoRegisterSince: Generated<Timestamp>;
+  /** Spec 111: notice kind → enabled; a missing key means on. */
+  noticePreferences: Generated<Json>;
 }
 
 export interface CrmUserscriptTokens {
@@ -272,7 +189,6 @@ export interface CrmAutoRegistrations {
 export interface CrmAccounts {
   origin: Generated<string | null>;
   sourceReference: Generated<string | null>;
-  reviewStatus: Generated<"filtered" | null>;
   subscriptionLabel: Generated<string | null>;
   tipo: string | null;
   subtipo: string | null;
@@ -291,7 +207,6 @@ export interface CrmAccounts {
   mergedAt: Timestamp | null;
   doNotContact: Generated<boolean>;
   id: Generated<Int8>;
-  sourceLeadId: Int8 | null;
   nombre: string;
   ciudad: string | null;
   telefono: string | null;
@@ -303,16 +218,27 @@ export interface CrmAccounts {
   perfilAirbnb: string | null;
   perfilBooking: string | null;
   perfilTurismoEntreRios: string | null;
+  perfilMercadoLibre: string | null;
   assignedUserEmail: string | null;
   commercialStatus: Generated<"prospect" | "client">;
   clientSince: Timestamp | null;
+  /** Spec 111 (migration 068): the only source of truth; is_client/commercial_status/client_since follow it by trigger. */
+  status: Generated<"new" | "contacted" | "interested" | "sold_pending" | "client" | "not_interested">;
+  isClient: Generated<boolean>;
+  referredToLeandro: Generated<boolean>;
+  referredOriginalOwnerEmail: string | null;
+  referralMode: "help" | "handover" | null;
+  /** Spec 111 (D6): «Verificado» mark, independent of the status. */
+  verifiedAt: Timestamp | null;
+  verifiedByEmail: string | null;
+  /** Consecutive «No atendió» communications; any other outcome resets it. */
+  noAnswerStreak: Generated<number>;
   createdAt: Generated<Timestamp>;
   updatedAt: Generated<Timestamp>;
 }
 export interface CrmContacts {
   id: Generated<Int8>;
   accountId: Int8;
-  sourceLeadId: Int8 | null;
   name: string;
   position: string | null;
   phone: string | null;
@@ -335,21 +261,32 @@ export interface CrmCommercialJournal {
   createdAt: Generated<Timestamp>;
 }
 export interface CrmWorkTypes { id:string; name:string; agenda:Generated<boolean>; active:Generated<boolean>; }
+export type CrmTaskKind = "manual" | "next_contact" | "retake" | "sold_followup";
+export type CrmTaskOrigin = "self" | "admin" | "automatic";
+export type CommunicationHowValue = "in_person" | "call" | "whatsapp" | "instagram" | "other";
+export type CommunicationOutcomeValue = "no_answer" | "talked" | "interested" | "not_interested" | "sold";
+/** Spec 111 (migration 069): `accountId` null is a general task (always `kind='manual'`). */
 export interface CrmTasks {
- id:Generated<Int8>; accountId:Int8; leadId:Int8|null; title:string; description:string|null;
+ id:Generated<Int8>; accountId:Int8|null; title:string; description:string|null;
  participants:Generated<string>; contactIds:Generated<Json>; typeId:string; assignedUserEmail:string|null; dueDate:ColumnType<Date,string,string>; dueAt:Timestamp|null;
  priority:Generated<"alta"|"media"|"baja">; status:Generated<"pending"|"completed"|"cancelled">;
- continuation:Generated<string|null>; continuationReason:Generated<string|null>; purpose:Generated<string|null>; outcome:Generated<string|null>; result:string|null; completedAt:Timestamp|null; legacy:Generated<boolean>; deletedAt:Timestamp|null;
+ kind:Generated<CrmTaskKind>; origin:Generated<CrmTaskOrigin>; createdByEmail:string|null; assignmentBatchId:string|null; requestKey:string|null;
+ result:string|null; completedAt:Timestamp|null; deletedAt:Timestamp|null;
  createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
 }
+/** A registered communication has both `how` and `outcome` (CHECK of migration 069); other activities have neither. */
 export interface CrmActivities {
- id:Generated<Int8>; accountId:Int8; leadId:Int8|null; taskId:Int8|null; typeId:string; title:string;
+ id:Generated<Int8>; accountId:Int8; taskId:Int8|null; typeId:string; title:string;
  occurredAt:Timestamp; participants:Generated<string>; contactIds:Generated<Json>; channel:string|null;
- continuation:Generated<string|null>; continuationReason:Generated<string|null>; purpose:Generated<string|null>; outcome:Generated<string|null>; outcomeResponseId:Generated<string|null>; result:string|null; notes:string|null; actorEmail:string|null; deletedAt:Timestamp|null;
+ how:CommunicationHowValue|null; outcome:CommunicationOutcomeValue|null; requestKey:string|null; result:string|null; notes:string|null; actorEmail:string|null; deletedAt:Timestamp|null;
  createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
+}
+export interface CrmTaskPostponements {
+ id:Generated<Int8>; taskId:Int8; accountId:Int8|null; fromDate:ColumnType<Date,string,string>; toDate:ColumnType<Date,string,string>;
+ reasonCode:"no_answer"|"asked_other_day"|"not_reached"|"other"; reasonText:string|null; actorEmail:string; createdAt:Generated<Timestamp>;
 }
 export interface CrmWorkJournal {
- id:Generated<Int8>; accountId:Int8; entity:string; entityId:Int8; actorEmail:string|null;
+ id:Generated<Int8>; accountId:Int8|null; entity:string; entityId:Int8; actorEmail:string|null;
  action:string; beforeValue:Json|null; afterValue:Json|null; createdAt:Generated<Timestamp>;
 }
 export interface CrmImportBatches {
@@ -358,7 +295,7 @@ export interface CrmImportBatches {
  rows:Json; status:Generated<'review'|'completed'>; result:Json|null; decisions:Json|null; createdAt:Generated<Timestamp>; completedAt:Timestamp|null;
 }
 export interface CrmDataEvidence {
- id:Generated<Int8>; accountId:Int8; originalAccountId:Int8; contactId:Int8|null; leadId:Int8|null;
+ id:Generated<Int8>; accountId:Int8; originalAccountId:Int8; contactId:Int8|null;
  field:string; originalValue:string|null; normalizedValue:string|null; source:string; sourceUrl:string|null;
  obtainedAt:Timestamp|null; verifiedAt:Timestamp|null; validity:string; observations:Generated<string>;
  batchId:string|null; actorEmail:string; createdAt:Generated<Timestamp>;
@@ -372,7 +309,43 @@ export interface CrmAccountSellerGroupMembers { groupId:Int8; accountId:Int8; ad
 export interface CrmAccountClassifications {
  id:Generated<Int8>; accountId:Int8; tipo:string; subtipo:string|null; createdAt:Generated<Timestamp>; createdBy:string|null;
 }
+/** Spec 111 (migration 070): a sale marked by a seller, pending admin confirmation (one pending per business). */
+export interface CrmAccountSales {
+ id:Generated<Int8>; accountId:Int8; sellerEmail:string|null; soldAt:Generated<Timestamp>;
+ previousStatus:"new"|"contacted"|"interested"|"not_interested"; status:Generated<"pending"|"confirmed"|"rejected">;
+ decidedByEmail:string|null; decidedAt:Timestamp|null; rejectReason:string|null; activityId:Int8|null;
+}
+export interface CrmAccountNotes {
+ id:Generated<Int8>; accountId:Int8; authorEmail:string; body:string; deletedAt:Timestamp|null; createdAt:Generated<Timestamp>;
+}
+/** «Pedir que me lo pasen» (transfer) / «Pedir que me lo asignen» (assign) / «Es otro negocio, pedirle al admin» (new_business, 073). */
+export interface CrmBusinessRequests {
+ id:Generated<Int8>; accountId:Int8; requesterEmail:string; kind:"transfer"|"assign"|"new_business"; ownerAtRequest:string|null; newBusiness:Json|null;
+ status:Generated<"pending"|"approved"|"rejected"|"cancelled">; decidedByEmail:string|null; decidedAt:Timestamp|null;
+ decisionReason:string|null; requestKey:string|null; createdAt:Generated<Timestamp>;
+}
+/** Pairs an admin reviewed as «No son duplicados» (078); `accountA` < `accountB`. */
+export interface CrmBusinessNotDuplicates {
+ id:Generated<Int8>; accountA:Int8; accountB:Int8; reason:string|null; source:Generated<"manual"|"new_business_request">; decidedByEmail:string|null; decidedAt:Generated<Timestamp>;
+}
+/** «Avisar que no existe». */
+export interface CrmAccountReports {
+ id:Generated<Int8>; accountId:Int8; reporterEmail:string; kind:Generated<"not_exists">; note:string|null;
+ status:Generated<"pending"|"archived"|"trashed"|"dismissed">; decidedByEmail:string|null; decidedAt:Timestamp|null; createdAt:Generated<Timestamp>;
+}
+export type CrmNoticeKind = "business_replied" | "task_assigned" | "tasks_today" | "task_overdue" | "sale_decided" | "request_decided" | "business_assigned" | "referral_changed";
+export interface CrmNotices {
+ id:Generated<Int8>; userEmail:string; kind:CrmNoticeKind; accountId:Int8|null; title:string; body:Generated<string>;
+ link:string|null; day:ColumnType<Date,string,string>|null; readAt:Timestamp|null; createdAt:Generated<Timestamp>;
+}
 export interface DB {
+ crmAccountSales:CrmAccountSales;
+ crmAccountNotes:CrmAccountNotes;
+ crmBusinessRequests:CrmBusinessRequests;
+ crmBusinessNotDuplicates:CrmBusinessNotDuplicates;
+ crmAccountReports:CrmAccountReports;
+ crmNotices:CrmNotices;
+ crmTaskPostponements:CrmTaskPostponements;
  crmAccountClassifications:CrmAccountClassifications;
  crmAccountSellerGroups:CrmAccountSellerGroups;
  crmAccountSellerGroupMembers:CrmAccountSellerGroupMembers;
@@ -396,9 +369,6 @@ export interface DB {
   crmSubtypes: CrmSubtypes;
   crmVerticals: CrmVerticals;
   emailOutbox: EmailOutbox;
-  leadJournal: LeadJournal;
-  leadNotes: LeadNotes;
-  leads: Leads;
   loginAttempts: LoginAttempts;
   messageTemplates: MessageTemplates;
   sessions: Sessions;
@@ -410,7 +380,6 @@ export interface DB {
 
 // Use these for zod schema enums or other purposes, since the kysely enums are just types
 export const UserRoleArrayValues: [UserRole, ...UserRole[]] = ["admin","user"];
-export const LeadPriorityArrayValues: [LeadPriority, ...LeadPriority[]] = ["alta","baja","media"];
 // Table/column names whose snake_case spelling kysely's default CamelCasePlugin
 // cannot recover from the camelCase name used in code (an underscore directly
 // before a digit, e.g. reminder_48h_sent ⇄ reminder48hSent). The db helper's

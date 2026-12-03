@@ -1,9 +1,10 @@
 import {test,expect} from '@playwright/test';
 import superjson from 'superjson';
+import {useAdvancedList} from './support/businessList';
 
-test('personal view creation and contextual update persist through the real API',async({page})=>{
+test('personal view creation and contextual update persist through the real API',async({page})=>{await useAdvancedList({page});
  await page.addInitScript(()=>localStorage.setItem('hospeda-live-mode','off'));
- await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/my-day$/);
+ await page.goto('/login');await page.getByLabel('Email',{exact:true}).fill('admin@example.com');await page.getByLabel('Contraseña',{exact:true}).fill('test-password-123');await page.getByRole('button',{name:'Ingresar',exact:true}).click();await expect(page).toHaveURL(/\/$/);
  const name='Vista API '+Date.now();let id:string|undefined;
  try{
   await page.goto('/accounts');const search=page.getByRole('textbox',{name:'Buscar negocios',exact:true});await search.fill(name);

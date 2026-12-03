@@ -1,15 +1,15 @@
 import {useMemo,useState,type ReactNode} from 'react';
 import {Link} from 'react-router-dom';
 import {NumberInput} from '@mantine/core';
-import {BookOpen,Info} from 'lucide-react';
+import {Info} from 'lucide-react';
 import {Button} from '../components/Button';
 import {CrmNativeSelect} from '../components/ui/CrmNativeSelect';
 import {CrmEmptyState} from '../components/ui/CrmEmptyState';
-import {EARNINGS_PLANS,EARNINGS_VERTICALS,DEFAULT_COMPLEMENT_AMOUNT,DEFAULT_COMPLEMENT_PAYMENT,DEFAULT_UPGRADE_PAYMENT,FEES_CHECKED_ON,MAX_SALES_MONTHS,PLAN_LABELS,VERTICAL_LABELS} from '../helpers/earningsPolicy';
+import {EARNINGS_PLANS,EARNINGS_VERTICALS,DEFAULT_COMPLEMENT_AMOUNT,DEFAULT_COMPLEMENT_PAYMENT,DEFAULT_UPGRADE_PAYMENT,FEES_CHECKED_ON,MAX_SALES_MONTHS,PLAN_LABELS,VERTICAL_LABELS,QUANTITY_BONUS_RULE} from '../helpers/earningsPolicy';
+import {EarningsTabs} from '../components/earnings/EarningsTabs';
 import {EARNINGS_PRESETS} from '../helpers/earningsPresets';
 import {CELL_IDS,CONCEPTS,CONCEPT_LABELS,cellLabel,formatArs,monthLabel,simulateEarnings,type CellId,type CellInput,type SimulatorInput} from '../helpers/earningsSimulator';
 import {localDay} from '../helpers/workDates';
-import layout from '../components/ui/CrmLayout.module.css';
 import styles from './earnings-simulator.module.css';
 
 type Field='' | number;
@@ -50,7 +50,7 @@ export default function EarningsSimulatorPage(){
  const setCell=(id:CellId,field:keyof Draft,value:Field)=>setState(s=>({...s,cells:{...s.cells,[id]:{...s.cells[id],[field]:value}}}));
  const hasData=CELL_IDS.some(id=>num(state.cells[id].altas)>0);
  return <main className={styles.shell}>
-  <header className={layout.pageHeading}><div><span className={layout.eyebrow}>HERRAMIENTAS</span><h1>Simulador de ganancias</h1><p>Armá un escenario de ventas y mirá cuánto cobrarías mes a mes. Es una estimación para planificar, no una promesa de cobro.</p></div><div className={layout.pageHeaderActions}><Button variant="outline" size="sm" asChild><Link to="/earnings/guide"><BookOpen size={16}/> Cómo funcionan las ganancias</Link></Button></div></header>
+  <EarningsTabs description="Armá un escenario de ventas y mirá cuánto cobrarías mes a mes. Es una estimación para planificar, no una promesa de cobro."/>
   <div className={styles.columns}>
    <section className={styles.form} aria-label="Tu escenario">
     <article className={styles.card}><h2>Ejemplos</h2><p className={styles.help}>Cargá un ejemplo de la guía comercial. Reemplaza lo que tenés armado.</p><div className={styles.presets}>{EARNINGS_PRESETS.map(p=><Button key={p.id} variant="outline" size="sm" onClick={()=>setState(s=>fromPreset({id:p.id,base:s}))}>{p.label}<small> · {p.description}</small></Button>)}<Button variant="ghost" size="sm" onClick={()=>setState(s=>blank({year:num(s.year)||2026,month:s.month}))}>Empezar de cero</Button></div></article>
@@ -91,7 +91,7 @@ export default function EarningsSimulatorPage(){
      {result.calendar.length>0&&<article className={styles.card}><h2>Calendario de cobros</h2><p className={styles.help}>Solo aparecen los meses con ingresos. Tocá un mes para ver de dónde sale.</p>
       <div className={styles.months}>{result.calendar.map(m=><details key={m.key} className={styles.month}><summary><span>{m.label}</span><b>{formatArs({amount:m.total})}</b></summary>
        <ul className={styles.rows}>{m.items.map((item,i)=><li key={i}><span>{CONCEPT_LABELS[item.concept]} <small>· tanda de {monthLabel({index:Number(item.batch.slice(0,4))*12+Number(item.batch.slice(5))-1})}</small></span><b>{formatArs({amount:item.amount})}</b></li>)}</ul></details>)}</div></article>}
-     {result.batches.length>0&&hasData&&<article className={styles.card}><h2>Bono por cantidad, por tanda</h2><p className={styles.help}>Cuenta los clientes de cada mes de alta que llegan al pago 3.</p>
+     {result.batches.length>0&&hasData&&<article className={styles.card}><h2>Bono por cantidad, por tanda</h2><p className={styles.help}>Cuenta los clientes de cada mes de alta que llegan al pago 3. {QUANTITY_BONUS_RULE}</p>
       <ul className={styles.rows}>{result.batches.map(b=><li key={b.key}><span>Tanda de {b.label}: {b.clientsAtPayment3} {b.clientsAtPayment3===1?'cliente llega':'clientes llegan'} al pago 3{b.tierClients?` · tramo de ${b.tierClients}`:' · sin tramo todavía'}{b.nextTier&&<small> · te {b.nextTier.missing===1?'falta 1 cliente':`faltan ${b.nextTier.missing} clientes`} para el tramo de {b.nextTier.clients}</small>}</span><b>{formatArs({amount:b.bonus})}</b></li>)}</ul></article>}
     </>}
     <p className={styles.notice}><Info size={16} aria-hidden="true"/><span>Los montos y las fechas son estimados: dependen de los pagos efectivos de tus clientes y de cuándo se acrediten. Tarifas consultadas el {FEES_CHECKED_ON}. <Link to="/earnings/guide">Ver cómo funcionan las ganancias</Link>.</span></p>

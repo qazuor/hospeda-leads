@@ -16,7 +16,7 @@ vi.mock('./RichTemplateEditor',()=>({RichTemplateEditor:({ariaLabel,onChange}:{a
 vi.mock('../endpoints/communication.schema',async original=>({...(await original<typeof import('../endpoints/communication.schema')>()),postCommunication:vi.fn()}));
 
 const html=()=>document.documentElement;
-const message=(over:Partial<PreparedMessage>={}):PreparedMessage=>({id:'11111111-1111-4111-8111-111111111111',accountId:'5',leadId:'9',contactId:'7',channel:'whatsapp',recipient:'+5493442000002',recipientName:'Ana',subject:'',body:'Hola',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:4,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date('2026-10-28T15:30:00Z'),updatedAt:new Date('2026-10-28T15:30:00Z'),...over});
+const message=(over:Partial<PreparedMessage>={}):PreparedMessage=>({id:'11111111-1111-4111-8111-111111111111',accountId:'5',contactId:'7',channel:'whatsapp',recipient:'+5493442000002',recipientName:'Ana',subject:'',body:'Hola',htmlBody:null,textBody:'Hola',templateSnapshot:null,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:4,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date('2026-10-28T15:30:00Z'),updatedAt:new Date('2026-10-28T15:30:00Z'),...over});
 const WA='Abrir WhatsApp con Ana · +54 9 3442000002';
 let slot:HTMLDivElement;
 const show=(initial:PreparedMessage,props:Partial<React.ComponentProps<typeof MessageComposer>>={})=>render(<MantineProvider><MemoryRouter><QueryClientProvider client={new QueryClient()}><MessageComposer initial={initial} actionSlot={slot} {...props}/></QueryClientProvider></MemoryRouter></MantineProvider>);

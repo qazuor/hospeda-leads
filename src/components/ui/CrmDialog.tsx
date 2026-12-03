@@ -10,9 +10,11 @@ type Props = {
   opened: boolean; onClose: () => void; title: string;
   description?: React.ReactNode; children: React.ReactNode; busy?: boolean;
   returnFocusTo?: HTMLElement | null;
+  /** Phones only: the sheet takes the whole screen (Registrar comunicación, M5) instead of 90% of it. */
+  fullScreen?: boolean;
 };
 
-export function CrmDialog({ opened, onClose, title, description, children, busy = false, returnFocusTo }: Props) {
+export function CrmDialog({ opened, onClose, title, description, children, busy = false, returnFocusTo, fullScreen = false }: Props) {
   const mobile = useMediaQuery('(max-width: 600px)', false, { getInitialValueInEffect: false });
   const descriptionId = useId();
   const layer=useDialogLayer(opened);
@@ -53,8 +55,8 @@ export function CrmDialog({ opened, onClose, title, description, children, busy 
   const classNames = { content: styles.content, header: styles.header,
     title: styles.title, body: styles.body, close: styles.close };
   return mobile
-    ? <Drawer {...shared} position="bottom" size="90dvh"
-        classNames={{ ...classNames, content: `${styles.content} ${styles.drawerContent}`,
+    ? <Drawer {...shared} position="bottom" size={fullScreen ? "100dvh" : "90dvh"}
+        classNames={{ ...classNames, content: `${styles.content} ${styles.drawerContent}${fullScreen ? ` ${styles.drawerFull}` : ''}`,
           body: `${styles.body} ${styles.drawerBody}` }}>{content}</Drawer>
     : <Modal {...shared} centered size={640}
         classNames={{ ...classNames, content: `${styles.content} ${styles.modalContent}` }}>{content}</Modal>;

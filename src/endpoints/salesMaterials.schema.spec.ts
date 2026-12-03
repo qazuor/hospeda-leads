@@ -17,8 +17,12 @@ describe('salesMaterialMutation',()=>{
    {action:'version',id,revision:1,version:{url:'https://example.com',uploadId}},
    {action:'archive',id},
    {action:'category_create',name:'x'},
-   {action:'delete',id,revision:1}
+   {action:'delete',id},
+   {action:'delete',id,revision:0}
   ];
+  // Spec 111 D18: «Para tus redes» is a kind, and «Eliminar» is a soft delete with the optimistic revision.
+  expect(salesMaterialMutation.safeParse({action:'create',id,title:'Historia',description:'',kind:'social',source:'url',categoryIds:[],version:{url:'https://example.com'}}).success).toBe(true);
+  expect(salesMaterialMutation.safeParse({action:'delete',id,revision:1}).success).toBe(true);
   for(const input of bad)expect(salesMaterialMutation.safeParse(input).success,JSON.stringify(input)).toBe(false);
   const error=salesMaterialMutation.safeParse({action:'version',id,revision:1,version:{url:'http://example.com'}});
   expect(error.success?'':JSON.stringify(error.error.issues)).toContain('Solo se aceptan enlaces https://.');

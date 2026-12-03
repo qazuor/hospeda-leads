@@ -44,7 +44,6 @@ try{
  snapshot=await snapshotInstagramSecret({query:secretQuery});
  const enc=encryptInstagramToken('unmatched-token-'+run,key);
  await sql`INSERT INTO crm_integration_secrets(name,ciphertext,iv,tag,expires_at,refreshed_at) VALUES('instagram',${enc.ciphertext},${enc.iv},${enc.tag},now()+interval '30 days',now()) ON CONFLICT(name) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,tag=excluded.tag,expires_at=excluded.expires_at,refreshed_at=excluded.refreshed_at,last_error=NULL`.execute(db);
- const openStage=(await sql<{name:string}>`SELECT name FROM crm_stages WHERE classification='open' ORDER BY name LIMIT 1`.execute(db)).rows[0];
 
  // Every action is admin only.
  {const someId=await email(`perm-${run}@example.test`);
@@ -56,13 +55,13 @@ try{
 
  // D1/D2: one card per sender with every message, one per Instagram chat; exact suggestion from the stored email / Instagram.
  const sender=`ana-${run}@cabanas-${run}.test`,igUser=tag('ig');
- const known=await business({email:sender});await db.insertInto('leads').values({accountId:known.id,nombre:known.nombre,estado:openStage.name}).execute();
+ const known=await business({email:sender});
  const igBusiness=await business({perfilInstagram:'@'+igUser});
  const e1=await email(sender,{subject:'Primera'}),e2=await email(sender.toUpperCase(),{subject:'Segunda'}),e3=await email(sender,{subject:'Tercera'});
  const igsid=`9${Date.now()}1`,i1=await instagram(igsid,'@'+igUser),i2=await instagram(igsid,'@'+igUser,true);
  {const l=await list(admin.cookie);const c=card(l,sender)!;
   assert.deepEqual(new Set(c.messages.map(m=>m.id)),new Set([e1,e2,e3]),'one card per sender with all its messages');
-  assert.equal(c.suggestions[0].accountId,String(known.id));assert.equal(c.suggestions[0].reason,'email_account');assert.equal(c.suggestions[0].exact,true);assert.ok(c.suggestions[0].openLeadId,'the only open management is offered');
+  assert.equal(c.suggestions[0].accountId,String(known.id));assert.equal(c.suggestions[0].reason,'email_account');assert.equal(c.suggestions[0].exact,true);assert.ok(!('openLeadId' in c.suggestions[0]),'spec 111: no management is offered');
   const ig=card(l,'@'+igUser)!;assert.deepEqual(new Set(ig.messages.map(m=>m.id)),new Set([i1,i2]));assert.equal(ig.channel,'instagram');assert.deepEqual([ig.suggestions[0].accountId,ig.suggestions[0].exact,ig.suggestions[0].instagramEmpty],[String(igBusiness.id),true,false]);
   assert.ok(l.total>=2);
   const onlyIg=await list(admin.cookie,'?channel=instagram');assert.ok(onlyIg.groups.every(g=>g.channel==='instagram'));assert.ok(card(onlyIg,'@'+igUser));}
@@ -77,7 +76,7 @@ try{
 
  // Regression: the screen posts SuperJSON (`postJson`), the scripts post plain JSON; both must work for every action.
  {const sj=await email(`superjson-${run}@example.test`),target=await business();
-  const r=await assignPOST(new Request('http://localhost/_api/inbound/assign',{method:'POST',headers:{cookie:admin.cookie,'Content-Type':'application/json'},body:superjson.stringify({ids:[sj],accountId:String(target.id),leadId:null,contactId:null})}));assert.equal(r.status,200,await r.clone().text());assert.equal((await row(sj)).status,'pending_review');
+  const r=await assignPOST(new Request('http://localhost/_api/inbound/assign',{method:'POST',headers:{cookie:admin.cookie,'Content-Type':'application/json'},body:superjson.stringify({ids:[sj],accountId:String(target.id),contactId:null})}));assert.equal(r.status,200,await r.clone().text());assert.equal((await row(sj)).status,'pending_review');
   const d=await email(`superjson-d-${run}@example.test`);const r2=await dismissPOST(new Request('http://localhost/_api/inbound/unmatched/dismiss',{method:'POST',headers:{cookie:admin.cookie,'Content-Type':'application/json'},body:superjson.stringify({ids:[d],reason:'spam',detail:null})}));assert.equal(r2.status,200,await r2.clone().text());
   const r3=await restorePOST(new Request('http://localhost/_api/inbound/unmatched/restore',{method:'POST',headers:{cookie:admin.cookie,'Content-Type':'application/json'},body:superjson.stringify({ids:[d]})}));assert.equal(r3.status,200,await r3.clone().text());}
 
@@ -165,11 +164,11 @@ try{
   const other=postgres(process.env.DATABASE_URL!,{max:1,path:process.env.CRM_TEST_DATABASE_SOCKET});
   try{await other`SELECT pg_advisory_lock(${RESCAN_LOCK_KEY})`;const busy=await rescan({},admin.cookie);assert.equal(busy.status,409);assert.equal((await parse(busy)).error,'Ya hay una búsqueda en curso. Esperá a que termine.');assert.equal((await row(pending)).status,'unmatched');await other`SELECT pg_advisory_unlock(${RESCAN_LOCK_KEY})`;}finally{await other.end();}
   const next=await rescan({},admin.cookie);assert.equal(next.status,200,'the lock is free again');assert.equal((await row(pending)).status,'pending_review');
-  // Instagram echo moved by the rescan goes to the business's only open management, as the webhook does.
-  const user=tag('echo'),sid=`7${Date.now()}1`;profiles.set(sid,user);const owner=await business({perfilInstagram:'@'+user});const lead=await db.insertInto('leads').values({accountId:owner.id,nombre:owner.nombre,estado:openStage.name}).returning('id').executeTakeFirstOrThrow();
+  // Spec 111: an Instagram echo moved by the rescan becomes a send of the business only (no management), as the webhook does.
+  const user=tag('echo'),sid=`7${Date.now()}1`;profiles.set(sid,user);const owner=await business({perfilInstagram:'@'+user});
   const inc=await instagram(sid,sid),echo=await instagram(sid,sid,true);const r=await rescan({},admin.cookie);assert.equal(r.status,200);
   assert.deepEqual([(await row(inc)).status,(await row(inc)).accountId],['pending_review',String(owner.id)]);assert.equal(await row(echo),undefined);
-  const sent=(await sql<{leadId:string|null}>`SELECT lead_id::text AS "leadId" FROM crm_messages WHERE account_id=${owner.id} AND channel='social' AND status='manual_sent'`.execute(db)).rows;assert.deepEqual(sent,[{leadId:String(lead.id)}]);}
+  const sent=(await sql<{n:string}>`SELECT count(*)::text n FROM crm_messages WHERE account_id=${owner.id} AND channel='social' AND status='manual_sent'`.execute(db)).rows[0];assert.equal(Number(sent.n),1,'the echo is one confirmed send of the business');}
 
  // Nothing associated here is a response, a task or a stage change.
  assert.equal(Number((await sql<{n:string}>`SELECT count(*)::text n FROM crm_inbound_messages WHERE external_id LIKE 'um-%' AND (response_id IS NOT NULL OR status='registered')`.execute(db)).rows[0].n),0);

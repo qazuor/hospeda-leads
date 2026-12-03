@@ -54,7 +54,7 @@ const SYSTEM_ACTOR={role:'user' as const,email:INSTAGRAM_WEBHOOK_TRIGGER};
 /**
  * Confirms one attempt with an echo, inside the caller's transaction. An opened attempt becomes `manual_sent` with the echo
  * `mid`, text and time (the prepared `body` stays), its activity says «Envío confirmado por Instagram», its task completes and
- * the care rule runs; a hand-confirmed one only gets the `mid`. Owner, management, contact, template and delegation are kept.
+ * the care rule runs; a hand-confirmed one only gets the `mid`. Owner, contact and template are kept.
  * Returns the message id, or null when the row is no longer claimable (a concurrent answer or echo got there first).
  */
 export async function completeInstagramAttempt(e:Executor,v:{id:string;mid:string;text:string;at:Date;source:'instagram_echo'|'instagram_echo_earlier';echoId?:string}):Promise<string|null>{
@@ -65,20 +65,20 @@ export async function completeInstagramAttempt(e:Executor,v:{id:string;mid:strin
   if(m.externalId)return null;
   const linked=await sql<{id:string}>`UPDATE crm_messages SET external_id=${v.mid},updated_at=now() WHERE id=${m.id}::uuid AND external_id IS NULL RETURNING id`.execute(e);
   if(!linked.rows[0])return null;
-  await communicationJournal(e,{accountId:String(m.accountId),leadId:m.leadId,entityType:'interaction',entityId:m.id,action:'contact_linked',actor:null,automatic:true,triggeredBy:INSTAGRAM_WEBHOOK_TRIGGER,after:{externalId:v.mid,source:v.source,...extra}});
+  await communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:m.id,action:'contact_linked',actor:null,automatic:true,triggeredBy:INSTAGRAM_WEBHOOK_TRIGGER,after:{externalId:v.mid,source:v.source,...extra}});
   return m.id;
  }
  if(m.status!=='instagram_opened')return null;
  const textEdited=comparable(v.text)!==comparable(m.textBody||m.body);
  await sql`UPDATE crm_messages SET status='manual_sent',external_id=${v.mid},text_body=${v.text},summary=${v.text},last_interaction_at=${v.at},revision=revision+1,updated_at=now() WHERE id=${m.id}::uuid`.execute(e);
  // System variant of the activity: the open already created it; the actor stays the attempt owner, never a session user.
- const activityId=m.activityId??(await sql<{id:string}>`INSERT INTO crm_activities(account_id,lead_id,type_id,title,channel,result,occurred_at,contact_ids,participants,actor_email,notes) VALUES(${m.accountId},${m.leadId},'message','Comunicación Instagram','social',${ECHO_CONFIRMED_RESULT},${v.at},${JSON.stringify(m.contactId?[m.contactId]:[])}::text::jsonb,${m.recipientName},${m.ownerEmail},${'Snapshot de mensaje #'+m.id}) RETURNING id`.execute(e)).rows[0]!.id;
+ const activityId=m.activityId??(await sql<{id:string}>`INSERT INTO crm_activities(account_id,type_id,title,channel,result,occurred_at,contact_ids,participants,actor_email,notes) VALUES(${m.accountId},'message','Comunicación Instagram','social',${ECHO_CONFIRMED_RESULT},${v.at},${JSON.stringify(m.contactId?[m.contactId]:[])}::text::jsonb,${m.recipientName},${m.ownerEmail},${'Snapshot de mensaje #'+m.id}) RETURNING id`.execute(e)).rows[0]!.id;
  if(m.activityId)await sql`UPDATE crm_activities SET result=${ECHO_CONFIRMED_RESULT},updated_at=now() WHERE id=${m.activityId} AND outcome IS NULL`.execute(e);
  else await sql`UPDATE crm_messages SET activity_id=${activityId} WHERE id=${m.id}::uuid`.execute(e);
  if(m.taskId)await sql`UPDATE crm_tasks SET status='completed',completed_at=now(),result=${ECHO_CONFIRMED_RESULT},updated_at=now() WHERE id=${m.taskId} AND status='pending'`.execute(e);
  // Decision D4 still applies: the webhook is not an admin, so a No contactar business is not marked as client.
  await markClientForCare(e,m,SYSTEM_ACTOR);
- await communicationJournal(e,{accountId:String(m.accountId),leadId:m.leadId,entityType:'interaction',entityId:m.id,action:'contact_resolved',actor:null,automatic:true,triggeredBy:INSTAGRAM_WEBHOOK_TRIGGER,before:{status:m.status},after:{status:'manual_sent',externalId:v.mid,source:v.source,textEdited,...extra,...(m.delegatedTaskId?{delegatedTaskId:String(m.delegatedTaskId)}:{})}});
+ await communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:m.id,action:'contact_resolved',actor:null,automatic:true,triggeredBy:INSTAGRAM_WEBHOOK_TRIGGER,before:{status:m.status},after:{status:'manual_sent',externalId:v.mid,source:v.source,textEdited,...extra}});
  return m.id;
 }
 
@@ -121,7 +121,7 @@ export async function resolveEarlierInstagramEcho(e:Executor,{messageId,triggere
  const echo=echoes.find(x=>attemptUsername(x.recipient)===username&&instagramTextMatches(prepared,x.textBody??''));
  if(!echo)return null;
  await sql`UPDATE crm_messages SET status='voided',external_id=NULL,revision=revision+1,updated_at=now() WHERE id=${echo.id}::uuid`.execute(e);
- await communicationJournal(e,{accountId:String(m.accountId),leadId:m.leadId,entityType:'interaction',entityId:echo.id,action:'interaction_voided',actor:null,automatic:true,triggeredBy,before:{status:'manual_sent',externalId:echo.externalId},after:{status:'voided',reason:`Unido al intento ${m.id} abierto desde el CRM`,mergedInto:m.id}});
+ await communicationJournal(e,{accountId:String(m.accountId),entityType:'interaction',entityId:echo.id,action:'interaction_voided',actor:null,automatic:true,triggeredBy,before:{status:'manual_sent',externalId:echo.externalId},after:{status:'voided',reason:`Unido al intento ${m.id} abierto desde el CRM`,mergedInto:m.id}});
  await completeInstagramAttempt(e,{id:m.id,mid:echo.externalId,text:echo.textBody??'',at:new Date(echo.lastInteractionAt),source:'instagram_echo_earlier',echoId:echo.id});
  return (await sql<Message>`SELECT * FROM crm_messages WHERE id=${m.id}::uuid`.execute(e)).rows[0]??null;
 }

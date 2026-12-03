@@ -6,7 +6,7 @@ import {INBOUND_HISTORY_LABELS,addressOwnedElsewhere,dismissalText,rescanNotice,
 
 const at=(h:number)=>new Date(Date.UTC(2026,9,30,h));
 const row=(over:Partial<UnmatchedRow>):UnmatchedRow=>({id:'m'+Math.random(),channel:'email',channelDetail:null,isOutgoing:false,fromAddress:'ana@cabanas.com.ar',fromName:'Ana',subject:'Consulta',excerpt:'Hola',receivedAt:at(10),instagramIgsid:null,headers:{},...over});
-const account=(over:Partial<SuggestionAccount>):SuggestionAccount=>({id:'1',nombre:'Cabañas del Río',ciudad:'Colón',archivedAt:null,deletedAt:null,mergedIntoId:null,email:null,sitioWeb:null,perfilInstagram:null,openLeadId:null,...over});
+const account=(over:Partial<SuggestionAccount>):SuggestionAccount=>({id:'1',nombre:'Cabañas del Río',ciudad:'Colón',archivedAt:null,deletedAt:null,mergedIntoId:null,email:null,sitioWeb:null,perfilInstagram:null,...over});
 const DMARC='mx.cloudflare.net; dmarc=pass header.from=cabanas.com.ar';
 
 describe('groupUnmatched (D2)',()=>{
@@ -64,8 +64,8 @@ describe('global history labels',()=>{
 describe('suggestBusinesses (D1)',()=>{
  const ig={channel:'instagram' as const,address:'@cabanasrio',instagramUsername:'cabanasrio'};
  it('suggests the one business whose Instagram is the user, as exact, with D4 and management data',()=>{
-  const [s]=suggestBusinesses({group:ig,accounts:[account({id:'5',perfilInstagram:'https://instagram.com/CabanasRio/',email:'x@y.com',openLeadId:'9'}),account({id:'6',perfilInstagram:'@otro'})],contacts:[]});
-  expect(s).toMatchObject({accountId:'5',reason:'instagram',exact:true,instagramEmpty:false,emailEmpty:false,openLeadId:'9'});
+  const [s]=suggestBusinesses({group:ig,accounts:[account({id:'5',perfilInstagram:'https://instagram.com/CabanasRio/',email:'x@y.com'}),account({id:'6',perfilInstagram:'@otro'})],contacts:[]});
+  expect(s).toMatchObject({accountId:'5',reason:'instagram',exact:true,instagramEmpty:false,emailEmpty:false});
  });
  it('lists every business when the same exact data points at several, none exact',()=>{
   const out=suggestBusinesses({group:ig,accounts:[account({id:'5',perfilInstagram:'@cabanasrio'}),account({id:'6',perfilInstagram:'cabanasrio'})],contacts:[]});

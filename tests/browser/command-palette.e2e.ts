@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
 import superjson from 'superjson';
 import {isPresenceRequest} from './support/presence';
+import {shellStub} from './support/shell';
 
-for (const width of [1280, 390]) for (const role of ['user', 'admin']) {
+// Spec 111 §Ctrl+K: businesses first, then «Secciones y acciones» (the shell destinations, Nueva tarea, Agregar negocio, themes), then help.
+
+for (const width of [1280, 390]) for (const role of ['user', 'admin'] as const) {
   test(`Command palette permissions, keyboard and layout at ${width}px ${role}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const writes: string[] = [], errors: string[] = [];
@@ -20,47 +23,46 @@ for (const width of [1280, 390]) for (const role of ['user', 'admin']) {
         : path.endsWith('/settings') ? { users: [], cities: [], types: [], subtypes: [], contactChannels: [], templates: [], authorizedEmails: [], opportunityStages: [] }
         : path.endsWith('/auth/session')
         ? { user: { id: 3, email: 'fixture@example.com', displayName: 'Fixture', role } }
-        : {};
+        : shellStub({ pathname: path, user: { id: 3, email: 'fixture@example.com', displayName: 'Fixture', role } }) ?? {};
       await route.fulfill({ contentType: 'application/json', body: superjson.stringify(data) });
     });
     await page.goto('/guide');
-    await expect(page.getByRole('button', { name: 'Fixture', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Usar Hospeda, paso a paso' })).toBeVisible();
+    if (width >= 768) await expect(page.getByRole('button', { name: /^Fixture · / })).toBeVisible();
     const trigger = page.getByRole('button', { name: 'Abrir accesos rápidos', exact: true });
     const dialog = page.getByRole('dialog', { name: 'Accesos rápidos', exact: true });
     const search = dialog.getByRole('textbox', { name: 'Buscar opciones', exact: true });
     await trigger.click();
     await expect(search).toBeFocused();
-    await expect(dialog.getByRole('button', { name: /^Estadísticas/ })).toHaveCount(role === 'admin' ? 1 : 0);
+    const sections = dialog.getByRole('group', { name: 'Secciones y acciones', exact: true }).locator('[data-action]');
+    await expect(dialog.getByRole('button', { name: /^Estadísticas del equipo/ })).toHaveCount(role === 'admin' ? 1 : 0);
     await search.fill('MIS ESTADISTICAS');
     await expect(dialog.getByRole('button', { name: /^Mis estadísticas/ })).toBeVisible();
-    await expect(dialog.getByRole('group', { name: 'Ir a', exact: true }).locator('[data-action]')).toHaveCount(1);
+    await expect(sections).toHaveCount(1);
     await search.fill('');
-    await expect(dialog.getByRole('button', { name: /^Importar CSV/ })).toHaveCount(role === 'admin' ? 1 : 0);
+    await expect(dialog.getByRole('button', { name: /^Importar negocios/ })).toHaveCount(role === 'admin' ? 1 : 0);
     await expect(dialog.getByRole('button', { name: /^Papelera/ })).toHaveCount(role === 'admin' ? 1 : 0);
+    await expect(dialog.getByRole('button', { name: /^Gestiones/ })).toHaveCount(0);
     await page.screenshot({ path: `test-results/command-palette-${width}-${role}-light.png`, animations: 'disabled' });
-    await search.fill('PROPUESTAS');
-    await expect(dialog.locator('[data-action]')).toHaveCount(1);
+    await search.fill('AGREGAR NEGOCIO');
+    await expect(sections).toHaveCount(1);
     await search.press('ArrowDown');
-    await expect(dialog.getByRole('status',{name:'Opción seleccionada',exact:true})).toContainText('Gestiones');
-    // Old names stay as aliases (hidden keywords) of the new destinations.
-    const destinations = dialog.getByRole('group', { name: 'Ir a', exact: true }).locator('[data-action]');
-    for (const [alias, label] of [['GESTIONES COMERCIALES', 'Gestiones'], ['AGENDA', 'Hoy · Calendario'], ['REACTIVACION', 'Hoy · Para retomar'], ['MI DIA', 'Hoy']]) {
+    await expect(dialog.getByRole('status',{name:'Opción seleccionada',exact:true})).toContainText('Agregar negocio');
+    // Hidden keywords find the destination by its everyday names.
+    for (const [alias, label] of [['BIBLIOTECA', 'Material'], ['COMISIONES', 'Ganancias']]) {
       await search.fill(alias);
-      await expect(destinations).toHaveCount(1);
-      await expect(destinations.first()).toContainText(label);
+      await expect(sections).toHaveCount(1);
+      await expect(sections.first()).toContainText(label);
     }
-    // A hidden keyword match (Gestiones ← "etapas") must not hide the guide results.
-    await search.fill('etapas');
-    await expect(dialog.getByRole('button', { name: /^Gestiones/ })).toBeVisible();
-    await expect(dialog.getByRole('group', { name: 'Ayuda', exact: true })).toBeVisible();
     await search.fill('zzzz');
-    await expect(dialog.getByText('Sin opciones para esta búsqueda')).toBeVisible();
-    await search.fill('revisar precargdo');
-    const reviewArticle=dialog.getByRole('button', {name: /Revisar negocios precargados/});
+    await expect(dialog.getByText('No encontramos nada con eso. Probá con el nombre, el código (H…) o el teléfono.')).toBeVisible();
+    await search.fill('posponr tarea');
+    await expect(dialog.getByRole('group', { name: 'Ayuda', exact: true })).toBeVisible();
+    const reviewArticle=dialog.getByRole('button', {name: /^Posponer una tarea/});
     await expect(reviewArticle).toBeVisible();
     await reviewArticle.click();
     await expect(dialog).toHaveCount(0);
-    await expect(page).toHaveURL(/article=review-prefilled-businesses/);
+    await expect(page).toHaveURL(/topic=tasks&article=postpone/);
     await trigger.click();
     await expect(search).toBeFocused();
     await search.fill('TEMA OSCURO');
@@ -81,8 +83,7 @@ for (const width of [1280, 390]) for (const role of ['user', 'admin']) {
       return event.defaultPrevented;
     })).toBe(true);
     await search.fill('CONFIGURACION');
-    if (role === 'admin') await expect(dialog.getByRole('button', { name: /^Configuración/ })).toBeVisible();
-    else await expect(dialog.getByRole('button', { name: /Qué configurar y dónde/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /^Configuración/ })).toBeVisible();
     await search.fill('');
     await search.press('ArrowUp');
     await expect(dialog.locator('[data-selected]')).toHaveCount(1);
@@ -143,7 +144,7 @@ for (const width of [1280, 390]) for (const role of ['user', 'admin']) {
     await trigger.focus();
     await page.keyboard.press('Meta+k');
     await expect(search).toBeFocused();
-    await search.fill('ESTABLECIMIENTOS');
+    await search.fill('MIS NEGOCIOS');
     await search.press('ArrowDown');
     await search.press('Enter');
     await expect(page).toHaveURL(/\/accounts$/);

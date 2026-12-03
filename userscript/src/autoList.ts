@@ -2,7 +2,7 @@ import { fetchAutoRegistrations, voidAutoRegistration, type AutoRegistration, ty
 import type { UiOptions } from "./ui";
 
 const TOKEN_KEY = "hospeda-userscript-token";
-const REASONS = ["Era de otro negocio", "No era de esta gestión", "Mensaje personal", "Otro"] as const;
+const REASONS = ["Era de otro negocio", "Mensaje personal", "Otro"] as const;
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] { const node = document.createElement(tag); if (cls) node.className = cls; if (text) node.textContent = text; return node; }
 function button(text: string, cls: string, action: () => void, disabled = false): HTMLButtonElement { const node = el("button", cls, text); node.type = "button"; node.disabled = disabled; node.addEventListener("click", action); return node; }
 const fail = (error: unknown) => error instanceof Error ? error.message : "No se pudo completar la operación.";

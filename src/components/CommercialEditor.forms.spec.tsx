@@ -11,11 +11,9 @@ vi.mock('../helpers/useAuth',()=>({useAuth:()=>({authState:{type:'authenticated'
 const catalog={types:['Alojamiento','Gastronomía'],subtypes:[{id:'1',typeName:'Alojamiento',name:'Hotel',active:true},{id:'2',typeName:'Gastronomía',name:'Restaurante',active:true}],users:[],contactPositions:['Propietario/a','Encargado/a'],contactChannels:['WhatsApp','Email'],cities:[{id:'1',name:'San José'},{id:'2',name:'Peña'}]};
 const settings=vi.hoisted(()=>({load:vi.fn()}));
 vi.mock('../endpoints/settings_GET.schema',()=>({getSettings:()=>settings.load()}));
-vi.mock('../endpoints/business_duplicate_check.schema',()=>({checkBusinessDuplicates:mocks.check,DNC_DUPLICATE_MESSAGE:'No contactar'}));
 vi.mock('../endpoints/commercial.schema',()=>({saveCommercial:mocks.save}));
 vi.mock('../helpers/crmFeedback',()=>({crmSuccess:mocks.success}));
-import {CommercialEditor} from './CommercialEditor';
-import {BusinessQuickCreate} from './BusinessQuickCreate';
+import {CommercialEditor,savedBusinessAction} from './CommercialEditor';
 
 beforeAll(()=>{
  window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}));
@@ -63,28 +61,10 @@ describe('while the catalog is still loading (spec 104, 25; review LOW)',()=>{
  });
 });
 
-describe('new management vertical selection (spec 106 D6)',()=>{
- const business=(classifications:{tipo:string;subtipo:string|null}[])=>({account:{...account,classifications,tipo:'Alojamiento'},contacts:[],users:[]} as unknown as CommercialDetail);
- it('preloads a single business vertical without asking a question',async()=>{
-  wrap(<CommercialEditor target={{kind:'opportunity'}} detail={business([{tipo:'Alojamiento',subtipo:'Hotel'}])} onClose={()=>{}}/>);
-  expect(screen.queryByText('¿Sobre qué vertical es esta gestión?')).toBeNull();
- });
- it('asks which vertical and preselects the display vertical when the business has two',()=>{
-  wrap(<CommercialEditor target={{kind:'opportunity'}} detail={business([{tipo:'Gastronomía',subtipo:null},{tipo:'Alojamiento',subtipo:'Hotel'}])} onClose={()=>{}}/>);
-  const question=screen.getByLabelText('¿Sobre qué vertical es esta gestión?') as HTMLSelectElement;
-  expect(question.value).toBe('Alojamiento');
- });
- it('sends the selected business vertical when starting the management',async()=>{
-  wrap(<CommercialEditor target={{kind:'opportunity'}} detail={business([{tipo:'Gastronomía',subtipo:null},{tipo:'Alojamiento',subtipo:'Hotel'}])} onClose={()=>{}}/>);
-  fireEvent.change(screen.getByLabelText('¿Sobre qué vertical es esta gestión?'),{target:{value:'Gastronomía'}});fireEvent.click(screen.getByRole('button',{name:'Iniciar gestión'}));
-  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'opportunity_save',tipo:'Gastronomía'});
- });
-});
-
-describe('referral to Leandro (spec 107, review HIGH)',()=>{
- it('starts with the effective seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
-  const referred={...account,assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;
-  const referredDetail={...detail,account:referred,sellerGroup:{id:'12',state:'consistent',members:[{id:'7',name:'Hotel Sol',city:'San Jose',status:'new',assignedUserEmail:'leandro@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false},{id:'8',name:'Hotel Norte',city:'Colón',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false}]}} as unknown as CommercialDetail;
+describe('referral to the admin (spec 107, review HIGH; owner decision 2026-12-02)',()=>{
+ it('starts a business in «Pedir ayuda» with its seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
+  const referred={...account,assignedUserEmail:'owner@example.com',referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;
+  const referredDetail={...detail,account:referred,sellerGroup:{id:'12',state:'consistent',members:[{id:'7',name:'Hotel Sol',city:'San Jose',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false},{id:'8',name:'Hotel Norte',city:'Colón',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false}]}} as unknown as CommercialDetail;
   wrap(<CommercialEditor target={{kind:'account',item:referred}} detail={referredDetail} onClose={()=>{}}/>);
   const responsible=await screen.findByRole('combobox',{name:'Responsable'}) as HTMLSelectElement;
   expect(responsible.value).toBe('owner@example.com');expect(screen.queryByRole('note')).toBeNull();
@@ -100,6 +80,14 @@ describe('referral to Leandro (spec 107, review HIGH)',()=>{
  });
 });
 
+describe('saved toast (smoke 2)',()=>{
+ it('omits «Ver negocio» when already on that business and keeps it elsewhere',()=>{
+  expect(savedBusinessAction({id:'7',pathname:'/accounts/7'})).toBeUndefined();
+  expect(savedBusinessAction({id:'7',pathname:'/accounts/7/'})).toBeUndefined();
+  expect(savedBusinessAction({id:'7',pathname:'/accounts'})).toEqual({label:'Ver negocio',href:'/accounts/7'});
+ });
+});
+
 describe('city from the catalog (spec 104, 37)',()=>{
  it('editing a business saves «San Jose» as the catalog «San José» and says so',async()=>{
   // A business without verticals saves an empty list (nothing is invented); «San José» only resolves once the catalog cities have loaded.
@@ -110,25 +98,127 @@ describe('city from the catalog (spec 104, 37)',()=>{
   expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'account_save',ciudad:'San José',classifications:[]});
   await waitFor(()=>expect(mocks.success).toHaveBeenCalledWith('Negocio guardado',expect.anything(),'Se guardó como «San José», la ciudad de la lista.'));
  });
- it('a new business typed «san jose» is created as «San José»; «Pena» stays as typed (ñ ≠ n)',async()=>{
-  wrap(<BusinessQuickCreate onClose={()=>{}}/>);
-  fireEvent.change(screen.getByLabelText('Nombre'),{target:{value:'Cabañas'}});
-  fireEvent.change(screen.getByLabelText('Ciudad'),{target:{value:'san jose'}});
-  await screen.findByRole('option',{name:'Alojamiento',hidden:true});
-  const create=screen.getByRole('button',{name:'Crear negocio'}) as HTMLButtonElement;
-  await waitFor(()=>expect(create.disabled).toBe(false));
-  fireEvent.click(create);
+});
+
+describe('business data editor (spec 111 smoke B1)',()=>{
+ it('shows «Datos de contacto» then «Links» and saves a payload the strict contract accepts, even with legacy research values',async()=>{
+  const {commercialMutation}=await vi.importActual<typeof import('../endpoints/commercial.schema')>('../endpoints/commercial.schema');
+  const legacy={...account,whatsapp:'3447 600700',verificationUrls:'https://x.example/a',verifiedOn:'2025-01-02',discoverySource:'Google',direccion:'Urquiza 1'} as unknown as Account;
+  wrap(<CommercialEditor target={{kind:'account',item:legacy}} detail={{...detail,account:legacy}} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  const legends=[...document.querySelectorAll('legend')].map(l=>l.textContent);
+  expect(legends.indexOf('Datos de contacto')).toBeLessThan(legends.indexOf('Links'));
+  for(const name of ['WhatsApp','Email','Dirección','Teléfono fijo','Facebook','Instagram','Google Maps','Airbnb','Booking','Mercado Libre','Turismo Entre Ríos','Sitio web propio'])expect(screen.getByLabelText(name)).toBeTruthy();
+  expect(screen.queryByText(/Fecha de verificación|Fuente de descubrimiento/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
   await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
-  expect(mocks.save.mock.calls[0][0]).toMatchObject({ciudad:'San José'});
-  expect(mocks.success.mock.calls[0][2]).toBe('Se guardó como «San José», la ciudad de la lista.');
-  cleanup();mocks.save.mockClear();
-  wrap(<BusinessQuickCreate onClose={()=>{}}/>);
-  fireEvent.change(screen.getByLabelText('Nombre'),{target:{value:'Cabañas'}});
-  fireEvent.change(screen.getByLabelText('Ciudad'),{target:{value:'Pena'}});
-  const again=screen.getByRole('button',{name:'Crear negocio'}) as HTMLButtonElement;
-  await waitFor(()=>expect(again.disabled).toBe(false));
-  fireEvent.click(again);
+  const payload=mocks.save.mock.calls[0][0];
+  expect(commercialMutation.safeParse(payload).success).toBe(true);
+  expect(payload).not.toHaveProperty('verifiedOn');expect(payload).not.toHaveProperty('discoverySource');
+  expect(payload).toMatchObject({whatsapp:'3447 600700',direccion:'Urquiza 1'});
+  expect(payload).not.toHaveProperty('verificationUrls');// B-3: untouched links are not sent
+ });
+ it('does not block saving because of untouched legacy links, and sends them only when changed (B-3)',async()=>{
+  const legacy={...account,verificationUrls:'https://a.example/x https://b.example/y http://intranet/x'} as unknown as Account;
+  wrap(<CommercialEditor target={{kind:'account',item:legacy}} detail={{...detail,account:legacy}} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  expect((screen.getByLabelText('Otro link 3') as HTMLInputElement).value).toBe('http://intranet/x');
+  fireEvent.change(screen.getByLabelText('Nombre del negocio'),{target:{value:'Hotel Sol 2'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(1));
+  expect(mocks.save.mock.calls[0][0]).not.toHaveProperty('verificationUrls');
+  fireEvent.change(screen.getByLabelText('Otro link 2'),{target:{value:'https://c.example/z'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(2));
+  expect(mocks.save.mock.calls[1][0].verificationUrls).toBe('https://a.example/x\nhttps://c.example/z\nhttp://intranet/x');
+ });
+ it('round-trips Mercado Libre and several «Otros links»',async()=>{
+  const {commercialMutation}=await vi.importActual<typeof import('../endpoints/commercial.schema')>('../endpoints/commercial.schema');
+  const item={...account,perfilMercadoLibre:'https://listado.mercadolibre.com.ar/hotel-sol',verificationUrls:'https://a.example\nhttps://b.example'} as unknown as Account;
+  wrap(<CommercialEditor target={{kind:'account',item}} detail={{...detail,account:item}} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  expect((screen.getByLabelText('Mercado Libre') as HTMLInputElement).value).toBe('https://listado.mercadolibre.com.ar/hotel-sol');
+  expect((screen.getByLabelText('Otro link 2') as HTMLInputElement).value).toBe('https://b.example');
+  fireEvent.click(screen.getByRole('button',{name:'Agregar link'}));
+  fireEvent.change(screen.getByLabelText('Otro link 3'),{target:{value:'https://c.example/x'}});
+  fireEvent.click(screen.getAllByRole('button',{name:'Quitar'})[0]);
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
   await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
-  expect(mocks.save.mock.calls[0][0]).toMatchObject({ciudad:'Pena'});
+  const payload=mocks.save.mock.calls[0][0];
+  expect(commercialMutation.safeParse(payload).success).toBe(true);
+  expect(payload).toMatchObject({perfilMercadoLibre:'https://listado.mercadolibre.com.ar/hotel-sol',verificationUrls:'https://b.example\nhttps://c.example/x'});
+ });
+ it('an invalid «Otro link» is explained before saving and nothing is sent',async()=>{
+  wrap(<CommercialEditor target={{kind:'account',item:account}} detail={detail} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  fireEvent.click(screen.getByRole('button',{name:'Agregar link'}));
+  fireEvent.change(screen.getByLabelText('Otro link 1'),{target:{value:'mi pagina'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Revisá/);
+  expect(mocks.save).not.toHaveBeenCalled();
+ });
+ it('a failed save shows a friendly message, never Zod JSON',async()=>{
+  const {z}=await import('zod');
+  mocks.save.mockImplementation(async()=>{z.object({}).strict().parse({verifiedOn:'x'});});
+  wrap(<CommercialEditor target={{kind:'account',item:account}} detail={detail} onClose={()=>{}}/>);
+  await screen.findByRole('option',{name:'San José',hidden:true});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  const alert=await screen.findByRole('alert');
+  expect(alert.textContent).not.toContain('unrecognized_keys');expect(alert.textContent).toContain('Revisá');
+ });
+ it('the contract rejects an «Otro link» that is not a URL with a friendly message',async()=>{
+  const {commercialMutation}=await vi.importActual<typeof import('../endpoints/commercial.schema')>('../endpoints/commercial.schema');
+  const {crmError}=await import('../helpers/crmErrors');
+  const r=commercialMutation.safeParse({action:'account_save',id:'7',nombre:'Hotel Sol',verificationUrls:'https://ok.example\nnope'});
+  expect(r.success).toBe(false);if(!r.success)expect(crmError(r.error)).toContain('otros links');
+ });
+});
+
+describe('Mandar a la Papelera (smoke N21)',()=>{
+ it('drops the record queries and leaves the record instead of refetching it',async()=>{
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  client.setQueryData(['commercial-detail','7'],detail);client.setQueryData(['work','business','7','pending'],[]);
+  const onTrashed=vi.fn(),onSaved=vi.fn(),onClose=vi.fn();
+  render(<MantineProvider><QueryClientProvider client={client}><MemoryRouter><CommercialEditor target={{kind:'delete_account'}} detail={detail} onClose={onClose} onSaved={onSaved} onTrashed={onTrashed}/></MemoryRouter></QueryClientProvider></MantineProvider>);
+  fireEvent.change(await screen.findByRole('textbox'),{target:{value:'Registro duplicado'}});
+  fireEvent.click(screen.getByRole('button',{name:/Mandar a la Papelera|Guardar/}));
+  await waitFor(()=>expect(onTrashed).toHaveBeenCalledTimes(1));
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'account_trash',accountIds:['7'],deleted:true,reason:'Registro duplicado'});
+  expect(client.getQueryData(['commercial-detail','7'])).toBeUndefined();
+  expect(client.getQueryData(['work','business','7','pending'])).toBeUndefined();
+  expect(onSaved).not.toHaveBeenCalled();expect(onClose).toHaveBeenCalled();
+ });
+});
+
+describe('legacy free-text roles (smoke N3)',()=>{
+ it('shows «Dueña» as «Propietario/a», not as off-list',async()=>{
+  wrap(<CommercialEditor target={{kind:'contact',item:person('Dueña')}} detail={detail} onClose={()=>{}}/>);
+  const position=await screen.findByRole('combobox',{name:'Cargo'}) as HTMLSelectElement;
+  await screen.findByRole('option',{name:'Propietario/a'});
+  await waitFor(()=>expect(position.value).toBe('Propietario/a'));
+  expect(screen.queryByRole('option',{name:'Dueña · no está en la lista'})).toBeNull();
+ });
+});
+
+describe('«Agregar …» from the record (owner request 2026-12-03)',()=>{
+ it.each([['whatsapp','WhatsApp'],['telefono','Teléfono fijo'],['perfilInstagram','Instagram'],['email','Email']] as const)('focuses %s when the editor opens',async(focus,label)=>{
+  // Arrange
+  const scrolled:Element[]=[];
+  Element.prototype.scrollIntoView=function(this:Element){scrolled.push(this);};
+  // Act
+  wrap(<CommercialEditor target={{kind:'account',item:account,focus}} detail={detail} onClose={()=>{}}/>);
+  const input=await screen.findByLabelText(label,{selector:'input'});
+  // Assert: focused through data-autofocus, and scrolled into view once the drawer is open
+  expect(input.hasAttribute('data-autofocus')).toBe(true);
+  await waitFor(()=>expect(document.activeElement).toBe(input));
+  await waitFor(()=>expect(scrolled).toContain(input));
+ });
+ it('saves through the normal business save path',async()=>{
+  wrap(<CommercialEditor target={{kind:'account',item:account,focus:'whatsapp'}} detail={detail} onClose={()=>{}}/>);
+  const input=await screen.findByLabelText('WhatsApp',{selector:'input'});
+  fireEvent.change(input,{target:{value:'3447 421180'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar cambios'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
+  expect(mocks.save.mock.calls[0]![0]).toMatchObject({action:'account_save',id:'7',whatsapp:'3447 421180'});
  });
 });

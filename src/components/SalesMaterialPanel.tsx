@@ -2,7 +2,8 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {toast} from 'sonner';
 import {keepPreviousData,useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {Loader,SegmentedControl} from '@mantine/core';
-import {ChevronDown,ImagePlus,Plus,Square} from 'lucide-react';
+import {ChevronDown,ImagePlus,Square,Tags,Upload} from 'lucide-react';
+import {Link} from 'react-router-dom';
 import {getSalesMaterials,postSalesMaterial,type SalesMaterial,type SalesMaterialLimits} from '../endpoints/salesMaterials.schema';
 import {failedAutoCoverIds,needsAutoCover,saveMissingAutoCover} from '../helpers/salesMaterialAutoCover';
 import {EMPTY_SALES_MATERIAL_FILTERS,filterSalesMaterials,groupSalesMaterials,hasSalesMaterialFilters,salesMaterialQuery,type SalesMaterialFilters} from '../helpers/salesMaterialGroups';
@@ -12,7 +13,10 @@ import {QueryLoadingNotice} from './QueryLoadingNotice';
 import {CrmEmptyState} from './ui/CrmEmptyState';
 import {Badge} from './Badge';
 import {Button} from './Button';
-import {SalesMaterialCard,SALES_MATERIAL_BUSY as BUSY} from './SalesMaterialCard';
+import {SalesMaterialCard,SALES_MATERIAL_BUSY as BUSY,type MaterialSendChannel} from './SalesMaterialCard';
+import {PickBusinessComposer} from './PickBusinessComposer';
+import {CrmDialog} from './ui/CrmDialog';
+import dialogStyles from './business/Business.module.css';
 import {SalesMaterialFiltersBar} from './SalesMaterialFilters';
 import {SalesMaterialForm,type SalesMaterialFormMode,type SalesMaterialSavedNotice} from './SalesMaterialForm';
 import {SalesMaterialPreview} from './SalesMaterialPreview';
@@ -23,7 +27,8 @@ export {SalesMaterialCard} from './SalesMaterialCard';
 const VIEW_KEY='crm-sales-material-view-v1';
 function readView(): 'grid'|'list'{try{return window.localStorage.getItem(VIEW_KEY)==='list'?'list':'grid'}catch{return 'grid'}}
 /**
- * «Material de venta»: every user lists, opens and downloads; admins also create, edit, version, change covers, archive and restore (spec 89 §12).
+ * «Material» (spec 89 §12, spec 111 D18): every user lists, views, sends deliverable material («Mandar ▾»: business first, then the composer)
+ * and downloads «Para tus redes»; admins also upload, edit, replace the file, change covers, hide from / show to sellers and delete (soft).
  * Spec 95: filter bar in one row, list grouped by category in collapsible sections and «Generar portadas faltantes» for admins.
  * `selectedId` highlights the material a search result pointed at.
  */
@@ -35,6 +40,8 @@ export function SalesMaterialPanel({admin,selectedId,header}:{admin:boolean;sele
  const q=useQuery({queryKey:['sales-materials',query],queryFn:()=>getSalesMaterials(query),placeholderData:keepPreviousData});
  const [form,setForm]=useState<SalesMaterialFormMode|null>(null),[preview,setPreview]=useState<SalesMaterial|null>(null),[error,setError]=useState(''),[pending,setPending]=useState('');
  const [collapsed,setCollapsed]=useState<ReadonlySet<string>>(new Set());
+ const [send,setSend]=useState<{material:SalesMaterial;channel:MaterialSendChannel}|null>(null),[remove,setRemove]=useState<SalesMaterial|null>(null);
+ const deletion=useMutation({mutationFn:postSalesMaterial,onSuccess:async(_data,input)=>{setRemove(null);toast.success('Material eliminado. Ya no aparece ni se puede mandar.');if(input.action==='delete')await qc.invalidateQueries({queryKey:['sales-materials']});}});
  const [view,setView]=useState<'grid'|'list'>(readView);
  useEffect(()=>{try{window.localStorage.setItem(VIEW_KEY,view)}catch{/* Storage is optional. */}},[view]);
  const lock=useRef(false);
@@ -94,7 +101,8 @@ export function SalesMaterialPanel({admin,selectedId,header}:{admin:boolean;sele
  const anchored=new Set<string>();
  const toggle=(key:string)=>setCollapsed(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;});
  const actions=admin?<>
-   <Button disabled={!!pending||!limits} disabledReason={pending?BUSY:'Esperá a que cargue el material.'} onClick={()=>setForm({type:'create'})}><Plus size={17} aria-hidden="true"/>Nuevo material</Button>
+   <Button variant="outline" asChild><Link to="/admin/settings?section=materialCategories"><Tags size={17} aria-hidden="true"/>Categorías</Link></Button>
+   <Button disabled={!!pending||!limits} disabledReason={pending?BUSY:'Esperá a que cargue el material.'} onClick={()=>setForm({type:'create'})}><Upload size={17} aria-hidden="true"/>Subir material</Button>
    {/* «Detener» is a separate button next to the (disabled) one that started the run, so a double click never stops it. */}
    {(backfilling||missingCovers.length>0)&&<Button variant="outline" disabled={!!pending} disabledReason={BUSY} onClick={()=>void generateMissingCovers()}><ImagePlus size={17} aria-hidden="true"/>Generar portadas faltantes ({missingCovers.length})</Button>}
    {backfilling&&<Button variant="outline" onClick={()=>backfill.current?.abort()}><Square size={15} aria-hidden="true"/>Detener</Button>}
@@ -103,18 +111,24 @@ export function SalesMaterialPanel({admin,selectedId,header}:{admin:boolean;sele
   {/* Owner request: search, filters and the view toggle stay pinned under the app header while the list scrolls. */}
   <div className={styles.stickyBar} data-testid="material-sticky-bar"><SalesMaterialFiltersBar admin={admin} categories={q.data?.categories??[]} verticals={q.data?.verticals??[]} value={filters} onChange={setFilters}/>
   <SegmentedControl className={styles.viewToggle} aria-label="Vista del material de venta" value={view} onChange={v=>setView(v as 'grid'|'list')} data={[{value:'grid',label:'Tarjetas'},{value:'list',label:'Lista'}]}/></div>
-  {limits&&!limits.storageConfigured&&<p className={styles.warning} role="note">Almacenamiento no configurado. Los archivos no se pueden subir ni abrir hasta que un administrador cargue las variables R2 en el servidor. Los enlaces externos siguen funcionando.</p>}
+  {limits&&!limits.storageConfigured&&<p className={styles.warning} role="note">{admin?'Almacenamiento no configurado. Los archivos no se pueden subir ni abrir hasta que un administrador cargue las variables R2 en el servidor. Los enlaces externos siguen funcionando.':'Por ahora los archivos no se pueden abrir. Los enlaces externos siguen funcionando.'}</p>}
   {pending&&<p role="status" className={styles.status}><Loader size="xs" aria-hidden="true"/>{pending}</p>}{error&&<p role="alert" className={styles.error}>{error}</p>}
   {q.isPending?<QueryLoadingNotice>Cargando material de venta…</QueryLoadingNotice>:!q.data?<QueryErrorNotice error={q.error!} onRetry={q.refetch} busy={q.isFetching} label="Reintentar material"/>:<>
    {q.error&&<QueryErrorNotice error={q.error} onRetry={q.refetch} busy={q.isFetching} label="Reintentar material"/>}
    {q.data.truncated&&<p className={styles.warning} role="note">Hay más material del que se muestra. Buscá por título o filtrá por categoría o tipo para encontrar el resto.</p>}
-   {materials.length===0?<CrmEmptyState>{filtered?<p>No hay material con esos filtros. Probá con otra búsqueda o categoría.</p>:<p>Todavía no hay material de venta.{admin?' Usá «Nuevo material» para subir el primero.':' Lo carga un administrador; si te falta alguno, pedíselo.'}</p>}</CrmEmptyState>:
-    <div className={styles.kindSections}>{(['deliverable','internal'] as const).filter(kind=>filters.status!=='deliverable'&&filters.status!=='internal'||filters.status===kind).map(kind=>{const sectionMaterials=materials.filter(m=>m.kind===kind);if(!sectionMaterials.length)return null;const sectionGroups=groupSalesMaterials({materials:sectionMaterials,categories:q.data.categories,onlyCategoryIds:filters.categoryIds});const title=kind==='deliverable'?'Entregables · para mandar a clientes':'Uso interno · solo para el equipo';return <section key={kind} className={styles.kindSection}><header><h2>{title}</h2><Badge variant={kind==='deliverable'?'success':'warning'}>{sectionMaterials.length}</Badge><p>{kind==='deliverable'?'Materiales que se pueden compartir con clientes.':'Materiales exclusivos del equipo; no se mandan a clientes.'}</p></header><div className={styles.groups}>{sectionGroups.map(g=>{const open=!collapsed.has(kind+g.key);const id='material-group-'+kind+'-'+g.key;return <section key={g.key} className={styles.group} aria-labelledby={id+'-title'}>
+   {materials.length===0?<CrmEmptyState>{filtered?<p>No hay material con esos filtros. Probá con otra búsqueda o categoría.</p>:<p>Todavía no hay material de venta.{admin?' Usá «Subir material» para subir el primero.':' Lo carga un administrador; si te falta alguno, pedíselo.'}</p>}</CrmEmptyState>:
+    <div className={styles.kindSections}>{(['deliverable','internal','social'] as const).filter(kind=>!['deliverable','internal','social'].includes(filters.status)||filters.status===kind).map(kind=>{const sectionMaterials=materials.filter(m=>m.kind===kind);if(!sectionMaterials.length)return null;const sectionGroups=groupSalesMaterials({materials:sectionMaterials,categories:q.data.categories,onlyCategoryIds:filters.categoryIds});const title=kind==='deliverable'?'Para mandar a los negocios':kind==='internal'?'Uso interno · no se manda':'Para tus redes · Solo para vos';return <section key={kind} className={styles.kindSection}><header><h2>{title}</h2><Badge variant={kind==='deliverable'?'success':kind==='social'?'secondary':'warning'}>{sectionMaterials.length}</Badge><p>{kind==='deliverable'?'Tocá «Mandar» para elegir el negocio y el canal.':kind==='internal'?'Materiales exclusivos del equipo; no se mandan a clientes.':'Descargá estas piezas y publicalas en tus estados de WhatsApp, tu Instagram o tus historias. No se mandan a los negocios.'}</p></header><div className={styles.groups}>{sectionGroups.map(g=>{const open=!collapsed.has(kind+g.key);const id='material-group-'+kind+'-'+g.key;return <section key={g.key} className={styles.group} aria-labelledby={id+'-title'}>
      <h2 id={id+'-title'} className={styles.groupTitle}><button type="button" aria-expanded={open} aria-controls={id} onClick={()=>toggle(kind+g.key)}><ChevronDown size={18} aria-hidden="true" data-open={open||undefined}/>{g.name}<Badge variant="secondary">{g.materials.length}</Badge></button></h2>
-     {open&&<div id={id} className={view==='grid'?styles.grid:styles.list}>{g.materials.map(m=>{const anchor=!anchored.has(m.id);anchored.add(m.id);return <SalesMaterialCard key={m.id} material={m} admin={admin} selected={m.id===selectedId} anchor={anchor} busy={!!pending} storageConfigured={q.data.limits.storageConfigured} view={view} onEdit={setForm} onArchive={m=>void toggleArchive(m)} onPreview={setPreview}/>})}</div>}
+     {open&&<div id={id} className={view==='grid'?styles.grid:styles.list}>{g.materials.map(m=>{const anchor=!anchored.has(m.id);anchored.add(m.id);return <SalesMaterialCard key={m.id} material={m} admin={admin} selected={m.id===selectedId} anchor={anchor} busy={!!pending} storageConfigured={q.data.limits.storageConfigured} view={view} onEdit={setForm} onArchive={m=>void toggleArchive(m)} onPreview={setPreview} onSend={(material,channel)=>setSend({material,channel})} onDelete={admin?setRemove:undefined}/>})}</div>}
     </section>})}</div></section>})}</div>}
   </>}
+  {q.data&&<p className={styles.meta}>Desde la ficha o la bandeja también podés mandar material: queda anotado en la historia del negocio.</p>}
   {preview&&<SalesMaterialPreview material={preview} onClose={()=>setPreview(null)}/>}
+  {send&&<PickBusinessComposer admin={admin} channel={send.channel} material={{id:send.material.id,title:send.material.title}} title="Mandar material" onClose={()=>setSend(null)}/>}
+  {remove&&<CrmDialog opened busy={deletion.isPending} onClose={()=>setRemove(null)} title="Eliminar material" description={`«${remove.title}» deja de aparecer para todos y no se puede volver a mandar. Los mensajes que ya lo incluyeron quedan en la historia.`}>
+   {deletion.error&&<p role="alert" className={dialogStyles.errorText}>{deletion.error.message}</p>}
+   <div className={dialogStyles.dialogFoot}><Button variant="outline" disabled={deletion.isPending} disabledReason={BUSY} onClick={()=>setRemove(null)}>Cancelar</Button><Button variant="destructive" disabled={deletion.isPending} disabledReason={BUSY} onClick={()=>deletion.mutate({action:'delete',id:remove.id,revision:remove.revision})}>{deletion.isPending?'Eliminando…':deletion.error?'Reintentar':'Eliminar'}</Button></div>
+  </CrmDialog>}
   {form&&limits&&q.data&&<SalesMaterialForm key={form.type+('material' in form?form.material.id:'')} mode={form} categories={q.data.categories} verticals={q.data.verticals??[]} limits={limits} onClose={()=>setForm(null)} onSaved={saved}/>}
  </section></>;
 }

@@ -25,12 +25,11 @@ describe('contact evidence',()=>{
   const predicate=contactEvidenceEventPredicate().compile(k).sql;
   expect(predicate).toContain('outcome IS NULL');expect(predicate).toContain("kind='inbound'");expect(predicate).not.toContain("kind='communication'");
  });
- it('builds a set based aggregate with linked and legacy activity rules',()=>{
+ it('builds the spec 111 last-contact aggregate without managements',()=>{
   const query=lastContactByAccountSql().compile(k);
-  expect(query.sql).toContain('UNION ALL');expect(query.sql).toContain('crm_communication_responses');
-  expect(query.sql).toContain("status IN ('pending_review','registered')");expect(query.sql).toContain('GROUP BY account_id');
-  expect(query.sql).toContain('i.is_automatic=false');expect(query.sql).toContain('outcome IS NULL');expect(query.sql).toContain('no_answer');
-  expect(query.sql).toContain('LEFT JOIN crm_messages');expect(query.sql).not.toContain('NOT EXISTS');expect(query.sql).not.toMatch(/SELECT[^)]*task_id\s*=\s*t\.id/is);
-  expect(query.sql).not.toContain('whatsapp_opened');
+  expect(query.sql).toContain('UNION ALL');expect(query.sql).toContain('GROUP BY account_id');
+  expect(query.sql).toContain('act.how IS NOT NULL');expect(query.sql).toContain("status NOT IN ('dismissed','voided')");
+  expect(query.parameters).toContainEqual(['manual_sent','accepted','delivery_confirmed','replied']);
+  expect(query.sql).not.toMatch(/\blead_id\b|\bleads\b/);expect(query.sql).not.toContain('crm_communication_responses');expect(query.sql).not.toContain('whatsapp_opened');
  });
 });

@@ -22,7 +22,7 @@ const templates=[{id:'1',name:'Presentación',channel:'whatsapp',purpose:'first_
 const history=(over:Record<string,unknown>={})=>({restrictions:[],activeRestrictions:[],recentMessages:[],recentContactHours:72,openManagements:[],...over});
 const html=()=>document.documentElement;
 const show=(props:Partial<React.ComponentProps<typeof ContactTemplateDialog>>={})=>render(<MantineProvider><MemoryRouter><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ContactTemplateDialog open channel="whatsapp" lead={null} general={{accountId:'5',purpose:'first_contact',otherPurpose:''}} templates={templates as never} onOpenChange={vi.fn()} {...props}/></QueryClientProvider></MemoryRouter></MantineProvider>);
-const summary=()=>screen.findByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002 · Sin gestión · Presentación \/ primer contacto/.test(el.textContent??''));
+const summary=()=>screen.findByText((_,el)=>el?.tagName==='P'&&/^Para: Ana · \+5493442000002 · Presentación \/ primer contacto/.test(el.textContent??''));
 const inCollapsed=(el:HTMLElement)=>!!el.closest('[hidden]');
 
 beforeAll(()=>{window.ResizeObserver=window.ResizeObserver||class{observe(){}unobserve(){}disconnect(){}};Element.prototype.scrollIntoView=Element.prototype.scrollIntoView||(()=>{});});
@@ -60,7 +60,9 @@ describe('ContactTemplateDialog · context in one line (owner review of spec 96)
   expect(screen.queryByRole('button',{name:'Cambiar'})).toBeNull();
  });
  it('starts expanded when several people can receive it and none is chosen',async()=>{
-  // Arrange & Act
+  // Arrange: no business phone and no primary person (smoke N17: otherwise the business or the primary is the default)
+  vi.mocked(getCommercialDetail).mockResolvedValue({account:{...account,telefono:null},contacts:contacts.map(c=>({...c,isPrimary:false})),opportunities:[],users:[],senderProfiles:[]} as never);
+  // Act
   show({pickers:<p>pickers here</p>});
   const select=await screen.findByLabelText('Destinatario');
   // Assert
@@ -90,6 +92,15 @@ describe('ContactTemplateDialog · context in one line (owner review of spec 96)
   // Assert
   expect(line.getAttribute('role')).toBe('status');
   expect(line.textContent).toMatch(/^Contacto reciente: Ana · .+ · WhatsApp · .+ · .+\. Revisalo antes de iniciar otro contacto\.$/);
+ });
+ it('warns about a contact logged with «Registrar comunicación» in the window, with «Vos» and no names',async()=>{
+  // Arrange
+  vi.mocked(getCommunication).mockResolvedValue(history({recentActivities:[{id:'7',how:'call',outcome:'talked',occurredAt:new Date(),contactIds:[],byViewer:true}]}) as never);
+  // Act
+  show({initialContactId:'21'});
+  const line=await screen.findByText((_,el)=>el?.tagName==='P'&&(el.textContent??'').startsWith('Contacto reciente:'));
+  // Assert
+  expect(line.textContent).toMatch(/^Contacto reciente: Vos registraste «Llamada · hablamos» el .+\. Revisalo antes de iniciar otro contacto\.$/);
  });
  it('puts the draft final button in the sticky footer, next to «Cerrar»',async()=>{
   // Arrange

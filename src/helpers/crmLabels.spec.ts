@@ -1,15 +1,7 @@
 import {describe,expect,it} from 'vitest';
-import {actorLabel,channelLabel,inboundMeta,inboundNoun,outcomeLabel,responseCategoryLabel,stageLabel,userLabel} from './crmLabels';
+import {actorLabel,channelLabel,inboundMeta,inboundNoun,outcomeLabel,responseCategoryLabel,userLabel} from './crmLabels';
 
 describe('crm labels',()=>{
- it('resolves stage keys of any type and passes legacy names through',()=>{
-  expect(stageLabel('provider:interested')).toBe('Interesado en participar');
-  expect(stageLabel('main:lost')).toBe('Cerrada perdida');
-  expect(stageLabel('accompaniment:working')).toBe('Trabajando en la ficha');
-  expect(stageLabel('Prospecto')).toBe('Prospecto');
-  expect(stageLabel(null)).toBe('Sin etapa');
- });
-
  it('labels channels and response categories without raw keys',()=>{
   expect(channelLabel('whatsapp')).toBe('WhatsApp');
   expect(channelLabel('call')).toBe('Llamada');
@@ -40,6 +32,9 @@ describe('crm labels',()=>{
   expect(userLabel(users,'mail.name@example.test')).toBe('Otra persona del equipo');
   expect(actorLabel('Sistema')).toBe('Automático');
   expect(actorLabel('SISTEMA')).toBe('Automático');
+  // Smoke M6: the current user's own action reads «Vos» even without the users list.
+  expect(actorLabel('Ana@Example.com',[],'ana@example.com')).toBe('Vos');
+  expect(actorLabel('otra@example.com',[],'ana@example.com')).not.toBe('Vos');
   expect(actorLabel('mail.name@example.test',users)).toBe('Otra persona del equipo');
   expect(actorLabel(null)).toBe('Automático');
   expect(actorLabel('  ')).toBe('Automático');

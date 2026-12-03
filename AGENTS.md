@@ -51,9 +51,9 @@ Integration suites (`scripts/test-*.ts|mjs`) mutate the database and several rep
 
 ### Domain model you must not blur
 
-- Business (`crm_accounts`), person (`crm_contacts`) and management (`leads`) are different entities. `leads` is the legacy **physical** table name for managements; many endpoints keep the `leads_` prefix for compatibility. Creating or importing a business never creates managements, tasks or conversations.
-- The Businesses list is a projection (`src/helpers/businessTable.ts`, `leads_GET`). Never route a write meant for a management onto an account (or the reverse) because IDs happen to match.
-- Opening a channel, saving a draft or moving a stage is NOT evidence of contact, reply, acceptance, payment or delivery. Do not infer those states.
+- Business (`crm_accounts`) and person (`crm_contacts`) are the only commercial entities. Managements (`leads`), stages and results no longer exist (spec 111, migrations 067–074); `/_api/leads*` keep the old prefix only as URLs. Creating or importing a business never creates tasks or conversations.
+- The business status (`new`, `contacted`, `interested`, `sold_pending`, `client`, `not_interested`) is the single source of truth; `is_client` follows it. It changes through «Registrar comunicación», a manual change, or the admin confirming a sale. Verified (`verified_at`) and «No contactar» are marks, not statuses.
+- Opening a channel, saving a draft or sending material is NOT evidence of contact, reply, acceptance, payment or delivery. Do not infer those states.
 - Server-side permission checks and "Do not contact" restrictions are mandatory on every write path. Read access to a business grants nothing else.
 - Dates: a business day in Argentina is not a UTC instant. Use the helpers in `crmDates.tsx`.
 - Search is accent-insensitive but keeps ñ ≠ n. Catalog fields and options compare exactly.
@@ -87,8 +87,8 @@ Do not run two agents on the same working tree. Use separate branches/worktrees 
 
 ## Safety: data, secrets, production
 
-- **Production data is off limits.** No agent writes to the production database: no cleanup, merge, reassignment, recovery, import or seed. A UI or code task never authorizes data writes. Data operations need a scope the owner approved for that specific operation and a reviewed runbook (`docs/management-cleanup-runbook.md`, `docs/business-metadata-recovery.md`). There is no agent DB connection to production; do not claim or invent one.
-- The October cleanup and the 2026-10-10 recovery were already applied by the operator. Never re-run them, and never use the legacy importers (`db:import`, `scripts/migrate-floot-snapshot.mjs`, `db:recover:businesses`) to recreate deleted managements.
+- **Production data is off limits.** No agent writes to the production database: no cleanup, merge, reassignment, recovery, import or seed. A UI or code task never authorizes data writes. Data operations need a scope the owner approved for that specific operation and a reviewed runbook (`docs/spec111-runbook-datos-produccion.md`; historical: `docs/management-cleanup-runbook.md`, `docs/business-metadata-recovery.md`). There is no agent DB connection to production; do not claim or invent one.
+- The October cleanup and the 2026-10-10 recovery were already applied by the operator; their scripts were removed with spec 111. The spec 111 production data step (`scripts/spec111-reset-production-data.mjs`, runbook `docs/spec111-runbook-datos-produccion.md`) is run only by the operator with the owner's written OK, never by an agent.
 - `CRM_TEST_DATABASE=1` is a self-declaration, not a guard: the scripts do not check where `DATABASE_URL` points. Before any seed or `test:*`, confirm the exported `DATABASE_URL` is a local disposable database.
 - **Migrations are immutable once applied.** Editing an applied file breaks its checksum. Always add a new numbered migration. Applying migrations does not run cleanups or recoveries.
 - **A merge to `main` is a deploy.** Production runs on Coolify, which auto-deploys every push to `main` (confirmed by the owner on 2026-10-30). Merges to `staging` deploy nothing. `deploy-vps.yml` is `workflow_dispatch` only; never trigger it. Migrations pending in `main` run at container start (`scripts/migrate.mjs` in the Dockerfile CMD).

@@ -1,4 +1,3 @@
-import {managementStageByKey} from './businessManagement';
 import {contactOutcomes,purposeOutcomeLabels} from './workOutcomes';
 
 /**
@@ -7,12 +6,6 @@ import {contactOutcomes,purposeOutcomeLabels} from './workOutcomes';
  */
 
 const has=<T extends object>(map:T,key:string):key is Extract<keyof T,string>=>Object.hasOwn(map,key);
-
-/** Stage label from a catalog key (`provider:interested`, `main:lost`) whatever the management type; legacy stage names pass through. */
-export const stageLabel=(nameOrKey:string|null|undefined):string=>!nameOrKey?'Sin etapa':managementStageByKey(nameOrKey)?.label??nameOrKey;
-
-/** Spec 103 B1: a management for the user script carries the readable stage in `stage` (installed scripts only display it) and the key in `stageKey`. */
-export const labeledStage=<T extends {stage:string}>(lead:T):Omit<T,'stage'>&{stage:string;stageKey:string}=>({...lead,stage:stageLabel(lead.stage),stageKey:lead.stage});
 
 /** Union of work activity channels and communication channels. */
 export const channelLabels={phone:'Teléfono',call:'Llamada',whatsapp:'WhatsApp',email:'Email',social:'Red social',presencial:'Presencial',videollamada:'Videollamada',other:'Otro'} as const;
@@ -42,9 +35,11 @@ export const userLabel=(users:readonly LabelUser[]|null|undefined,email:string|n
  * Who did something. Pass the stored actor email (e.g. `actorEmail`), not a server-composed name, so it can be resolved with `userLabel`.
  * No actor, or the legacy "Sistema" placeholder (any case) → "Automático"; an email → `userLabel`; any other name passes through.
  */
-export const actorLabel=(actor:string|null|undefined,users?:readonly LabelUser[]|null):string=>{
+export const actorLabel=(actor:string|null|undefined,users?:readonly LabelUser[]|null,currentEmail?:string|null):string=>{
  const value=actor?.trim();
  if(!value||value.toLowerCase()==='sistema')return 'Automático';
+ // Smoke M6: a seller cannot read the users list, so her own actions must not fall to «Otra persona del equipo».
+ if(currentEmail&&value.toLowerCase()===currentEmail.trim().toLowerCase())return 'Vos';
  return value.includes('@')?userLabel(users,value):value;
 };
 

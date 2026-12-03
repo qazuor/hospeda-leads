@@ -1,36 +1,44 @@
 import {sql} from 'kysely';
-import superjson from 'superjson';
 import {db} from '../helpers/db';
 import {getServerUserSession} from '../helpers/getServerUserSession';
-import {NotAuthenticatedError} from '../helpers/getSetServerSession';
-import {searchSql,multiFieldSearchSql,idSetSearchSql} from '../helpers/searchSql';
-import {searchQuery,type SearchResult} from './search.schema';
-const response=(value:unknown,status=200)=>new Response(superjson.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
-/** Ctrl+K Gestiones match over `leads l JOIN crm_accounts a`: the words of multiFieldSearchSql(['l.opportunity_name','l.service_interest','l.nombre','a.nombre','a.ciudad'],q), read per table (id sets) so each trigram index applies. */
-export const managementPaletteSearchSql=(q:string)=>idSetSearchSql([{key:'l.id',from:sql`leads s`,id:'s.id',columns:['s.opportunity_name','s.service_interest','s.nombre']},{key:'l.account_id',from:sql`crm_accounts s`,id:'s.id',columns:['s.nombre','s.ciudad']}],q);
+import {idSetSearchSql} from '../helpers/searchSql';
+import {businessCode} from '../helpers/businessWorkflow';
+import {businessCodeQuery,taskSummary} from '../helpers/commandSearch';
+import {localDay} from '../helpers/workDates';
+import type {BusinessStatus} from '../helpers/businessStatus';
+import {errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
+import {searchQuery,type SearchResponse} from './search.schema';
+
+/** Palette limit (§Ctrl+K: «hasta 8»). */
+const LIMIT=8;
+
+/**
+ * Ctrl+K business match over the alias `a`: business name, city, email, phones and Instagram, active people (name, phone, email) and
+ * live notes (`crm_account_notes`). One id set per table so each trigram index of migrations 032/070 applies; accent-insensitive, ñ ≠ n.
+ */
+export const paletteBusinessSearchSql=(q:string)=>idSetSearchSql([
+ {key:'a.id',from:sql`crm_accounts s`,id:'s.id',columns:['s.nombre','s.ciudad','s.email'],phoneColumns:['s.telefono','s.whatsapp'],instagramColumns:['s.perfil_instagram']},
+ {key:'a.id',from:sql`crm_contacts s`,id:'s.account_id',where:sql<boolean>`s.deleted_at IS NULL`,columns:['s.name','s.email'],phoneColumns:['s.phone']},
+ {key:'a.id',from:sql`crm_account_notes s`,id:'s.account_id',where:sql<boolean>`s.deleted_at IS NULL`,columns:['s.body']},
+],q);
+
+/** GET /_api/search */
 export async function get(request:Request){
  try{
   const {user}=await getServerUserSession(request);
-  const {q}=searchQuery.parse(Object.fromEntries(new URL(request.url).searchParams));
-  // All entities use the same active-account scope. No file contents or binary data are returned.
-  const accounts=sql`a.deleted_at IS NULL AND a.archived_at IS NULL AND a.merged_into_id IS NULL`;
-  // The Negocios group mirrors assertAccountViewable: admins see any archived (non-trashed, non-merged) business, a seller only her own archived ones. They show "· Archivado".
-  const ownOrActive=sql`a.deleted_at IS NULL AND a.merged_into_id IS NULL AND (a.archived_at IS NULL OR ${user.role==='admin'} OR a.assigned_user_email=${user.email})`;
-  const queries=[
-   sql<SearchResult>`SELECT 'business:'||a.id AS id,'Negocios' AS kind,a.nombre AS label,CASE WHEN a.archived_at IS NULL THEN coalesce(a.ciudad,'') ELSE concat_ws(' · ',nullif(a.ciudad,''),'Archivado') END AS description,'/accounts/'||a.id AS url FROM crm_accounts a WHERE ${ownOrActive} AND ${multiFieldSearchSql(['a.nombre','a.email','a.telefono','a.ciudad'],q,{phoneColumns:['a.telefono','a.whatsapp'],instagramColumns:['a.perfil_instagram']})} ORDER BY a.nombre,a.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'lead:'||l.id AS id,'Gestiones' AS kind,coalesce(l.opportunity_name,l.nombre) AS label,a.nombre AS description,'/sales/'||l.id AS url FROM leads l JOIN crm_accounts a ON a.id=l.account_id WHERE ${accounts} AND l.deleted_at IS NULL AND ${managementPaletteSearchSql(q)} ORDER BY l.updated_at DESC,l.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'contact:'||c.id AS id,'Contactos' AS kind,c.name AS label,a.nombre AS description,'/accounts/'||a.id||'?section=contacts&contactId='||c.id AS url FROM crm_contacts c JOIN crm_accounts a ON a.id=c.account_id WHERE ${accounts} AND c.deleted_at IS NULL AND ${multiFieldSearchSql(['c.name','c.email','c.phone'],q,{phoneColumns:['c.phone']})} ORDER BY c.name,c.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'note:'||n.id AS id,'Notas' AS kind,left(regexp_replace(n.note,'<[^>]*>','','g'),120) AS label,a.nombre||' · '||coalesce(l.opportunity_name,'Gestión') AS description,'/sales/'||l.id AS url FROM lead_notes n JOIN leads l ON l.id=n.lead_id JOIN crm_accounts a ON a.id=l.account_id WHERE ${accounts} AND l.deleted_at IS NULL AND ${searchSql('n.note',q)} ORDER BY n.created_at DESC,n.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'business-note:'||a.id AS id,'Notas' AS kind,left(a.business_notes,120) AS label,a.nombre AS description,'/accounts/'||a.id AS url FROM crm_accounts a WHERE ${accounts} AND ${searchSql('a.business_notes',q)} ORDER BY a.updated_at DESC,a.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'task:'||t.id AS id,'Pendientes' AS kind,t.title AS label,a.nombre AS description,'/accounts/'||a.id||'?section=work&taskId='||t.id AS url FROM crm_tasks t JOIN crm_accounts a ON a.id=t.account_id LEFT JOIN leads l ON l.id=t.lead_id WHERE ${accounts} AND t.deleted_at IS NULL AND t.status='pending' AND (t.lead_id IS NULL OR l.deleted_at IS NULL) AND (${user.role==='admin'} OR t.assigned_user_email=${user.email}) AND (${searchSql('t.title',q)} OR ${searchSql('t.description',q)}) ORDER BY t.due_date,t.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'file:'||d.id AS id,'Archivos' AS kind,d.title AS label,a.nombre AS description,'/accounts/'||a.id||'?section=documents' AS url FROM crm_documents d LEFT JOIN crm_accounts a ON a.id=d.account_id LEFT JOIN leads l ON l.id=d.lead_id WHERE d.deleted_at IS NULL AND d.account_id IS NOT NULL AND ${accounts} AND (d.lead_id IS NULL OR l.deleted_at IS NULL) AND (${user.role==='admin'} OR d.owner_email=${user.email} OR d.library AND d.status='approved' OR NOT d.library AND d.account_id IS NOT NULL) AND (${searchSql('d.title',q)} OR EXISTS(SELECT 1 FROM crm_document_versions v WHERE v.document_id=d.id AND (${user.role==='admin'} OR d.owner_email=${user.email} OR NOT d.library OR d.status<>'approved' OR v.approved_at IS NOT NULL) AND ${searchSql('v.file_name',q)})) ORDER BY d.updated_at DESC,d.id LIMIT 8`,
-   // Sales material (spec 89): every authenticated user reads active material; the old library rows (no account) are no longer searched.
-   sql<SearchResult>`SELECT 'sales-material:'||m.id AS id,'Material de venta' AS kind,m.title AS label,CASE m.kind WHEN 'internal' THEN 'Interno · solo para vendedores' ELSE 'Entregable' END AS description,'/sales-material?material='||m.id AS url FROM crm_sales_materials m WHERE m.status='active' AND (${searchSql('m.title',q)} OR ${searchSql('m.description',q)}) ORDER BY m.updated_at DESC,m.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'message:'||m.id AS id,'Mensajes' AS kind,coalesce(nullif(m.subject,''),left(m.body,100),'Mensaje') AS label,a.nombre AS description,'/accounts/'||a.id||'?section=history' AS url FROM crm_messages m JOIN crm_accounts a ON a.id=m.account_id LEFT JOIN leads l ON l.id=m.lead_id WHERE ${accounts} AND (m.lead_id IS NULL OR l.deleted_at IS NULL) AND m.status NOT IN ('draft','cancelled','voided') AND (${searchSql('m.subject',q)} OR ${searchSql('m.body',q)}) ORDER BY m.created_at DESC,m.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'activity:'||t.id AS id,'Actividades' AS kind,t.title AS label,a.nombre AS description,'/accounts/'||a.id||'?section=history' AS url FROM crm_activities t JOIN crm_accounts a ON a.id=t.account_id LEFT JOIN leads l ON l.id=t.lead_id WHERE ${accounts} AND t.deleted_at IS NULL AND (t.lead_id IS NULL OR l.deleted_at IS NULL) AND (${searchSql('t.title',q)} OR ${searchSql('t.notes',q)} OR ${searchSql('t.result',q)}) ORDER BY t.occurred_at DESC,t.id LIMIT 8`,
-   sql<SearchResult>`SELECT 'template:'||t.id AS id,'Modelos de mensajes' AS kind,t.name AS label,t.channel AS description,'/templates' AS url FROM message_templates t WHERE ${user.role==='admin'} AND t.active AND (${searchSql('t.name',q)} OR ${searchSql('t.body',q)} OR ${searchSql('t.subject',q)}) ORDER BY t.name,t.id LIMIT 8`
-  ];
-  const results=await Promise.all(queries.map(query=>query.execute(db)));
-  return response({results:results.flatMap(result=>result.rows)});
- }catch(error){return response({error:error instanceof NotAuthenticatedError?'Iniciá sesión para buscar.':'No se pudo completar la búsqueda.'},error instanceof NotAuthenticatedError?401:400);}
+  const {q}=searchQuery.parse(queryParams(request));
+  const code=businessCodeQuery({q}),today=localDay();
+  // Same visibility as «Ver ficha»: a seller only her own businesses (also archived, shown as such); admins every non-trashed, non-merged one.
+  const scope=user.role==='admin'?sql<boolean>`true`:sql<boolean>`a.assigned_user_email=${user.email}`;
+  const match=code?sql<boolean>`(a.id=${code}::bigint OR ${paletteBusinessSearchSql(q)})`:paletteBusinessSearchSql(q);
+  const rows=(await sql<{id:string;name:string;city:string|null;rubro:string|null;status:BusinessStatus;archived:boolean;doNotContact:boolean;pendingTasks:number;nextTaskDate:string|null}>`
+   SELECT a.id::text AS id,a.nombre AS name,a.ciudad AS city,a.tipo AS rubro,a.status,a.archived_at IS NOT NULL AS archived,a.do_not_contact AS "doNotContact",
+    coalesce(t.pending,0)::int AS "pendingTasks",t.next_due::text AS "nextTaskDate"
+   FROM crm_accounts a
+   LEFT JOIN LATERAL (SELECT count(*) AS pending,min(due_date) AS next_due FROM crm_tasks WHERE account_id=a.id AND status='pending' AND deleted_at IS NULL) t ON true
+   WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND ${scope} AND ${match}
+   ORDER BY ${code?sql`(a.id=${code}::bigint) DESC,`:sql``}(a.archived_at IS NOT NULL),a.nombre,a.id LIMIT ${LIMIT}`.execute(db)).rows;
+  const out:SearchResponse={businesses:rows.map(row=>({...row,code:businessCode(row.id),taskSummary:taskSummary({pendingTasks:row.pendingTasks,nextTaskDate:row.nextTaskDate,today}),url:`/accounts/${row.id}`}))};
+  return jsonResponse(out);
+ }catch(error){return errorJson(error);}
 }
