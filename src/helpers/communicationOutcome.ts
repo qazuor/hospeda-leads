@@ -147,10 +147,13 @@ export function communicationSummary({plan}:{plan:CommunicationPlan}):string {
  return plan.task?`${head} y te agendamos “${plan.task.title}” para el ${formatTaskDay({day:plan.task.dueDate})}.`:`${head}.`;
 }
 
-/** Info shown in step 3 for Vendido. */
-export function soldInfo({today=localDay()}:{today?:string}={}):string {
- return `Queda como Cliente cuando un admin lo confirme. Te creamos la tarea “Preguntarle cómo le va” para el ${formatTaskDay({day:addDays(today,SOLD_FOLLOWUP_DAYS)})}.`;
+/** Info shown in step 3 for Vendido. The follow-up task is told once, by the live summary below (smoke 2: it was repeated). */
+export function soldInfo():string {
+ return 'Queda como Cliente cuando un admin lo confirme.';
 }
+
+/** What the admin's sale rejection does with the seller's next step (`decideSale`): an existing «Volver a contactar» moves, else a new task. */
+export const SALE_REJECTED_RETAKE_HINT=`Si la vendedora ya tiene una tarea «Volver a contactar» pendiente en este negocio, la pasamos a ese día con tu motivo; si no, le dejamos la tarea «${SALE_REJECTED_RETAKE_TITLE}».`;
 
 /** Step 1 default: the channel the dialog was opened from (WhatsApp chat/button, Llamar); none from the general button. */
 export function defaultHow({openedFrom,phoneless=false,instagram=false}:{openedFrom:'whatsapp'|'call'|'general';/** The business has no phone (Instagram or email only): «Otro» starts selected (smoke N16). */phoneless?:boolean;/** It has Instagram: with no phone, Instagram starts selected instead of «Otro» (owner decision N16). */instagram?:boolean}):CommunicationHow|null {

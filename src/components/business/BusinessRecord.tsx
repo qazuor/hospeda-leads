@@ -26,6 +26,8 @@ import { BusinessTasksPanel, businessTasksKey, loadBusinessTasks, useCompleteTas
 import { BusinessTaskDialog, CallDialog, PostponeTaskDialog, ReasonDialog, callablePhones } from './BusinessRecordDialogs';
 import { ChannelButtons, NextTask, RecordActionsMenu, RecordBanners, RecordFlags, RecordPrimaryActions, type RecordMenuActions } from './BusinessRecordParts';
 import { BusinessMobileRecord } from './BusinessMobileRecord';
+import { BusinessAccessRequest, businessAccessCode } from './BusinessAccessRequest';
+import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
 
 type Dialog =
@@ -83,6 +85,8 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   }, [detail, params, setParams, openChannel]);
   const onTimelineLoaded = React.useCallback((items: TimelineItem[]) => setDncDay(findDncSince({ items })), []);
   if (!detail && query.isPending) return <main className={styles.page}><QueryLoadingNotice>Cargando negocio…</QueryLoadingNotice></main>;
+  const accessCode = !detail && !admin ? businessAccessCode({ error: query.error }) : null;
+  if (!detail && accessCode) return <main className={styles.page}><BusinessAccessRequest accountId={accountId} code={accessCode}/></main>;
   if (!detail) return <main className={styles.page}><QueryErrorNotice error={query.error!} onRetry={() => void query.refetch()} busy={query.isFetching} label="Reintentar negocio"/></main>;
   const { account } = detail;
   const id = String(account.id);
@@ -135,7 +139,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   if (phone) return <>{<BusinessMobileRecord model={model}/>}{dialogs}</>;
   const subtitle = [account.ciudad, ...account.classifications.slice(0, 1).flatMap(c => [c.tipo, c.subtipo]).filter(Boolean)].filter(Boolean).join(' · ');
   return <main className={styles.page}>
-    <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>Mis negocios</Link>
+    <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>{admin ? VOCAB.businesses : VOCAB.myBusinesses}</Link>
     <section className={styles.head}>
       <div className={styles.headTop}>
         <div className={styles.headTitle}>

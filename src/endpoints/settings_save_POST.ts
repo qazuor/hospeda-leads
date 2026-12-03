@@ -9,6 +9,7 @@ import { getServerUserSession } from "../helpers/getServerUserSession";
 import { schema, type OutputType } from "./settings_save_POST.schema";
 import { validateMessageVariables } from "../helpers/messageVariables";
 import {errorResponse} from '../helpers/errorResponse';
+import {invitationFailureMessage,type InvitationAction} from '../helpers/invitationEmail';
 import {parseBody} from '../helpers/parseBody';
 import {validateTemplateMaterials} from '../helpers/templateMaterialService';
 import {findCityRow} from '../helpers/catalogCity';
@@ -133,7 +134,8 @@ const sendInvitationEmail=async({
   }
 };
 
-const createAndSendInvitation=async(userId:number,email:string,requestedByName:string)=>{
+/** The invitation email failed: the technical detail goes to the server log only; the admin reads `invitationFailureMessage` (smoke 2). */
+const createAndSendInvitation=async(userId:number,email:string,requestedByName:string,action:InvitationAction)=>{
   const token=randomBytes(32).toString("hex");
   const hash=createHash("sha256").update(token).digest("hex");
   const key=INVITE_PREFIX+hash;
@@ -149,7 +151,8 @@ const createAndSendInvitation=async(userId:number,email:string,requestedByName:s
     await deleteInvitationsForUser(userId,key);
   }catch(error){
     await db.deleteFrom("appSettings").where("key","=",key).execute();
-    throw error;
+    console.error(JSON.stringify({event:'invitation_email_failed',userId,action,detail:error instanceof Error?error.message:String(error)}));
+    throw new Error(invitationFailureMessage({action}));
   }
 };
 
@@ -267,7 +270,7 @@ export async function handle(request:Request){
       await db.insertInto("authorizedEmails").values({email,displayName:email,active:true})
         .onConflict(oc=>oc.column("email").doUpdateSet({active:true})).execute();
 
-      await createAndSendInvitation(userId,email,user.displayName);
+      await createAndSendInvitation(userId,email,user.displayName,'invite');
     }
 
     if(input.action==="resendUserInvite"){
@@ -281,7 +284,7 @@ export async function handle(request:Request){
       if(target.passwordId){
         return new Response(superjson.stringify({error:"Ese usuario ya terminó de crear su acceso."}),{status:409});
       }
-      await createAndSendInvitation(target.id,target.email,user.displayName);
+      await createAndSendInvitation(target.id,target.email,user.displayName,'resend');
     }
 
     if(input.action==="setUserRole"){
@@ -392,7 +395,7 @@ export async function handle(request:Request){
       if(!target.deactivatedAt)return new Response(superjson.stringify({error:'El usuario ya está activo.'}),{status:409});
       // Deactivation deleted pending invitations; a passwordless user gets a fresh one BEFORE the allowlist reopens, so self-registration without the invite link stays blocked.
       const hasPassword=!!await db.selectFrom('userPasswords').select('id').where('userId','=',target.id).executeTakeFirst();
-      if(!hasPassword)await createAndSendInvitation(target.id,target.email,user.displayName);
+      if(!hasPassword)await createAndSendInvitation(target.id,target.email,user.displayName,'reactivate');
       await db.transaction().execute(async trx=>{
         await trx.updateTable('users').set({deactivatedAt:null,updatedAt:new Date()}).where('id','=',target.id).execute();
         await trx.insertInto('authorizedEmails').values({email:target.email,displayName:target.displayName,active:true}).onConflict(oc=>oc.column('email').doUpdateSet({active:true,displayName:target.displayName})).execute();

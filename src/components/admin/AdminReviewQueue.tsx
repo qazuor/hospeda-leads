@@ -13,6 +13,7 @@ import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { shortDay } from '../../helpers/businessRecord';
 import { localDay } from '../../helpers/workDates';
 import { nextBusinessDay } from '../../helpers/crmDates';
+import { SALE_REJECTED_RETAKE_HINT } from '../../helpers/communicationOutcome';
 import { CrmDateInput } from '../ui/CrmDateInput';
 import { pluralWord } from '../../content/vocabulary';
 import dialogStyles from '../business/Business.module.css';
@@ -32,8 +33,8 @@ export function reviewCardText({ item }: { item: ReviewItem }): { title: string;
   if (item.kind === 'sale') return { title: 'Venta por confirmar', detail: `${item.sellerName} la marcó como vendida el ${shortDay({ day: localDay(new Date(item.soldAt)) }).toLowerCase()}${item.rubro ? ` · ${item.rubro}` : ''}` };
   if (item.kind === 'request' && item.requestKind === 'new_business' && !item.newBusiness) return { title: 'Pedido de alta', detail: `${item.requesterName} pidió crear otro negocio, pero el pedido no tiene datos válidos. Rechazalo y pedile que lo vuelva a cargar.` };
   if (item.kind === 'request' && item.newBusiness) {
-    const { nombre, ciudad, rubro, telefono, perfilInstagram, reason } = item.newBusiness;
-    return { title: 'Pedido de alta', detail: `${item.requesterName} pide crear «${nombre}» (${[ciudad, rubro, telefono, perfilInstagram].filter(Boolean).join(' · ')}): dice que es otro negocio, distinto de este${item.ownerName ? ` (lo tiene ${item.ownerName})` : ''}${reason ? `. Por qué: «${reason}»` : ''}` };
+    const { nombre, ciudad, rubro, whatsapp, telefono, perfilInstagram, reason } = item.newBusiness;
+    return { title: 'Pedido de alta', detail: `${item.requesterName} pide crear «${nombre}» (${[ciudad, rubro, whatsapp ? `WhatsApp ${whatsapp}` : null, telefono ? `Fijo ${telefono}` : null, perfilInstagram].filter(Boolean).join(' · ')}): dice que es otro negocio, distinto de este${item.ownerName ? ` (lo tiene ${item.ownerName})` : ''}${reason ? `. Por qué: «${reason}»` : ''}` };
   }
   if (item.kind === 'request') {
     const owner = item.ownerName ? `hoy lo tiene ${item.ownerName}${item.lastContactDays === null ? ', sin contactos' : ` (último contacto hace ${item.lastContactDays} ${pluralWord(item.lastContactDays, 'día', 'días')})`}` : 'hoy no tiene responsable';
@@ -81,7 +82,7 @@ export function AdminReviewQueue() {
           <div className={styles.reviewActions}>
             {item.kind === 'sale' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_sale', title: 'Rechazar venta', label: 'Motivo (lo ve la vendedora)', min: 3, confirm: 'Rechazar venta' })}>Rechazar</Button>
-              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => { save.reset(); setCancelTasks(item); }}>Cancelar sus tareas</Button>
+              <Button variant="outline" disabled={off || item.openTasks === 0} disabledReason={off ? BUSY : 'No tiene tareas de contacto pendientes para cancelar.'} onClick={() => { save.reset(); setCancelTasks(item); }}>Cancelar sus tareas</Button>
               <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'confirm_sale', saleId: item.saleId })}>{busy ? 'Confirmando…' : 'Confirmar venta'}</Button></>}
             {item.kind === 'request' && item.requestKind !== 'new_business' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_request', title: 'Rechazar pedido', label: 'Motivo (opcional, lo ve quien lo pidió)', min: 0, confirm: 'Rechazar pedido' })}>Rechazar</Button>
@@ -94,13 +95,13 @@ export function AdminReviewQueue() {
             {item.kind === 'referral' && <Button asChild variant="outline"><Link to={`/accounts/${item.account.id}`}>Abrir negocio</Link></Button>}
             {item.kind === 'not_exists' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'report_dismiss', reportId: item.reportId })}>Sí existe</Button>
-              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'report_trash', title: 'Mandar a la papelera', label: 'Motivo', min: 3, confirm: 'Mandar a la papelera' })}>Papelera</Button>
+              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'report_trash', title: 'Mandar a la Papelera', label: 'Motivo', min: 3, confirm: 'Mandar a la Papelera' })}>Papelera</Button>
               <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'report_archive', reportId: item.reportId })}>{busy ? 'Archivando…' : 'Archivar'}</Button></>}
           </div>
         </li>; })}</ul>}
     {reason && <CrmDialog opened busy={save.isPending} onClose={() => setReason(null)} title={reason.title} description={`${reason.item.account.name} ${reason.item.account.code}`}>
       <label className={styles.reasonField}>{reason.label}<Textarea value={text} maxLength={500} rows={3} disabled={save.isPending} onChange={e => setText(e.target.value)}/></label>
-      {reason.action === 'reject_sale' && <label className={styles.reasonField}>¿Cuándo retomar?<CrmDateInput value={retakeOn} min={today} onValueChange={setRetakeOn} disabled={save.isPending} required/><small>Le dejamos a la vendedora la tarea «Retomar: el admin rechazó la venta» con tu motivo.</small></label>}
+      {reason.action === 'reject_sale' && <label className={styles.reasonField}>¿Cuándo retomar?<CrmDateInput value={retakeOn} min={today} onValueChange={setRetakeOn} disabled={save.isPending} required/><small>{SALE_REJECTED_RETAKE_HINT}</small></label>}
       {save.error && <p role="alert" className={styles.error}>{save.error.message}</p>}
       {blocked && <p className={styles.muted}>{blocked}</p>}
       <div className={dialogStyles.dialogFoot}>

@@ -71,6 +71,18 @@ try{
  const born=fresh.find(item=>item.kind==='business_created');
  assert.ok(born&&born.kind==='business_created');assert.equal(born.actorName,null,'the seller does not see the admin who created it');
 
+ // Smoke 2: an «Editar» of the data shows in Historia with the field labels; a postponed task keeps its original date in «Tarea creada».
+ await post(seller,commercial,{action:'account_save',id:created.id,nombre:(await db.selectFrom('crmAccounts').select('nombre').where('id','=',created.id).executeTakeFirstOrThrow()).nombre,telefono:'03447 421100',perfilInstagram:'alta.hotel'},'edit data');
+ const edited=expectStatus(await read(seller,created.id),200,'edited timeline').items.find((item):item is Extract<TimelineItem,{kind:'data_updated'}>=>item.kind==='data_updated');
+ assert.deepEqual([edited?.fields,edited?.actorName],[['telefono','perfilInstagram'],'Marta Vendedora']);
+ await post(seller,communicate,{accountId:created.id,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}},'follow-up task');
+ const task=await db.selectFrom('crmTasks').select(['id','dueDate']).where('accountId','=',created.id).where('status','=','pending').where('origin','=','automatic').executeTakeFirstOrThrow();
+ const original=String((await sql<{d:string}>`SELECT due_date::text AS d FROM crm_tasks WHERE id=${task.id}`.execute(db)).rows[0]!.d);
+ await sql`INSERT INTO crm_task_postponements(task_id,account_id,from_date,to_date,reason_code,actor_email) VALUES(${task.id},${created.id},${original}::date,${original}::date+3,'no_answer',${seller.email})`.execute(db);
+ await sql`UPDATE crm_tasks SET due_date=due_date+3 WHERE id=${task.id}`.execute(db);
+ const createdTask=expectStatus(await read(seller,created.id),200,'postponed timeline').items.find((item):item is Extract<TimelineItem,{kind:'task_created'}>=>item.kind==='task_created'&&item.taskId===String(task.id));
+ assert.equal(createdTask?.dueDate,original,'«Tarea creada» shows the original due date');
+
  // Unknown business 404; schema errors 400.
  expectStatus(await read(admin,'999999999'),404,'missing');
  expectStatus(await read(admin,account,{limit:'500'}),400,'limit');

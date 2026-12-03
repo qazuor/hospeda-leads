@@ -16,7 +16,7 @@ test('seller can read a colleague business without editing or administrative con
  await expect(page.getByRole('region',{name:'Datos',exact:true}).getByRole('button',{name:'Editar',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Marcar como verificado',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Más acciones',exact:true}).click();const menu=page.getByRole('menu');
- for(const name of ['Archivar','Mandar a la papelera','Avisar que no existe'])await expect(menu.getByRole('menuitem',{name,exact:true})).toHaveCount(0);await page.keyboard.press('Escape');
+ for(const name of ['Archivar','Mandar a la Papelera','Avisar que no existe'])await expect(menu.getByRole('menuitem',{name,exact:true})).toHaveCount(0);await page.keyboard.press('Escape');
  // Sellers get no «Administración» entry.
  const nav=page.getByRole('navigation',{name:'Navegación principal'});for(const name of ['Inicio','Mis negocios','Mis tareas','Bandeja','Material','Ayuda'])await expect(nav.getByRole('link',{name,exact:true})).toBeVisible();
  await expect(nav.getByRole('link',{name:/^Administración/})).toHaveCount(0);

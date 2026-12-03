@@ -1,3 +1,4 @@
+import {VOCAB} from '../content/vocabulary';
 import { Disclosure, DisclosureSummary } from './Disclosure';
 import { Input } from './Input';
 import { Checkbox } from './Checkbox';
@@ -37,6 +38,8 @@ const materialNotice:Record<string,string>={material_add:'Material agregado al m
  * Spec 96 §2.4: a draft whose final text is already rendered (a template prepared without missing data) opens on the final view; a blank
  * message, missing `{{variables}}` or a reused draft open the editor.
  */
+/** Shown once WhatsApp opened (smoke 2: it pointed to a «Registrar respuesta recibida» action that does not exist). */
+export const WHATSAPP_OPENED_HINT=`Abrir WhatsApp no confirma el envío. Cuando sepas cómo te fue, anotalo con «${VOCAB.registerCommunication}» en el negocio.`;
 export const finalReady=(m:Pick<PreparedMessage,'status'|'textBody'|'subject'|'body'|'reusedDraft'>):boolean=>m.status==='draft'&&!!m.textBody?.trim()&&!m.reusedDraft&&!unresolvedTemplateVariables(m.subject).length&&!unresolvedTemplateVariables(m.body).length;
 /**
  * `initialMaterialId` adds that sales material once to a fresh draft («Enviar material» from the business, spec 89 §8.2). `hideWhatsAppResolution` leaves the "¿Lo enviaste?" question to a parent that already shows it outside this composer. `sentBlockReason` keeps "Sí, se envió" off while the contact is restricted (the server checks it too).
@@ -143,7 +146,7 @@ export function MessageComposer({initial,onChange,onDirtyChange,onBusyChange,onN
  {draft&&actionSlot&&editing&&gated&&<UserscriptGateNotice gate={scriptGate}/>}
  {/* Outside the draft block: after the dispatch the message is no longer a draft, and the way to the same attempt must stay visible. */}
  {externalUrl&&<p role="alert">No se pudo abrir WhatsApp automáticamente. El intento quedó guardado como No confirmado. <a href={externalUrl} target="_blank" rel="noreferrer">Abrir el mismo intento en WhatsApp</a>.</p>}
- {!['draft','cancelled','submitting'].includes(m.status)&&<section className={styles.outcomeSection}><h3>Estado del contacto</h3><p className={styles.muted}>{m.status==='whatsapp_opened'?'Abrir WhatsApp no confirma el envío. Marcá el resultado real; si recibiste una respuesta, registrala en “Registrar respuesta recibida”.':ig&&m.status==='instagram_opened'?'Abrir Instagram no confirma el envío: lo confirma el aviso de Instagram o tu respuesta.':'Las respuestas recibidas se registran aparte, con su categoría y resumen.'}</p>
+ {!['draft','cancelled','submitting'].includes(m.status)&&<section className={styles.outcomeSection}><h3>Estado del contacto</h3><p className={styles.muted}>{m.status==='whatsapp_opened'?WHATSAPP_OPENED_HINT:ig&&m.status==='instagram_opened'?'Abrir Instagram no confirma el envío: lo confirma el aviso de Instagram o tu respuesta.':'Las respuestas recibidas se registran aparte, con su categoría y resumen.'}</p>
  {ig&&alreadySent&&<p role="status"><strong>Ya está enviado: Instagram confirmó este mensaje.</strong></p>}
  {igWaiting&&<div className={styles.instagramWaiting} role="status"><p><strong>{INSTAGRAM_WAITING_STATUS}</strong></p><p className={styles.muted}>{INSTAGRAM_WAITING_HINT}</p></div>}
  {ig&&m.status==='instagram_opened'&&<InstagramOpenedActions text={m.textBody||m.body} recipient={m.recipient} state={igState} threadId={igThread} onToast={message=>toast.info(message)}/>}

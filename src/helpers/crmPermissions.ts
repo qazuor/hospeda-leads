@@ -7,8 +7,13 @@ type Actor = PermissionActor;
 type AccountAccess = PermissionAccount;
 type Executor = Kysely<DB>|Transaction<DB>;
 
-/** Permission failure; endpoints map it to HTTP 403 with its message. */
-export class CrmForbidden extends Error {}
+/** Permission failure; endpoints map it to HTTP 403 with its message (and `code` when the client acts on it). */
+export class CrmForbidden extends Error {constructor(message?:string,readonly code?:string){super(message);}}
+
+/** Smoke 2: a seller opening a business with no responsible is told so (it is not «a cargo de otro vendedor») and may ask for it. */
+export const BUSINESS_UNASSIGNED_MESSAGE='Este negocio no tiene responsable. Podés pedir que te lo asignen.';
+/** A seller opening another seller's business (the other seller is never named). */
+export const BUSINESS_OTHER_SELLER_MESSAGE='Este negocio está a cargo de otro vendedor.';
 
 export {isOwnBusiness,canModifyBusiness,canAddBusinessNote};
 
@@ -84,5 +89,8 @@ export function assertCanRecordDoNotContact(user:Actor, account:AccountAccess, d
 /** Spec 111 matrix («Ver ficha»): a seller opens only her own businesses (also archived / No contactar, read-only); admins open every live one. */
 export function assertBusinessVisible(user:Actor, account:AccountAccess):void {
   assertAccountViewable(user,account);
-  if(user.role!=='admin'&&!isOwnBusiness(user,account))throw new CrmForbidden('Este negocio está a cargo de otro vendedor.');
+  if(user.role!=='admin'&&!isOwnBusiness(user,account)){
+    if(!account.assignedUserEmail&&!account.referredToLeandro)throw new CrmForbidden(BUSINESS_UNASSIGNED_MESSAGE,'BUSINESS_UNASSIGNED');
+    throw new CrmForbidden(BUSINESS_OTHER_SELLER_MESSAGE,'BUSINESS_OTHER_SELLER');
+  }
 }

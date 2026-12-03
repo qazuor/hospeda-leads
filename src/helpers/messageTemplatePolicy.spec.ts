@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {templateCompatibility,businessComposerTemplates,composerDraftPurpose} from './messageTemplatePolicy';
+import {templateCompatibility,businessComposerTemplates,composerDraftPurpose,composerScopeLine} from './messageTemplatePolicy';
 
 describe('template vertical compatibility',()=>{
   const template={channel:'email',vertical:'Alojamiento'};
@@ -36,4 +36,13 @@ describe('businessComposerTemplates (spec 111 smoke M5)',()=>{
   expect(composerDraftPurpose({templatePurpose:'care',fallback:'resume',allowedPurposes:allowed})).toBe('resume');
   expect(composerDraftPurpose({templatePurpose:null,fallback:'resume',allowedPurposes:allowed})).toBe('resume');
  });
+});
+
+describe('composer scope line (smoke 2)',()=>{
+  it('names the verticals and the excluded count without a contradictory profile note',()=>{
+    expect(composerScopeLine({verticals:['Alojamiento','Alojamiento',null],excluded:16})).toBe('Modelos generales y de Alojamiento que corresponden al estado del negocio. 16 modelos de este canal no aparecen: son de otra vertical o para otro estado.');
+    expect(composerScopeLine({verticals:['Alojamiento','Gastronomía'],excluded:1})).toBe('Modelos generales y de Alojamiento y Gastronomía que corresponden al estado del negocio. 1 modelo de este canal no aparece: es de otra vertical o para otro estado.');
+    expect(composerScopeLine({verticals:[],excluded:0})).toBe('El negocio no tiene vertical: se muestran los modelos de todas las verticales que corresponden a su estado.');
+    expect(composerScopeLine({verticals:['Alojamiento'],excluded:3})).not.toMatch(/Perfil/);
+  });
 });

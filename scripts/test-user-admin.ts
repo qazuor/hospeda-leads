@@ -64,6 +64,10 @@ try{
  assert.deepEqual(sentTo,[pendingEmail],'Reactivating a passwordless user sends a fresh invitation');
  const pendingInvites=(await db.selectFrom('appSettings').select(['key','value']).where('key','like','user_invitation:%').execute()).filter(row=>(JSON.parse(row.value) as {userId:number}).userId===pending.id);assert.equal(pendingInvites.length,1,'Exactly one pending invitation after reactivation');settingKeys.push(...pendingInvites.map(row=>row.key));
  assert.equal((await register(new Request('http://localhost/_api/auth/register_with_password',{method:'POST',headers:{'Content-Type':'application/json'},body:superjson.stringify({email:pendingEmail,fullName:'Pending',displayName:'Pending',phone:'5551234567',sex:'prefiero_no_decir',password:'pending-password-123'})}))).status,403,'Reactivated passwordless user cannot register without the invitation link');
+ // Smoke 2: Brevo refusing the invitation (bad key) shows a friendly message; the provider detail stays in the server log.
+ globalThis.fetch=(async()=>new Response(JSON.stringify({code:'unauthorized',message:'Key not found'}),{status:401,headers:{'Content-Type':'application/json'}})) as typeof fetch;
+ const quietError=console.error;console.error=()=>{};
+ try{const refused=await post({action:'resendUserInvite',userId:pending.id});const refusedBody=superjson.parse<{error:string}>(await refused.text());assert.equal(refused.status,400);assert.equal(refusedBody.error,'No se pudo mandar el email de invitación. Reintentá más tarde.');assert.doesNotMatch(refusedBody.error,/Brevo|Key not found/);}finally{globalThis.fetch=realFetch;console.error=quietError;}
  // Permanent delete of deactivated users: only clean users (no SET NULL / RESTRICT references) can go.
  const cookieFor=async(sessionEmail:string)=>{const res=new Response();await setServerSession(res,{id:sessionEmail,createdAt:Date.now(),lastAccessed:Date.now()});return res.headers.get('set-cookie')!.split(';')[0]!;};
  const plainUser=await fixture();const plainCookie=await cookieFor(plainUser.email);

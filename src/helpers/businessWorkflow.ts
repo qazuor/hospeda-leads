@@ -58,8 +58,22 @@ export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmai
 }
 
 /** Cancels the pending tasks of these kinds of the business with a factual reason. Returns their ids. */
-export async function cancelTasksOfKinds(trx:Trx,{accountId,kinds,result}:{accountId:string;kinds:readonly ('next_contact'|'retake'|'sold_followup')[];result:string}):Promise<string[]> {
+export async function cancelTasksOfKinds(trx:Trx,{accountId,kinds,result}:{accountId:string;kinds:readonly ('manual'|'next_contact'|'retake'|'sold_followup')[];result:string}):Promise<string[]> {
  return (await trx.updateTable('crmTasks').set({status:'cancelled',result,completedAt:null,updatedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').where('deletedAt','is',null).where('kind','in',[...kinds]).returning('id').execute()).map(row=>String(row.id));
+}
+
+/** Result written on the pending tasks of a business sent to the Papelera (smoke 2). */
+export const TRASHED_TASK_RESULT='Se canceló porque el negocio se mandó a la Papelera';
+
+/**
+ * Side effects of sending a business to the Papelera (smoke 2; mirrors the archive, which stops its automatic tasks): nobody can work a
+ * trashed business, so every pending task on it is cancelled with {@link TRASHED_TASK_RESULT}, and its pending «Avisan que no existe»
+ * reports are resolved as `trashed` (they leave «Para revisar»). Restoring it reopens nothing.
+ */
+export async function trashBusinessCleanup(trx:Trx,{accountId,actorEmail}:{accountId:string;actorEmail:string}):Promise<{cancelledTasks:string[]}> {
+ const cancelledTasks=await cancelTasksOfKinds(trx,{accountId,kinds:['manual','next_contact','retake','sold_followup'],result:TRASHED_TASK_RESULT});
+ await trx.updateTable('crmAccountReports').set({status:'trashed',decidedByEmail:actorEmail,decidedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').execute();
+ return {cancelledTasks};
 }
 
 /** Moves the pending automatic tasks of the business to the new responsible (manual and admin tasks stay). No-op without a new responsible. */

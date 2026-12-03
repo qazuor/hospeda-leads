@@ -5,7 +5,7 @@ import {getServerUserSession} from '../helpers/getServerUserSession';
 import {parseBody} from '../helpers/parseBody';
 import {lockAccounts} from '../helpers/crmPermissions';
 import {setWorkActor} from '../helpers/workAudit';
-import {businessCode,cancelSaleReviewTasks,decideSale,effectiveOwnerEmail} from '../helpers/businessWorkflow';
+import {businessCode,cancelSaleReviewTasks,decideSale,effectiveOwnerEmail,SALE_REVIEW_TASK_KINDS,trashBusinessCleanup} from '../helpers/businessWorkflow';
 import {approveBusinessRequest,rejectBusinessRequest} from '../helpers/businessRequests';
 import {storedNewBusinessSchema} from './business_requests.schema';
 import {loadSellerGroups} from '../helpers/accountSellerGroups';
@@ -22,7 +22,8 @@ export async function get(request:Request):Promise<Response> {
   const {user}=await getServerUserSession(request);
   assertAdmin({user,message:ADMIN_ONLY});
   const [sales,requests,reports,referrals]=await Promise.all([
-   db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','a.nombre','a.ciudad','a.tipo','u.displayName']).where('s.status','=','pending').execute(),
+   db.selectFrom('crmAccountSales as s').innerJoin('crmAccounts as a','a.id','s.accountId').leftJoin('users as u','u.email','s.sellerEmail').select(['s.id','s.accountId','s.soldAt','a.nombre','a.ciudad','a.tipo','u.displayName'])
+    .select(eb=>eb.selectFrom('crmTasks as t').select(eb.fn.countAll<string>().as('n')).whereRef('t.accountId','=','s.accountId').where('t.status','=','pending').where('t.deletedAt','is',null).where('t.kind','in',[...SALE_REVIEW_TASK_KINDS]).as('openTasks')).where('s.status','=','pending').execute(),
    sql<{id:string;accountId:string;createdAt:Date;nombre:string;ciudad:string|null;assignedUserEmail:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;requesterName:string|null;lastAt:Date|null;kind:'transfer'|'assign'|'new_business';newBusiness:unknown}>`SELECT r.id,r.account_id,r.created_at,r.kind,r.new_business,a.nombre,a.ciudad,a.assigned_user_email,a.referred_to_leandro,a.referred_original_owner_email,u.display_name AS requester_name,lc.at AS last_at
     FROM crm_business_requests r JOIN crm_accounts a ON a.id=r.account_id LEFT JOIN users u ON u.email=r.requester_email ${lastContactLateral({accountId:sql`a.id`,alias:'lc'})}
     WHERE r.status='pending'`.execute(db),
@@ -42,7 +43,7 @@ export async function get(request:Request):Promise<Response> {
   const groupOf=(accountId:string)=>groups.find(group=>group.members.some(member=>member.id===accountId));
   const now=Date.now();
   const items:{at:Date;item:ReviewItem}[]=[
-   ...sales.map(row=>({at:row.soldAt,item:{kind:'sale' as const,saleId:String(row.id),account:account(row),sellerName:row.displayName??'',soldAt:row.soldAt,rubro:row.tipo}})),
+   ...sales.map(row=>({at:row.soldAt,item:{kind:'sale' as const,saleId:String(row.id),account:account(row),sellerName:row.displayName??'',soldAt:row.soldAt,rubro:row.tipo,openTasks:Number(row.openTasks??0)}})),
    ...requests.rows.map(row=>{const owner=effectiveOwnerEmail(row),group=groupOf(String(row.accountId));return {at:row.createdAt,item:{kind:'request' as const,requestId:String(row.id),account:account(row),requesterName:row.requesterName??'',ownerName:owner?nameOf.get(owner)??owner:null,
     lastContactDays:row.lastAt?Math.floor((now-new Date(row.lastAt).getTime())/86400000):null,groupCodes:group?group.members.filter(member=>!member.deletedAt&&!member.mergedIntoId).map(member=>businessCode(member.id)):[],createdAt:row.createdAt,
     requestKind:row.kind,newBusiness:row.kind==='new_business'?storedNewBusinessSchema.safeParse(row.newBusiness).data??null:null}};}),
@@ -83,6 +84,7 @@ export async function post(request:Request):Promise<Response> {
      }
      if(input.action==='report_trash'&&!business.deletedAt){
       if(business.mergedIntoId)throw new WorkflowError('No se puede borrar un negocio fusionado.',409);
+      await trashBusinessCleanup(trx,{accountId,actorEmail:user.email});
       await trx.updateTable('crmAccounts').set({deletedAt:sql`now()`,deletedByEmail:user.email,deletionReason:input.reason,updatedAt:sql`now()`}).where('id','=',accountId).execute();
       await journal('account_deleted',{reason:input.reason});
      }

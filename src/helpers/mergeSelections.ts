@@ -14,3 +14,9 @@ export function mergeSelectionsWithDefaults<T extends Partial<Record<string,'sou
  return {...Object.fromEntries(MERGE_FIELDS_ADDED_LATER.map(field=>[field,'destination'])),...selections} as T;
 }
 
+
+/** Summary of the fields that differ in the merge dialog, singular for exactly one (smoke 2: «1 campos»). */
+export function mergeDifferenceText({count}:{count:number}):string {
+ if(!count)return 'Los campos tienen los mismos valores en ambos negocios.';
+ return count===1?'1 campo tiene un valor distinto; los demás se conservan sin cambios.':`${count} campos tienen valores distintos; los demás se conservan sin cambios.`;
+}

@@ -92,7 +92,8 @@ export function breadcrumbTrail({ pathname, search, isAdmin, pageLabel }: { path
   if (adminTool) return [{ label: adminEntry.label, url: adminEntry.url }, { label: adminTool.label }];
   if (pathname === '/userscript') return [{ label: 'Configuración', url: '/settings' }, { label: 'Script de WhatsApp' }];
   if (pathname === '/accounts/new') return [{ label: VOCAB.myBusinesses, url: '/accounts' }, { label: VOCAB.addBusiness }];
-  if (pathname.startsWith('/accounts/')) return [{ label: VOCAB.myBusinesses, url: '/accounts' }, { label: pageLabel || 'Ficha' }];
+  // Smoke 2: an admin opens other people's businesses, so her crumb says «Negocios», not «Mis negocios».
+  if (pathname.startsWith('/accounts/')) return [{ label: isAdmin ? VOCAB.businesses : VOCAB.myBusinesses, url: '/accounts' }, { label: pageLabel || 'Ficha' }];
   const section = sectionTitle({ pathname });
   return section ? [{ label: section }] : [{ label: pageLabel || APP_TITLE }];
 }

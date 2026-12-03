@@ -77,5 +77,8 @@ describe('MessageComposer opened WhatsApp (spec 111: the user script confirms th
   expect(screen.queryByText('¿Lo enviaste?')).toBeNull();
   expect(screen.queryByRole('button',{name:'Sí, se envió'})).toBeNull();
   expect(screen.getByText(/el script confirma el envío/)).toBeTruthy();
+  // Smoke 2: no «Registrar respuesta recibida» (that action does not exist); it points to «Registrar comunicación».
+  expect(document.body.textContent).not.toContain('Registrar respuesta recibida');
+  expect(screen.getByText(/anotalo con «Registrar comunicación»/)).toBeTruthy();
  });
 });

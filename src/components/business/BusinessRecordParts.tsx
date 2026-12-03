@@ -41,7 +41,7 @@ export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuAc
   const admin = [
     actions.onClearDnc && <DropdownMenuItem key="clear-dnc" onSelect={actions.onClearDnc}>Quitar «No contactar»</DropdownMenuItem>,
     actions.onArchive && <DropdownMenuItem key="archive" onSelect={actions.onArchive}>{archived ? 'Desarchivar' : 'Archivar'}</DropdownMenuItem>,
-    actions.onTrash && <DropdownMenuItem key="trash" onSelect={actions.onTrash}>Mandar a la papelera</DropdownMenuItem>,
+    actions.onTrash && <DropdownMenuItem key="trash" onSelect={actions.onTrash}>Mandar a la Papelera</DropdownMenuItem>,
   ].filter(Boolean);
   if (!main.length && !admin.length) return null;
   return <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label="Más acciones"><Ellipsis size={20} aria-hidden="true"/></Button></DropdownMenuTrigger>

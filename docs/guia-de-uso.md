@@ -46,7 +46,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 **Cuándo usarlo:** Al abrir el CRM, para ver cómo venís y qué tenés para hoy.
 
 1. «Tus números» muestra cómo venís esta semana: cuántos negocios contactaste, cuántos están interesados, tus clientes y tus tareas para hoy.
-2. «Para hoy» lista tus tareas vencidas y las de hoy. Cuando terminás una, tocá «Hecha». Con «Ver todas» vas a «Mis tareas».
+2. «Para hoy y mañana» lista tus tareas vencidas, las de hoy y las de mañana. El número «Tareas para hoy» cuenta solo las de hoy. Cuando terminás una, tocá «Hecha». Con «Ver todas» vas a «Mis tareas».
 3. «Últimos mensajes» muestra una fila por negocio con lo último que te escribieron. «Ir a la bandeja» abre la conversación completa.
 4. En la computadora, «Atajos a tus negocios» te lleva directo a «Te respondieron», «Para contactar hoy», «Nunca contactados» e «Interesados» de «Mis negocios».
 5. Si tenés avisos sin leer, aparecen arriba de todo en «Avisos»: por ejemplo, que un negocio te respondió o que un admin confirmó una venta.
@@ -61,7 +61,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 
 1. Abrí «Inicio». Si hay «Avisos», leelos primero.
 2. Revisá «Últimos mensajes»: los negocios que te respondieron esperan tu respuesta.
-3. Seguí con «Para hoy»: primero las vencidas, después las de hoy. Contactá al negocio y, cuando termines, tocá «Registrar comunicación» en su ficha. Si no llegás con una tarea, usá «Posponer» en «Mis tareas».
+3. Seguí con «Para hoy y mañana»: primero las vencidas, después las de hoy y, si te sobra tiempo, las de mañana. Contactá al negocio y, cuando termines, tocá «Registrar comunicación» en su ficha. Si no llegás con una tarea, usá «Posponer» en «Mis tareas».
 4. Si te queda tiempo, abrí «Mis negocios» y tocá «Nunca contactados» para hacer primeros contactos.
 5. Antes de irte, mirá que no queden tareas de hoy sin «Hecha» o sin nueva fecha.
 
@@ -155,7 +155,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 3. Si el negocio ya es tuyo, tocá «Abrir». Si lo tiene otra persona, tocá «Pedir que me lo pasen». Si no tiene responsable o está archivado, tocá «Pedir que me lo asignen». Un admin decide y te avisa en «Inicio».
 4. Si no lo podés crear, el aviso dice con qué negocio choca (nombre, código y ciudad) y qué coincide: el mismo teléfono, WhatsApp, Instagram o email, o un nombre casi igual en la misma ciudad (en la fila se ve cuánto se parece, por ejemplo “95% parecido”). Si es el mismo negocio, pedilo con el botón de la fila.
 5. Si es otro negocio, tocá «Es otro negocio, pedirle al admin». Si todavía no cargaste los datos, se abre el formulario: completalo y tocá «Pedirle al admin». Se abre «¿Por qué es otro negocio?»: si querés, contá la diferencia (otra dirección, otro dueño…) y tocá «Enviar». Un admin revisa y, si es otro, lo crea a tu nombre y te avisa en «Inicio».
-6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». La ciudad que elegiste ya viene cargada; completá nombre y rubro; si los sabés, el teléfono, el Instagram, el «Nombre de la persona (opcional)» y su «Cargo (opcional)», elegido de la lista.
+6. Si no encontramos negocios parecidos, tocá «Crear negocio nuevo». La ciudad que elegiste ya viene cargada; completá nombre y rubro; si los sabés, el «WhatsApp o celular» (el número con el que le escribís), el «Teléfono fijo (opcional)», el Instagram, el «Nombre de la persona (opcional)» y su «Cargo (opcional)», elegido de la lista.
 7. Tocá «Crear negocio». Se abre la ficha del negocio nuevo.
 
 **Qué queda al terminar:** El negocio queda a tu nombre, en estado Nuevo y Verificado, sin repetir uno que ya existía.
@@ -636,7 +636,7 @@ Un caso ficticio desde que cargás un negocio hasta que es cliente.
 
 1. Lunes: conocés Cabañas del Sol. Tocás «Agregar negocio», buscás el nombre, no hay parecidos, tocás «Crear negocio nuevo» y lo creás. Queda Nuevo, a tu nombre.
 2. Lunes: le escribís por «WhatsApp» desde la ficha. No contesta. Tocás «Registrar comunicación», elegís «WhatsApp», «No atendió» y «Mañana».
-3. Martes: la tarea aparece en «Para hoy». Llamás, hablás con la dueña y le interesa. Registrás «Llamada», «Le interesa», «En 3 días». El negocio queda Interesado.
+3. Martes: la tarea aparece en «Para hoy y mañana». Llamás, hablás con la dueña y le interesa. Registrás «Llamada», «Le interesa», «En 3 días». El negocio queda Interesado.
 4. Viernes: le mandás una presentación desde «Material». Te dice que sí. Registrás «Vendido». El negocio queda Vendido · por confirmar.
 5. Un admin confirma la venta en «Administración». El negocio pasa a Cliente y te llega el aviso.
 6. Una semana después aparece la tarea «Preguntarle cómo le va». La hacés y la marcás «Hecha».
@@ -684,7 +684,7 @@ Qué hacer cuando algo no te deja avanzar.
 
 **Cuándo usarlo:** Cuando un negocio ya no se trabaja o se cargó por error.
 
-1. Archivar y mandar a la papelera lo hace un admin desde «Más acciones» en la ficha: «Archivar» o «Mandar a la papelera».
+1. Archivar y mandar a la papelera lo hace un admin desde «Más acciones» en la ficha: «Archivar» o «Mandar a la Papelera».
 2. Un negocio archivado sale de la lista activa pero conserva todo. Se recupera con «Desarchivar».
 3. La «Papelera» es para negocios inválidos o cargados por error. Un admin los puede recuperar desde ahí.
 4. Si sos vendedor y el negocio no existe, usá «Avisar que no existe».

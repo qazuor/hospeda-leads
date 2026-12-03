@@ -117,7 +117,10 @@ th.selectionPinned,th.actionsPinned{background:var(--surface)!important}
 .lockedScope{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-8px 0 0;color:var(--muted-foreground);font-size:13px}
 .lockedChip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--muted);color:var(--foreground);font-weight:700;font-size:12.5px}
 @media(min-width:768px){
- .resultsFrame .scroll{max-height:calc(100dvh - 96px);overflow-x:scroll;overflow-y:auto;overscroll-behavior:contain}
+ /* Smoke 2: useViewportFill sets the exact height to the viewport bottom; the fallback keeps the old cap before the first measure. */
+ .resultsFrame .scroll{height:var(--viewport-fill-height,auto);max-height:var(--viewport-fill-height,calc(100dvh - 96px));overflow-x:scroll;overflow-y:auto;overscroll-behavior:contain}
  .resultsFrame .scroll .table th{position:sticky;top:0;z-index:3}
  .resultsFrame .scroll .table th.pinned{z-index:4}
 }
+/* Smoke 2: long header labels («Estado del negocio») wrap to two lines instead of truncating. */
+.table th button .headerLabel{white-space:normal;text-overflow:clip;overflow-wrap:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:left}

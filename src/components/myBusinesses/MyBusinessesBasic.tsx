@@ -131,7 +131,7 @@ const BusinessCardRow = React.memo(function BusinessCardRow({ row, admin, today,
   const view = nextStepView({ row, today });
   const signal = row.unreadCount > 0 ? <CrmTag tone="reply">Te respondió</CrmTag> : view.tone === 'late' ? <CrmTag tone="late">Vencida</CrmTag> : view.tone === 'today' ? <CrmTag tone="today">Hoy</CrmTag> : null;
   return <li className={styles.card} data-business-id={row.id}>
-    <Link to={`/accounts/${row.id}`} className={styles.cardLink}><div className={styles.cardTitle}><span>{row.name}</span><span className={styles.code}>{row.code}</span></div>
+    <Link to={`/accounts/${row.id}`} className={styles.cardLink}><div className={styles.cardTitle}><span title={row.name}>{row.name}</span><span className={styles.code}>{row.code}</span></div>
       <div className={styles.sub}>{[row.city, row.lastContact ? row.lastContact.text.line : 'Nunca contactado'].filter(Boolean).join(' · ')}</div>
       <div className={styles.tags}><BusinessStatusChip status={row.status}/>{signal}{row.doNotContact && <CrmTag tone="dnc">No contactar</CrmTag>}</div></Link>
     <BusinessContactIcons row={row} admin={admin} onNote={onNote} compact/>

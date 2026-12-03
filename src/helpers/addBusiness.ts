@@ -20,10 +20,10 @@ export function canSearch({q}:{q:string}):boolean {
 /** Instagram user without `@` nor the profile URL. */
 export const instagramUser=(q:string):string=>q.trim().replace(/^@/,'').replace(/^https?:\/\/(www\.)?instagram\.com\//i,'').replace(/[/?#].*$/,'');
 
-/** Step-2 prefill from the search: the name only when the text was a name; phone or Instagram in their own field. */
-export function prefillFromSearch({q}:{q:string}):{nombre:string;telefono:string;instagram:string} {
+/** Step-2 prefill from the search: the name only when the text was a name; a phone goes to «WhatsApp o celular», Instagram to its own field. */
+export function prefillFromSearch({q}:{q:string}):{nombre:string;whatsapp:string;instagram:string} {
  const kind=searchKind({q});
- return {nombre:kind==='name'?q.trim():'',telefono:kind==='phone'?q.trim():'',instagram:kind==='instagram'?instagramUser(q):''};
+ return {nombre:kind==='name'?q.trim():'',whatsapp:kind==='phone'?q.trim():'',instagram:kind==='instagram'?instagramUser(q):''};
 }
 
 /** «ya es tuyo», «a cargo de otro vendedor», «sin responsable», «archivado». Admins read the responsible's name. */

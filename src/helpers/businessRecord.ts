@@ -1,4 +1,5 @@
 import {businessStatusLabels,communicationHowLabels,communicationOutcomeLabels,isSellerLockedStatus,type BusinessStatus,type CommunicationHow} from './businessStatus';
+import {BUSINESS_DATA_FIELD_LABELS} from './businessDataFields';
 import {postponeReasonLabels} from './workflowCatalogs';
 import {CRM_TIME_ZONE,localDay} from './workDates';
 import type {TimelineItem} from '../endpoints/business_timeline_GET.schema';
@@ -118,6 +119,7 @@ export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
   case 'referral':return {...base,tone:'system',title:item.referred?'Derivado al admin':'Se quitó la derivación'};
   case 'business_created':return {...base,tone:'system',title:'Negocio cargado',subtitle:item.actorName};
   case 'person':return {...base,tone:'system',title:`${item.added?'Persona agregada':'Persona editada'}${item.personName?`: ${item.personName}`:''}`,subtitle:item.actorName};
+  case 'data_updated':return {...base,tone:'system',title:`Datos actualizados: ${item.fields.map(field=>BUSINESS_DATA_FIELD_LABELS[field]??field).join(', ')}`,subtitle:item.actorName};
   case 'task_created':return {...base,tone:'system',title:`Tarea creada: ${item.title}`,subtitle:`Para el ${shortDay({day:item.dueDate})}`};
   case 'task_postponed':return {...base,tone:'system',title:`Pospuesta: ${postponeReasonLabels[item.reasonCode as keyof typeof postponeReasonLabels]??item.reasonCode}`,
    subtitle:`${item.title}: del ${shortDay({day:item.fromDate})} al ${shortDay({day:item.toDate})}`,text:item.reasonText};

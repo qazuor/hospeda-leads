@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {describe,expect,it} from 'vitest';
-import {daysFromToday,greetingDate,homeTaskTag,messagePreview,shortAgo,unreadText} from './homeView';
+import {daysFromToday,greetingDate,homeTaskTag,messagePreview,shortAgo,unreadText,HOME_AGENDA_TITLE} from './homeView';
 
 // 2026-12-02 12:00 in Argentina (UTC-3), a Wednesday.
 const now=new Date('2026-12-02T15:00:00Z');
@@ -35,5 +35,12 @@ describe('Inicio presentation rules (spec 111 tablero 1, M1)',()=>{
   expect(messagePreview({text:'Dale,  mandame\nel plan',outgoing:false})).toBe('“Dale, mandame el plan”');
   expect(messagePreview({text:'Te paso la propuesta',outgoing:true})).toBe('Vos: Te paso la propuesta');
   expect(messagePreview({text:'  ',outgoing:false})).toBe('Sin texto');
+ });
+});
+
+describe('Inicio agenda title (smoke 2)',()=>{
+ it('names tomorrow, because tomorrow\'s tasks are listed there',()=>{
+  expect(HOME_AGENDA_TITLE).toBe('Para hoy y mañana');
+  expect(homeTaskTag({bucket:'tomorrow',dueDate:'2026-12-03'}).text).toBe('Mañana');
  });
 });

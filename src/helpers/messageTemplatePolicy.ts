@@ -1,3 +1,4 @@
+import {plural} from '../content/vocabulary';
 type TemplateScope = {channel:string;vertical?:string|null;verticals?:readonly string[];commercialProfile?:string|null;purpose?:string|null};
 
 /** Segmentation is explicit: channel, purpose, vertical and profile. A value the business does not have never hides models. */
@@ -29,6 +30,16 @@ export function businessComposerTemplates<T extends {channel:string;vertical?:st
  const usable=templates.filter(t=>t.active!==false&&(!t.purpose||allowedPurposes.includes(t.purpose))&&templateCompatibility(t,scope)===null);
  const fits=(t:T)=>!!purpose&&t.purpose===purpose;
  return [...orderTemplatesBySpecificity(usable.filter(fits)),...orderTemplatesBySpecificity(usable.filter(t=>!fits(t)))];
+}
+
+/**
+ * The scope line of the business composer (smoke 2): what the list is filtered by (the business's verticals and its status) and how many
+ * templates of the channel are left out. The commercial profile does not filter it, so it is not mentioned.
+ */
+export function composerScopeLine({verticals,excluded}:{verticals:readonly (string|null|undefined)[];excluded:number}):string {
+ const named=[...new Set(verticals.map(v=>v?.trim()).filter((v):v is string=>!!v))];
+ const head=named.length?`Modelos generales y de ${named.join(' y ')} que corresponden al estado del negocio.`:'El negocio no tiene vertical: se muestran los modelos de todas las verticales que corresponden a su estado.';
+ return excluded>0?`${head} ${plural(excluded,'modelo','modelos')} de este canal no ${excluded===1?'aparece':'aparecen'}: ${excluded===1?'es':'son'} de otra vertical o para otro estado.`:head;
 }
 
 /** Purpose of a draft prepared from the business composer: the chosen template's (when allowed), otherwise the status default. */

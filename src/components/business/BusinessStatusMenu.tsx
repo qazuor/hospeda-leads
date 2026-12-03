@@ -15,6 +15,7 @@ import { crmSuccess } from '../../helpers/crmFeedback';
 import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { localDay } from '../../helpers/workDates';
 import { nextBusinessDay } from '../../helpers/crmDates';
+import { SALE_REJECTED_RETAKE_HINT } from '../../helpers/communicationOutcome';
 import { reasonBlocked, retakeBlocked } from '../../helpers/saleReview';
 import { shortDay, statusMenuOptions } from '../../helpers/businessRecord';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
@@ -114,7 +115,7 @@ function RejectSaleDialog({ target, to, saving, error, onClose, onSave }: { targ
     <form className={styles.register} onSubmit={event => { event.preventDefault(); if (!blocked) onSave({ status: to, reason: reason.trim(), retakeOn }); }}>
       <label className={styles.field}>Motivo del rechazo<Input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} disabled={saving} required/></label>
       <label className={styles.field}>¿Cuándo retomar?<CrmDateInput value={retakeOn} min={today} onValueChange={setRetakeOn} disabled={saving} required/></label>
-      <p className={styles.muted}>Le dejamos a la vendedora la tarea «Retomar: el admin rechazó la venta» con tu motivo.</p>
+      <p className={styles.muted}>{SALE_REJECTED_RETAKE_HINT}</p>
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       {blocked && !saving && <p className={styles.muted}>{blocked}</p>}
       <div className={styles.dialogFoot}>

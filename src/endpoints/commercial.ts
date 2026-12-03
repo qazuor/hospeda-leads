@@ -15,7 +15,7 @@ import {normalizeClassifications,setAccountClassifications,type AccountClassific
 import {loadSellerGroups,groupSellerState,linkAccounts,unlinkAccount} from '../helpers/accountSellerGroups';
 import {accountFamily,resolveAccount} from '../helpers/accountIdentity';
 import {cancelPendingTasksForDnc} from '../helpers/recontactTask';
-import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,reassignAutomaticTasks,setStateChangeOrigin,type AccountRow} from '../helpers/businessWorkflow';
+import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,reassignAutomaticTasks,setStateChangeOrigin,trashBusinessCleanup,type AccountRow} from '../helpers/businessWorkflow';
 import {findSimilarBusinesses} from '../helpers/businessDuplicates';
 import {localDay} from '../helpers/workDates';
 import {WorkflowError,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
@@ -210,6 +210,8 @@ export async function post(request:Request){
           for(const account of accounts){
             if(account.mergedIntoId)throw new WorkflowError("No se puede eliminar un negocio fusionado.",409);
             if(Boolean(account.deletedAt)===input.deleted)continue;
+            // Before the trash mark: a trashed business accepts no further writes on its tasks.
+            if(input.deleted)await trashBusinessCleanup(trx,{accountId:String(account.id),actorEmail:user.email});
             const after=await trx.updateTable("crmAccounts").set({deletedAt:input.deleted?new Date():null,deletedByEmail:input.deleted?user.email:null,deletionReason:input.deleted?input.reason:null,updatedAt:new Date()}).where("id","=",String(account.id)).returningAll().executeTakeFirstOrThrow();
             await journal(trx,user,{accountId:String(account.id),action:input.deleted?"account_deleted":"account_restored",before:account,after:{...after,reason:input.reason}});
           }

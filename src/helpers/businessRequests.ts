@@ -69,7 +69,7 @@ export async function createNewBusinessRequest(trx:Trx,{actor,business,reason,re
  if(actor.role==='admin')throw new WorkflowError('Un administrador no necesita pedirlo: puede crearlo igual.',400,'ADMIN_REQUEST');
  const previous=await previousRequest(trx,{actor,requestKey});
  if(previous)return previous;
- const {block}=await findSimilarBusinesses(trx,{name:business.nombre,phones:[business.telefono],instagram:business.perfilInstagram,city:business.ciudad,actor});
+ const {block}=await findSimilarBusinesses(trx,{name:business.nombre,phones:[business.telefono,business.whatsapp],instagram:business.perfilInstagram,city:business.ciudad,actor});
  if(!block.blocked||!block.blocker)throw new WorkflowError(NEW_BUSINESS_NOT_BLOCKED,409,'NOT_BLOCKED');
  if(!block.requestable)throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
  const accountId=block.blocker.id;
@@ -99,7 +99,7 @@ async function approveNewBusinessRequest(trx:Trx,{actor,request}:{actor:Actor&{i
  const draft=requestDraft({request});
  const requester=await trx.selectFrom('users').select(['deactivatedAt']).where('email','=',request.requesterEmail).executeTakeFirst();
  if(!requester||requester.deactivatedAt)throw new WorkflowError('Quien pidió el negocio ya no está activo.',409,'REQUESTER_INACTIVE');
- const created=await createAccount(trx,actor,{action:'account_save',nombre:draft.nombre,rubro:draft.rubro,ciudad:draft.ciudad,telefono:draft.telefono??null,perfilInstagram:draft.perfilInstagram??null,
+ const created=await createAccount(trx,actor,{action:'account_save',nombre:draft.nombre,rubro:draft.rubro,ciudad:draft.ciudad,telefono:draft.telefono??null,whatsapp:draft.whatsapp??null,perfilInstagram:draft.perfilInstagram??null,
   ...(draft.personName?{personName:draft.personName,...(draft.personRole?{personRole:draft.personRole}:{})}:{}),
   assignedUserEmail:request.requesterEmail,confirmDuplicate:true,...(request.requestKey?{requestKey:request.requestKey}:{})});
  await trx.updateTable('crmBusinessRequests').set({status:'approved',decidedByEmail:actor.email,decidedAt:sql`now()`}).where('id','=',String(request.id)).execute();

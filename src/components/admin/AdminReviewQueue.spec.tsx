@@ -13,9 +13,9 @@ import {nextBusinessDay} from '../../helpers/crmDates';
 import {localDay} from '../../helpers/workDates';
 
 const account={id:'12',code:'H12',name:'Café de la Plaza',city:'Concepción del Uruguay'};
-const sale:ReviewItem={kind:'sale',saleId:'3',account,sellerName:'Morena',soldAt:new Date('2026-11-27T15:00:00Z'),rubro:'Comer y salir'};
+const sale:ReviewItem={kind:'sale',saleId:'3',account,sellerName:'Morena',soldAt:new Date('2026-11-27T15:00:00Z'),rubro:'Comer y salir',openTasks:1};
 const request:ReviewItem={kind:'request',requestId:'4',account:{...account,id:'13',code:'H13',name:'Hostería del Río',city:'Colón'},requesterName:'Morena',ownerName:'Lucía',lastContactDays:40,groupCodes:[],createdAt:new Date(),requestKind:'transfer',newBusiness:null};
-const newBusiness:ReviewItem={...request,requestId:'6',ownerName:'Lucía',requestKind:'new_business',newBusiness:{nombre:'Hostería del Río Norte',ciudad:'Colón',rubro:'Alojamiento',telefono:'3447 421180',perfilInstagram:null}};
+const newBusiness:ReviewItem={...request,requestId:'6',ownerName:'Lucía',requestKind:'new_business',newBusiness:{nombre:'Hostería del Río Norte',ciudad:'Colón',rubro:'Alojamiento',whatsapp:'3447 15 222222',telefono:'3447 421180',perfilInstagram:null}};
 const report:ReviewItem={kind:'not_exists',reportId:'5',account:{...account,id:'14',code:'H14',name:'Bar Viejo',city:null},reporterName:'Lucía',note:'Cerró en 2025',createdAt:new Date()};
 beforeAll(()=>{window.matchMedia=window.matchMedia||((query:string)=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent:()=>false,onchange:null}) as MediaQueryList);globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};});
 beforeEach(()=>{mocks.get.mockReset();mocks.save.mockReset();mocks.get.mockResolvedValue({items:[sale,request,report],count:3});});
@@ -71,6 +71,14 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   fireEvent.click(within(dialog).getByRole('button',{name:'Cancelar sus tareas'}));
   await waitFor(()=>expect(mocks.save.mock.calls[0]?.[0]).toEqual({action:'cancel_sale_tasks',saleId:'3'}));
  });
+ it('turns «Cancelar sus tareas» off with a reason when there is nothing to cancel (smoke 2)',async()=>{
+  mocks.get.mockResolvedValue({items:[{...sale,openTasks:0}],count:1});
+  mount();
+  const button=await screen.findByRole('button',{name:'Cancelar sus tareas'});
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(button);
+  expect(screen.queryByRole('dialog')).toBeNull();
+ });
  it('blocks a past or missing retake day',()=>{
   expect(retakeBlocked({retakeOn:'',today:'2026-12-02'})).toBe('Elegí cuándo retomar.');
   expect(retakeBlocked({retakeOn:'2026-12-01',today:'2026-12-02'})).toBe('La fecha para retomar no puede ser anterior a hoy.');
@@ -89,10 +97,10 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
  it('«Es otro negocio»: shows the business to create and creates it for the seller or answers that it is the same one',async()=>{
   // Arrange
   mocks.get.mockResolvedValue({items:[newBusiness],count:1});mocks.save.mockResolvedValue({ok:true,message:null});
-  expect(reviewCardText({item:newBusiness})).toEqual({title:'Pedido de alta',detail:'Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía)'});
+  expect(reviewCardText({item:newBusiness})).toEqual({title:'Pedido de alta',detail:'Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · WhatsApp 3447 15 222222 · Fijo 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía)'});
   // Owner decision N2: the seller's «¿Por qué es otro negocio?» shows on the card when she wrote one.
   const withReason={...newBusiness,newBusiness:{...newBusiness.newBusiness!,reason:'Otra dirección, otro dueño'}};
-  expect(reviewCardText({item:withReason}).detail).toBe('Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía). Por qué: «Otra dirección, otro dueño»');
+  expect(reviewCardText({item:withReason}).detail).toBe('Morena pide crear «Hostería del Río Norte» (Colón · Alojamiento · WhatsApp 3447 15 222222 · Fijo 3447 421180): dice que es otro negocio, distinto de este (lo tiene Lucía). Por qué: «Otra dirección, otro dueño»');
   mount();
   // Act
   fireEvent.click(await screen.findByRole('button',{name:'Crearlo para Morena'}));

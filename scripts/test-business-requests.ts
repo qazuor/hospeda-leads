@@ -83,7 +83,7 @@ try{
  // for the seller (responsible, verified, with its person) or answers that it is the same one. The seller never sees the holder's name.
  const word=`Rq${stamp.replace(/[0-9]/g,d=>'abcdefghij'[Number(d)]!)}`;
  const blocker=await makeAccount({nombre:`Cabañas del Río ${word}`,assignedUserEmail:holder.email,ciudad:'Colón'});
- const draft={nombre:`Cabanios del Rio ${word}`,ciudad:'Colón',rubro:'Alojamiento',telefono:'3447 700 123',personName:'Rosa',personRole:'Dueña'};
+ const draft={nombre:`Cabanios del Rio ${word}`,ciudad:'Colón',rubro:'Alojamiento',whatsapp:'3447 15 700 456',telefono:'3447 700 123',personName:'Rosa',personRole:'Dueña'};
  assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,nombre:`Posada Distinta ${word}`}}),409,'not blocked').error,NEW_BUSINESS_NOT_BLOCKED);
  assert.equal(expectStatus(await request(admin,{action:'create_new',requestKey:randomUUID(),business:draft}),400,'admin creates anyway').code,'ADMIN_REQUEST');
  expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,rubro:'Otro'}}),400,'rubro validated');
@@ -107,14 +107,14 @@ try{
  assert.ok(!JSON.stringify(mineList).includes(holder.email));
  expectStatus(await decide(admin,{action:'approve_request',requestId:asked.id}),200,'approve new_business');
  const createdRow=await db.selectFrom('crmAccounts').selectAll().where('nombre','=',draft.nombre).executeTakeFirstOrThrow();
- assert.deepEqual([createdRow.assignedUserEmail,createdRow.ciudad,createdRow.telefono,!!createdRow.verifiedAt],[seller.email,'Colón','3447 700 123',true]);
+ assert.deepEqual([createdRow.assignedUserEmail,createdRow.ciudad,createdRow.whatsapp,createdRow.telefono,!!createdRow.verifiedAt],[seller.email,'Colón','3447 15 700 456','3447 700 123',true]);
  assert.equal((await db.selectFrom('crmContacts').select('name').where('accountId','=',String(createdRow.id)).executeTakeFirstOrThrow()).name,'Rosa');
  assert.equal((await owner(blocker)).assignedUserEmail,holder.email,'the blocking business does not move');
  assert.equal((await db.selectFrom('crmBusinessRequests').select('status').where('id','=',asked.id).executeTakeFirstOrThrow()).status,'approved');
  const createdNotice=await db.selectFrom('crmNotices').select(['title','link']).where('userEmail','=',seller.email).where('kind','=','request_decided').orderBy('id','desc').executeTakeFirstOrThrow();
  assert.deepEqual([createdNotice.title,createdNotice.link],[`Se creó ${draft.nombre}`,`/accounts/${createdRow.id}`]);
  // Rejected: «es el mismo»; nothing is created and the seller is told which business it is.
- const sameDraft={...draft,nombre:`Cab. Rio ${word}`,telefono:null};
+ const sameDraft={...draft,nombre:`Cab. Rio ${word}`,whatsapp:null,telefono:null};
  const sameOne=expectStatus(await request(third,{action:'create_new',requestKey:randomUUID(),reason:'   ',business:sameDraft}),200,'create_new third');
  assert.equal('reason' in ((await db.selectFrom('crmBusinessRequests').select('newBusiness').where('id','=',sameOne.id).executeTakeFirstOrThrow()).newBusiness as object),false,'a blank reason is not stored');
  expectStatus(await decide(admin,{action:'reject_request',requestId:sameOne.id}),200,'reject new_business');
@@ -124,7 +124,11 @@ try{
  // A No contactar business with the same phone: no escape.
  const dncLine='3447 700 '+String(Date.now()).slice(-3);
  await makeAccount({nombre:`Silencio ${word}`,telefono:dncLine,doNotContact:true});
- assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,nombre:`Otro ${word}`,telefono:dncLine}}),409,'dnc escape').code,'DO_NOT_CONTACT');
+ assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,nombre:`Otro ${word}`,whatsapp:null,telefono:dncLine}}),409,'dnc escape').code,'DO_NOT_CONTACT');
+ // The «WhatsApp o celular» of the draft is checked too (any city).
+ const dncMobile='3447 15 '+String(Date.now()).slice(-6);
+ await makeAccount({nombre:`Silencio movil ${word}`,whatsapp:dncMobile,doNotContact:true});
+ assert.equal(expectStatus(await request(seller,{action:'create_new',requestKey:randomUUID(),business:{...draft,nombre:`Otro movil ${word}`,ciudad:'Paraná',telefono:null,whatsapp:dncMobile}}),409,'dnc escape by whatsapp').code,'DO_NOT_CONTACT');
  // Migration 073 edge cases: the payload CHECK and the pending index still guard transfer/assign.
  const rejectsWith=async(code:string,run:()=>Promise<unknown>,label:string)=>{await assert.rejects(run,(error:{code?:string})=>error.code===code,label);};
  const insertRequest=(kind:string,payload:string|null,requester=seller.email)=>sql`INSERT INTO crm_business_requests(account_id,requester_email,kind,new_business) VALUES(${blocker},${requester},${kind},${payload}::text::jsonb) RETURNING id`.execute(db);

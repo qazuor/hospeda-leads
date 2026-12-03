@@ -27,7 +27,8 @@ describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
   show({initialContactId:'21'});
   await screen.findByRole('button',{name:/Presentación/});
   expect(document.body.textContent).not.toMatch(/gesti[oó]n/i);
-  expect(screen.getByText(/Perfil: sin definir · se muestran todos\./)).toBeTruthy();
+  expect(await screen.findByText(/^Modelos generales y de Hotel que corresponden al estado del negocio\./)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/Perfil: sin definir/);
  });
  it('lists the status purpose first, keeps the other allowed generic templates (smoke M5) and prepares a general draft with the template purpose',async()=>{
   vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
@@ -46,6 +47,19 @@ describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
   const select=await screen.findByLabelText('Destinatario') as HTMLSelectElement;
   await waitFor(()=>expect([...select.options].map(o=>o.textContent)).toEqual(['Del negocio · +5493447111111','Ana · Principal','Beto']));
   expect(select.value).toBe('');
+ });
+ it('uses the business WhatsApp (over its landline) as a usable recipient when the business also has a primary person with a phone (smoke 2)',async()=>{
+  // Arrange
+  vi.mocked(getCommercialDetail).mockResolvedValue({account:{...account,whatsapp:'3447 15 222222',telefono:'03447 421100'},contacts:[contacts[0]],opportunities:[],users:[],senderProfiles:[]} as never);
+  vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
+  show();
+  // Act
+  const template=await screen.findByRole('button',{name:/Presentación/});
+  await waitFor(()=>expect((template as HTMLButtonElement).disabled).toBe(false));
+  // Assert
+  expect(screen.getByText((_,el)=>el?.tagName==='P'&&/^Para: 3447 15 222222/.test(el.textContent??''))).toBeTruthy();
+  fireEvent.click(template);
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',contactId:null,templateId:'1'}));
  });
  it('keeps the templates off with the parent reason and shows only the pickers without a scope',async()=>{
   show({blockReason:'Completá la aclaración del propósito.',initialContactId:'21'});

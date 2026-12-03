@@ -11,6 +11,7 @@ import type {OutputType as ListOutput} from '../src/endpoints/leads_GET.schema';
 import {handle as communicate} from '../src/endpoints/business_communication_POST';
 import {localDay} from '../src/helpers/workDates';
 import {ARCHIVED_TASK_RESULT} from '../src/endpoints/commercial';
+import {TRASHED_TASK_RESULT} from '../src/helpers/businessWorkflow';
 import {get as review} from '../src/endpoints/admin_review';
 import type {OutputType as ReviewOutput} from '../src/endpoints/admin_review.schema';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,stamp,type ApiError,type TestUser} from './spec111TestKit';
@@ -145,6 +146,12 @@ try{
  assert.equal(cleared?.cause,'Volvió a escribir','the reason is journaled');
  expectStatus(await save(admin,{action:'dnc_clear',accountId:dncAccount,reason:'Volvió a escribir'}),200,'idempotent clear');
 
+ // Smoke 2: a seller opening an unowned business is told it has no responsible (code for «Pedir que me lo asignen»), not «otro vendedor».
+ const unowned=await makeAccount({assignedUserEmail:null});
+ const unownedRead=expectStatus(await open(seller,unowned),403,'unowned business');
+ assert.deepEqual([unownedRead.code,unownedRead.error],['BUSINESS_UNASSIGNED','Este negocio no tiene responsable. Podés pedir que te lo asignen.']);
+ assert.equal(expectStatus(await open(seller,await makeAccount({assignedUserEmail:other.email})),403,'other seller business').code,'BUSINESS_OTHER_SELLER');
+
  // --- Admin-only: archive and trash ---
  const archivable=await makeAccount({assignedUserEmail:seller.email});
  const retake=await db.insertInto('crmTasks').values({accountId:archivable,title:'Retomar',typeId:'followup',assignedUserEmail:seller.email,dueDate:today,kind:'retake',origin:'automatic'}).returning('id').executeTakeFirstOrThrow();
@@ -154,6 +161,15 @@ try{
  assert.equal(expectStatus(await open(seller,archivable),200,'owner reads archived').canModify,false);
  expectStatus(await save(seller,{action:'account_trash',accountIds:[archivable],deleted:true,reason:'Duplicado'}),403,'seller cannot trash');
  expectStatus(await save(admin,{action:'account_trash',accountIds:[archivable],deleted:true,reason:'Duplicado'}),200,'trash');
+ // Smoke 2: trashing from the record cancels the business's pending tasks (manual too) and resolves its «no existe» reports.
+ const trashable=await makeAccount({assignedUserEmail:seller.email});
+ const manualTask=await db.insertInto('crmTasks').values({accountId:trashable,title:'Llamar al dueño',typeId:'followup',assignedUserEmail:seller.email,dueDate:today,kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
+ const report=await db.insertInto('crmAccountReports').values({accountId:trashable,reporterEmail:seller.email,note:'Cerró'}).returning('id').executeTakeFirstOrThrow();
+ assert.ok(expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'review').items.some(item=>item.kind==='not_exists'&&item.reportId===String(report.id)));
+ expectStatus(await save(admin,{action:'account_trash',accountIds:[trashable],deleted:true,reason:'No existe'}),200,'trash with tasks and report');
+ assert.deepEqual(await db.selectFrom('crmTasks').select(['status','result']).where('id','=',String(manualTask.id)).executeTakeFirstOrThrow(),{status:'cancelled',result:TRASHED_TASK_RESULT});
+ assert.equal((await db.selectFrom('crmAccountReports').select('status').where('id','=',String(report.id)).executeTakeFirstOrThrow()).status,'trashed');
+ assert.ok(!expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'review after trash').items.some(item=>item.kind==='not_exists'&&item.reportId===String(report.id)),'the «no existe» card leaves Para revisar');
 
  // --- «Mis negocios» basic list (D10) ---
  const replied=await makeAccount({nombre:`Respondió ${word}`,assignedUserEmail:seller.email,status:'contacted'});
