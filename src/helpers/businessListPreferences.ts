@@ -80,9 +80,10 @@ export const teamDefaultsSchema=z.object({systemViews:systemViewsSchema.optional
 export type TeamDefaults=z.infer<typeof teamDefaultsSchema>;
 export const initialPreferences=(team:TeamDefaults|undefined,mobile:boolean):ListPreferences=>team?availableListPreferences({...team.preferences,presentation:mobile?'grid':team.preferences.presentation,query:team.initialPresetId?(team.presets.find(p=>p.id===team.initialPresetId)!.query??team.preferences.query):team.preferences.query,filters:team.initialPresetId?team.presets.find(p=>p.id===team.initialPresetId)!.filters:team.preferences.filters}):basePreferences(mobile);
 export const preferenceKey=(userId:number)=>`hospeda-business-list-v1-user-${userId}`;
-export type ListContext={page:number;scrollY:number;scrollX:number;anchorId?:string;anchorOffset?:number};
+/** `scrollTop`: the table container's own vertical scroll when it is the scroller; `anchorOffset` is then measured from its top edge. */
+export type ListContext={page:number;scrollY:number;scrollX:number;scrollTop?:number;anchorId?:string;anchorOffset?:number};
 export const restoredListContext=(context:ListContext,page:number):ListContext=>({...context,page});
-export const contextSchema=z.object({page:z.number().int().min(1).max(100000),scrollY:z.number().min(0),scrollX:z.number().min(0),anchorId:z.string().regex(/^[0-9]+$/).optional(),anchorOffset:z.number().optional()});
+export const contextSchema=z.object({page:z.number().int().min(1).max(100000),scrollY:z.number().min(0),scrollX:z.number().min(0),scrollTop:z.number().min(0).optional(),anchorId:z.string().regex(/^[0-9]+$/).optional(),anchorOffset:z.number().optional()});
 export function readPersonalPreferences(userId:number){try{const raw=localStorage.getItem(preferenceKey(userId));if(!raw)return null;return z.object({preferences:listPreferencesSchema,context:contextSchema}).parse(JSON.parse(raw));}catch{return null;}}
 export function savePersonalPreferences(userId:number,preferences:ListPreferences,context:ListContext){try{localStorage.setItem(preferenceKey(userId),JSON.stringify({preferences,context}));return true;}catch{return false;}}
 // Pinned columns are contiguous edge groups: left, scrolling center, right.

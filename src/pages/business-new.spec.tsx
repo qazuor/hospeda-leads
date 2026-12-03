@@ -142,6 +142,23 @@ describe('Agregar negocio', () => {
     expect(api.save.mock.calls[0]![0]).not.toHaveProperty('confirmDuplicate');
   });
 
+  it('saves «WhatsApp o celular» in whatsapp and the optional «Teléfono fijo» in telefono (wa.me keeps the 9)', async () => {
+    // Arrange
+    api.save.mockResolvedValue({ id: '99', created: true });
+    show();
+    fireEvent.change(search(), { target: { value: 'Hotel Nuevo' } });
+    pickCity();
+    await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Nuevo” nuevo' }));
+    fillForm();
+    // Act
+    fireEvent.change(screen.getByLabelText('WhatsApp o celular'), { target: { value: '3447 421180' } });
+    fireEvent.change(screen.getByLabelText('Teléfono fijo (opcional)'), { target: { value: '03447 42 1100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear negocio' }));
+    // Assert
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ whatsapp: '3447 421180', telefono: '03447 42 1100' })));
+  });
+
   it('returns a seller to the candidates on a 409 DUPLICATE_BLOCKED', async () => {
     api.save.mockRejectedValue(new CrmApiError('Ya existe un negocio parecido.', 409, { code: 'DUPLICATE_BLOCKED', candidates: [other], requestable: true }));
     show();
@@ -183,7 +200,7 @@ describe('Agregar negocio', () => {
     fireEvent.change(within(why).getByLabelText('¿Por qué es otro negocio? (opcional)'), { target: { value: '  Otra dirección, otro dueño ' } });
     fireEvent.click(within(why).getByRole('button', { name: 'Enviar' }));
     // Assert
-    await waitFor(() => expect(api.request).toHaveBeenCalledWith({ action: 'create_new', requestKey: expect.any(String), reason: 'Otra dirección, otro dueño', business: { nombre: 'Hotel Nuevo', ciudad: 'Colón', rubro: expect.any(String), telefono: null, perfilInstagram: null } }));
+    await waitFor(() => expect(api.request).toHaveBeenCalledWith({ action: 'create_new', requestKey: expect.any(String), reason: 'Otra dirección, otro dueño', business: { nombre: 'Hotel Nuevo', ciudad: 'Colón', rubro: expect.any(String), whatsapp: null, telefono: null, perfilInstagram: null } }));
     expect(api.request.mock.calls[0]![0].requestKey).not.toBe(api.save.mock.calls[0]![0].requestKey);
     expect(await screen.findByText('Pedido enviado al admin. Te avisamos en Inicio cuando responda.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Es otro negocio, pedirle al admin' })).toBeNull();
@@ -199,7 +216,7 @@ describe('Agregar negocio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Es otro negocio, pedirle al admin' }));
     // Assert: step 2 in «pedirle al admin» mode, with the phone of the search
     expect(screen.getByRole('heading', { name: 'Pedirle al admin que lo cree' })).toBeTruthy();
-    expect((screen.getByLabelText('Teléfono / WhatsApp') as HTMLInputElement).value).toBe('3447421180');
+    expect((screen.getByLabelText('WhatsApp o celular') as HTMLInputElement).value).toBe('3447421180');
     fillForm();
     fireEvent.click(screen.getByRole('button', { name: 'Pedirle al admin' }));
     // The reason is optional: «Enviar» with it empty sends no reason; on error the dialog stays with «Reintentar» and the same request.
@@ -210,7 +227,7 @@ describe('Agregar negocio', () => {
     fireEvent.click(within(why).getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2));
     expect(api.request.mock.calls[1]![0]).toEqual(api.request.mock.calls[0]![0]);
-    expect(api.request.mock.calls[0]![0]).toMatchObject({ action: 'create_new', business: { nombre: 'Hotel Nuevo', telefono: '3447421180' } });
+    expect(api.request.mock.calls[0]![0]).toMatchObject({ action: 'create_new', business: { nombre: 'Hotel Nuevo', whatsapp: '3447421180', telefono: null } });
     expect(api.request.mock.calls[0]![0]).not.toHaveProperty('reason');
     expect(await screen.findByText('Pedido enviado al admin. Te avisamos en Inicio cuando responda.')).toBeTruthy();
     expect(api.save).not.toHaveBeenCalled();
@@ -233,7 +250,7 @@ describe('Agregar negocio', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Es otro negocio, pedirle al admin' }));
     // Assert: nothing sent; the form opens in «pedirle al admin» mode with the new search
     expect(screen.getByRole('heading', { name: 'Pedirle al admin que lo cree' })).toBeTruthy();
-    expect((screen.getByLabelText('Teléfono / WhatsApp') as HTMLInputElement).value).toBe('3447 421180');
+    expect((screen.getByLabelText('WhatsApp o celular') as HTMLInputElement).value).toBe('3447 421180');
     expect(api.request).not.toHaveBeenCalled();
   });
 
@@ -253,11 +270,13 @@ describe('Agregar negocio', () => {
     await screen.findByText('No encontramos negocios parecidos. Podés crearlo.');
     fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Uno” nuevo' }));
     fireEvent.change(screen.getByLabelText('Nombre *'), { target: { value: 'Hotel Uno SRL' } });
+    fireEvent.change(screen.getByLabelText('Teléfono fijo (opcional)'), { target: { value: '03447 42 1100' } });
     // Act: back with the same search keeps the edit
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Crear “Hotel Uno” nuevo' }));
     // Assert
     expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Uno SRL');
+    expect((screen.getByLabelText('Teléfono fijo (opcional)') as HTMLInputElement).value).toBe('03447 42 1100');
     // Act: back and search another business (e.g. after a blocked attempt)
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
     fireEvent.change(search(), { target: { value: 'Hotel Dos' } });
@@ -266,6 +285,7 @@ describe('Agregar negocio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Crear “Hotel Dos” nuevo' }));
     // Assert: the form follows the new search instead of the stale name
     expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hotel Dos');
+    expect((screen.getByLabelText('Teléfono fijo (opcional)') as HTMLInputElement).value).toBe('');
   });
 
   it('lets an admin create anyway with confirmDuplicate', async () => {

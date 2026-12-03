@@ -3,10 +3,11 @@ import type {DB} from './schema';
 import {SENT_MESSAGE_STATUSES} from './businessContactSummary';
 import {isBusinessStatus,type CommunicationHow,type CommunicationOutcome} from './businessStatus';
 import type {TimelineFilter,TimelineItem,TimelineStatusOrigin} from '../endpoints/business_timeline_GET.schema';
+import {changedBusinessDataFields} from './businessDataFields';
 
 /**
  * Spec 111 (D12, §Ficha → Historia): one date-ordered timeline of a business (and the businesses merged into it). Incoming and outgoing
- * messages with evidence, registered communications, notes, status / verification / assignment / No contactar / referral changes from the
+ * messages with evidence, registered communications, notes, status / verification / assignment / data edits / No contactar / referral changes from the
  * commercial journal, tasks the CRM created and postponements. A status change says its origin (automatic, seller, admin, sale confirmed or
  * rejected); an admin's name never reaches a seller. Keyset pagination on (at, key). Called after the endpoint checks read access.
  */
@@ -62,17 +63,21 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
     WHEN j.action='leandro_referral_changed' THEN 'referral'
     WHEN j.action='account_created' THEN 'business_created'
     WHEN j.action IN ('contact_created','contact_updated') THEN 'person'
+    WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN 'data_updated'
     ELSE 'assignment' END,
    j.created_at,j.actor_email,
    jsonb_build_object('from',j.metadata->'before'->>'status','to',j.metadata->'after'->>'status','origin',j.metadata->>'origin','actorRole',j.metadata->>'actor_role','cause',j.metadata->>'cause',
-    'verified',j.action='business_verified','doNotContact',(j.metadata->'after'->>'do_not_contact')::boolean,'referred',(j.metadata->'after'->>'referred_to_leandro')::boolean,
-    'fromEmail',${ASSIGNEE_BEFORE},'toEmail',${ASSIGNEE_AFTER},'added',j.action='contact_created','personName',j.metadata->'after'->>'name')
+    'verified',j.action='business_verified','doNotContact',(j.metadata->'after'->>'do_not_contact')::boolean,'referred',(j.metadata->'after'->>'referred_to_leandro')::boolean,'mode',j.metadata->'after'->>'referral_mode','previousMode',j.metadata->'before'->>'referral_mode',
+    'fromEmail',${ASSIGNEE_BEFORE},'toEmail',${ASSIGNEE_AFTER},'added',j.action='contact_created','personName',j.metadata->'after'->>'name',
+    'before',CASE WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN j.metadata->'before' END,'after',CASE WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN j.metadata->'after' END)
   FROM crm_commercial_journal j WHERE ${inFamily('j.account_id',family)} AND (
    (j.action IN ('business_status_changed','converted_to_client','client_unmarked') AND j.metadata->'before' ? 'status')
    OR j.action IN ('business_verified','business_unverified','contact_policy','leandro_referral_changed','account_created','contact_created','contact_updated')
-   OR (j.action='account_updated' AND jsonb_typeof(j.metadata->'after')='object' AND ${ASSIGNEE_BEFORE} IS DISTINCT FROM ${ASSIGNEE_AFTER}))
+   OR (j.action='account_updated' AND jsonb_typeof(j.metadata->'after')='object'))
   UNION ALL
-  SELECT 'task:'||t.id::text,'task_created',t.created_at,t.created_by_email,jsonb_build_object('taskId',t.id::text,'title',t.title,'dueDate',t.due_date::text,'taskKind',t.kind)
+  SELECT 'task:'||t.id::text,'task_created',t.created_at,t.created_by_email,jsonb_build_object('taskId',t.id::text,'title',t.title,'taskKind',t.kind,
+   -- Smoke 2: the due date it was created with; a postponement moved due_date, its first from_date is the original.
+   'dueDate',coalesce((SELECT p.from_date FROM crm_task_postponements p WHERE p.task_id=t.id ORDER BY p.created_at,p.id LIMIT 1),t.due_date)::text)
   FROM crm_tasks t WHERE ${inFamily('t.account_id',family)} AND t.origin='automatic' AND t.deleted_at IS NULL
   UNION ALL
   SELECT 'postponed:'||p.id::text,'task_postponed',p.created_at,p.actor_email,jsonb_build_object('taskId',p.task_id::text,'title',t.title,'fromDate',p.from_date::text,'toDate',p.to_date::text,'reasonCode',p.reason_code,'reasonText',p.reason_text)
@@ -80,17 +85,12 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  )`;
  const kinds=filter==='all'?sql``:sql`AND kind IN (${sql.join(filterKinds[filter].map(kind=>sql`${kind}`))})`;
  const after=cursor?decodeTimelineCursor({cursor}):null;
- // The cursor time travels as text: typed as timestamptz, postgres.js would serialize it through a JavaScript Date and drop the microseconds.
- const page=after?sql`AND (at,key) < (${after.at}::text::timestamptz,${after.key}::text)`:sql``;
- const rows=(await sql<Row>`${events} SELECT key,kind,at,at::text AS cursor_at,actor_email,data FROM events WHERE true ${kinds} ${page} ORDER BY at DESC,key DESC LIMIT ${limit+1}`.execute(database)).rows;
- const pageRows=rows.slice(0,limit);
- const emails=[...new Set(pageRows.flatMap(row=>[row.actorEmail,row.data.fromEmail,row.data.toEmail]).filter((email):email is string=>typeof email==='string'&&!!email))];
- const users=new Map((emails.length?await database.selectFrom('users').select(['email','displayName','role']).where('email','in',emails).execute():[]).map(user=>[user.email,user]));
+ const users=new Map<string,{email:string;displayName:string;role:'admin'|'user'}>();
  /** A name the viewer may see: admins see everyone; a seller never sees an admin's name. */
  const visibleName=(email:unknown):string|null=>{const user=typeof email==='string'?users.get(email):undefined;return user&&(viewer.role==='admin'||user.role!=='admin')?user.displayName:null;};
  const byAdmin=(email:unknown)=>typeof email==='string'&&users.get(email)?.role==='admin';
  const text=(value:unknown)=>typeof value==='string'?value:null;
- const items=pageRows.map((row):TimelineItem|null=>{
+ const toItem=(row:Row):TimelineItem|null=>{
   const base={id:row.key,at:row.at},d=row.data;
   switch(row.kind){
    case 'inbound':return {...base,kind:'inbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),fromName:text(d.fromName)};
@@ -105,15 +105,32 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    }
    case 'verified':return {...base,kind:'verified',verified:d.verified===true,actorName:visibleName(row.actorEmail)};
    case 'dnc':return {...base,kind:'dnc',doNotContact:d.doNotContact===true,reason:text(d.cause)};
-   case 'referral':return {...base,kind:'referral',referred:d.referred===true};
+   case 'referral':return {...base,kind:'referral',referred:d.referred===true,mode:d.mode==='help'||d.mode==='handover'?d.mode:null,previousMode:d.previousMode==='help'||d.previousMode==='handover'?d.previousMode:null};
    case 'business_created':return {...base,kind:'business_created',actorName:visibleName(row.actorEmail)};
    case 'person':return {...base,kind:'person',added:d.added===true,personName:text(d.personName),actorName:visibleName(row.actorEmail)};
+   case 'data_updated':{const fields=changedBusinessDataFields({before:d.before,after:d.after});return fields.length?{...base,kind:'data_updated',fields,actorName:visibleName(row.actorEmail)}:null;}
    case 'assignment':return {...base,kind:'assignment',fromName:d.fromEmail?visibleName(d.fromEmail)??'otro usuario':null,toName:d.toEmail?visibleName(d.toEmail)??'otro usuario':null};
    case 'task_created':return {...base,kind:'task_created',taskId:text(d.taskId)??'',title:text(d.title)??'',dueDate:text(d.dueDate)??'',taskKind:text(d.taskKind)??'manual'};
    case 'task_postponed':return {...base,kind:'task_postponed',taskId:text(d.taskId)??'',title:text(d.title)??'',fromDate:text(d.fromDate)??'',toDate:text(d.toDate)??'',reasonCode:text(d.reasonCode)??'other',reasonText:text(d.reasonText)};
    default:return null;
   }
- }).filter((item):item is TimelineItem=>item!==null);
- const last=pageRows.at(-1);
- return {items,nextCursor:rows.length>limit&&last?encodeTimelineCursor({at:last.cursorAt,key:last.key}):null};
+ };
+ // Review of ac1001ca: some rows map to nothing (an `account_updated` with no labelled field), so a page is filled in rounds until it has
+ // `limit` items or the history ends; the cursor is the last row read. Bounded rounds keep a pathological history from looping long.
+ const items:TimelineItem[]=[];
+ let position=after,last:Row|undefined,more=false;
+ for(let round=0;round<8&&items.length<limit;round++){
+  const need=limit-items.length;
+  // The cursor time travels as text: typed as timestamptz, postgres.js would serialize it through a JavaScript Date and drop the microseconds.
+  const page=position?sql`AND (at,key) < (${position.at}::text::timestamptz,${position.key}::text)`:sql``;
+  const rows=(await sql<Row>`${events} SELECT key,kind,at,at::text AS cursor_at,actor_email,data FROM events WHERE true ${kinds} ${page} ORDER BY at DESC,key DESC LIMIT ${need+1}`.execute(database)).rows;
+  const batch=rows.slice(0,need);
+  const emails=[...new Set(batch.flatMap(row=>[row.actorEmail,row.data.fromEmail,row.data.toEmail]).filter((email):email is string=>typeof email==='string'&&!!email&&!users.has(email)))];
+  if(emails.length)for(const user of await database.selectFrom('users').select(['email','displayName','role']).where('email','in',emails).execute())users.set(user.email,user);
+  for(const row of batch){const item=toItem(row);if(item)items.push(item);}
+  last=batch.at(-1)??last;more=rows.length>need;
+  if(!more||!last)break;
+  position={at:last.cursorAt,key:last.key};
+ }
+ return {items,nextCursor:more&&last?encodeTimelineCursor({at:last.cursorAt,key:last.key}):null};
 }

@@ -5,7 +5,7 @@ import type {DB} from "../helpers/schema";
 import {getServerUserSession} from "../helpers/getServerUserSession";
 import {parseBody} from '../helpers/parseBody';
 import {setWorkActor} from "../helpers/workAudit";
-import {assertActiveAssignee,activeAssigneeOrNull} from '../helpers/activeAssignee';
+import {assertActiveAssignee} from '../helpers/activeAssignee';
 import {CrmForbidden,assertAccountNoteWritable,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
 import {canonicalInstagramProfile,INSTAGRAM_PROFILE_INVALID} from '../helpers/instagramChat';
 import {accountExtraFields} from '../helpers/dataNormalization';
@@ -15,7 +15,8 @@ import {normalizeClassifications,setAccountClassifications,type AccountClassific
 import {loadSellerGroups,groupSellerState,linkAccounts,unlinkAccount} from '../helpers/accountSellerGroups';
 import {accountFamily,resolveAccount} from '../helpers/accountIdentity';
 import {cancelPendingTasksForDnc} from '../helpers/recontactTask';
-import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,reassignAutomaticTasks,setStateChangeOrigin,type AccountRow} from '../helpers/businessWorkflow';
+import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,setStateChangeOrigin,trashBusinessCleanup,restoreBusinessTasks,type AccountRow} from '../helpers/businessWorkflow';
+import {endReferral,referBusiness,switchReferralMode} from '../helpers/businessReferral';
 import {findSimilarBusinesses} from '../helpers/businessDuplicates';
 import {localDay} from '../helpers/workDates';
 import {WorkflowError,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
@@ -152,24 +153,6 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   return {id:input.id};
 }
 
-/** «Derivar al admin» (whoever may write the business) and «Quitar derivación» (admin). Automatic tasks follow the new responsible. */
-async function refer(trx:Trx,user:Actor,input:Extract<CommercialMutation,{action:'refer'}>,account:AccountRow):Promise<void> {
-  await setStateChangeOrigin(trx,{origin:'manual',cause:input.note?.trim()||null});
-  if(input.referred){
-    if(account.referredToLeandro)throw new WorkflowError('Este negocio ya está derivado al admin.',409,'ALREADY_REFERRED');
-    // By role, never by name: the oldest active admin. Without one the business waits with no responsible; every admin sees it in «Para revisar».
-    const owner=(await trx.selectFrom('users').select('email').where('role','=','admin').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('id').limit(1).executeTakeFirst())?.email??null;
-    await sql`UPDATE crm_accounts SET referred_to_leandro=true,referred_original_owner_email=assigned_user_email,assigned_user_email=${owner},updated_at=now() WHERE id=${account.id}`.execute(trx);
-    await reassignAutomaticTasks(trx,{accountId:account.id,toEmail:owner});
-    return;
-  }
-  if(user.role!=='admin')throw new CrmForbidden('Solo un administrador puede quitar la derivación.');
-  if(!account.referredToLeandro)throw new WorkflowError('El negocio no está derivado.',409,'NOT_REFERRED');
-  const restored=await activeAssigneeOrNull(trx,account.referredOriginalOwnerEmail);
-  await sql`UPDATE crm_accounts SET referred_to_leandro=false,referred_original_owner_email=NULL,assigned_user_email=${restored},updated_at=now() WHERE id=${account.id}`.execute(trx);
-  await reassignAutomaticTasks(trx,{accountId:account.id,toEmail:restored});
-}
-
 /** Locks and reads one business; 404 when it does not exist. */
 async function lockedAccount(trx:Trx,accountId:string):Promise<AccountRow>{
   await lockAccounts(trx,[accountId]);
@@ -210,7 +193,11 @@ export async function post(request:Request){
           for(const account of accounts){
             if(account.mergedIntoId)throw new WorkflowError("No se puede eliminar un negocio fusionado.",409);
             if(Boolean(account.deletedAt)===input.deleted)continue;
-            const after=await trx.updateTable("crmAccounts").set({deletedAt:input.deleted?new Date():null,deletedByEmail:input.deleted?user.email:null,deletionReason:input.deleted?input.reason:null,updatedAt:new Date()}).where("id","=",String(account.id)).returningAll().executeTakeFirstOrThrow();
+            // Before the trash mark: a trashed business accepts no further writes on its tasks.
+            if(input.deleted)await trashBusinessCleanup(trx,{accountId:String(account.id),actorEmail:user.email});
+            const after=await trx.updateTable("crmAccounts").set({deletedAt:input.deleted?sql`now()`:null,deletedByEmail:input.deleted?user.email:null,deletionReason:input.deleted?input.reason:null,updatedAt:new Date()}).where("id","=",String(account.id)).returningAll().executeTakeFirstOrThrow();
+            // Restoring reopens the tasks the trash cancelled (after the mark is gone: a trashed business accepts no task writes).
+            if(!input.deleted&&account.deletedAt)await restoreBusinessTasks(trx,{accountId:String(account.id),trashedAt:account.deletedAt,responsibleEmail:account.assignedUserEmail});
             await journal(trx,user,{accountId:String(account.id),action:input.deleted?"account_deleted":"account_restored",before:account,after:{...after,reason:input.reason}});
           }
           return {id:ids[0]!};
@@ -251,10 +238,19 @@ export async function post(request:Request){
           await journal(trx,user,{accountId:input.accountId,action:old?"contact_updated":"contact_created",before:old,after:input.personPhoneDncAcknowledged?{...row,personPhoneDncAcknowledged:true}:row,contactId:String(row.id)});
           return {id:String(row.id)};
         }
-        case 'refer':{
+        case 'refer':{// «Derivar al admin» (whoever may write the business, in the mode she chose) and its end (admin: close help / give back).
           const account=await lockedAccount(trx,input.accountId);
-          if(input.referred)assertAccountWritable(user,account);else assertAccountViewable(user,account);
-          await refer(trx,user,input,account);
+          if(input.referred){assertAccountWritable(user,account);await referBusiness(trx,{account,mode:input.mode??'help',note:input.note,actor:user});return {id:input.accountId};}
+          adminOnly('Solo un administrador puede quitar la derivación.');
+          assertAccountViewable(user,account);
+          await endReferral(trx,{account,actor:user});
+          return {id:input.accountId};
+        }
+        case 'referral_mode':{
+          adminOnly('Solo un administrador puede cambiar cómo está derivado un negocio.');
+          const account=await lockedAccount(trx,input.accountId);
+          assertAccountViewable(user,account);
+          await switchReferralMode(trx,{account,mode:input.mode,actor:user});
           return {id:input.accountId};
         }
         case 'dnc_record':{

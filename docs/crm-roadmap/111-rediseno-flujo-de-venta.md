@@ -313,8 +313,12 @@ Cada criterio es verificable con un test (unitario, de integración o Playwright
 - Dado un material `social`, cuando un vendedor lo abre, entonces ve «Ver» y «Descargar» y no «Mandar»; la API de envío rechaza ese material con 400.
 - Dado un material oculto, cuando un vendedor lista material, entonces no aparece.
 
-**HU-15 Derivar a Leandro.**
-- Dado un negocio a mi nombre, cuando lo derivo desde «…», entonces `referred_to_leandro=true`, `referred_original_owner_email` es mi email y el responsable es Leandro; solo un admin puede quitar la derivación y al quitarla vuelve a mí.
+**HU-15 Derivar al admin (decisión del propietario del 02/12/2026, migración 077).**
+- Dado un negocio a mi nombre, cuando lo derivo desde «…», entonces elijo entre dos opciones explicadas y puedo escribir un motivo opcional.
+- «Pedir ayuda al admin» (`referral_mode='help'`): el negocio sigue siendo mío (responsable, lista, contadores, tareas). El admin lo ve en «Para revisar», puede registrar comunicaciones, tareas y notas, y la venta cuenta para mí aunque la registre o cierre el admin. El admin cierra la ayuda desde la tarjeta o la ficha y me avisan.
+- «Pasárselo al admin» (`referral_mode='handover'`): el responsable pasa a ser un admin (el admin activo más antiguo, por rol) y mis tareas pendientes del negocio pasan a él. Sale de mi lista y contadores y ya no lo veo (regla de otro dueño). La venta cuenta para el admin. Con «Devolver al vendedor» vuelve a mí con las tareas pendientes que tenía el admin, y me avisan.
+- El admin puede cambiar el modo desde «Para revisar» o la ficha: ayuda → pase deja al admin que actúa como responsable con mis tareas pendientes; pase → ayuda me lo devuelve con las tareas. Me avisan sin nombrar al admin.
+- `referred_original_owner_email` guarda quién lo derivó (a quién se le devuelve). En los dos modos el dueño es `assigned_user_email`.
 
 **HU-16 Configuración.**
 - Dado un vendedor, cuando apaga «Un negocio te responde», entonces un entrante nuevo de su negocio no crea aviso.
@@ -336,13 +340,13 @@ Cada criterio es verificable con un test (unitario, de integración o Playwright
 - **Carga:** listas con `QueryLoadingNotice` / esqueletos; errores con `QueryErrorNotice` y «Reintentar».
 - **Streak:** cualquier resultado distinto de No atendió lo vuelve a 0.
 - **Venta repetida:** con una venta `pending` existente, otro Vendido no crea otra (el paso 2 no lo ofrece y la API responde 409).
-- **Reasignación:** al cambiar el responsable (admin, pedido aprobado o derivación) se reasignan las tareas pendientes automáticas del negocio (`next_contact`, `retake`, `sold_followup`) al nuevo responsable; las manuales y las del admin no.
+- **Reasignación (decisión del propietario del 02/12/2026):** al cambiar el responsable (ficha, edición masiva, redistribución, pedido aprobado de pase o asignación, derivación en modo pase) todas las tareas pendientes del negocio que tenía el responsable anterior pasan al nuevo, sean automáticas, manuales o creadas por el admin. Las tareas pendientes de otras personas (por ejemplo, una tarea propia del admin) no se mueven. Reasignar un negocio pasado al admin termina el pase; uno en «Pedir ayuda» sigue en ayuda con el nuevo vendedor.
 - **No contactar:** al activarse, se cancelan las tareas pendientes del negocio (regla D3 vigente).
 - **Pedido sobre negocio que cambió:** si al aprobar el negocio ya es de quien pidió, o fue a la papelera, el pedido queda `cancelled` con aviso al admin «El pedido ya no aplica».
 
 ## Matriz de permisos
 
-«Propio» = `crm_accounts.assigned_user_email` es el usuario (o el original si está derivado, regla `effectiveSellerEmail`). Todas las escrituras rechazan papelera y fusionados; el vendedor además archivados y No contactar salvo lo indicado.
+«Propio» = `crm_accounts.assigned_user_email` es el usuario. Una derivación nunca divide la propiedad: en «Pedir ayuda» el vendedor sigue de responsable y en «Pasárselo al admin» el responsable es el admin. Todas las escrituras rechazan papelera y fusionados; el vendedor además archivados y No contactar salvo lo indicado.
 
 | Acción | Vendedor (propio) | Vendedor (ajeno) | Admin |
 |---|---|---|---|
@@ -358,8 +362,8 @@ Cada criterio es verificable con un test (unitario, de integración o Playwright
 | Marcar verificado / Avisar que no existe | Sí | No | Sí (verificar) |
 | Registrar No contactar | Sí | No | Sí |
 | Quitar No contactar | No | No | Sí |
-| Derivar a Leandro | Sí | Sí, si puede verlo (regla vigente: cualquier lector) | Sí |
-| Quitar derivación | No | No | Sí |
+| Derivar al admin (pedir ayuda o pasárselo) | Sí | No (no lo ve) | Sí |
+| Cerrar ayuda / Devolver al vendedor / cambiar el modo | No | No | Sí |
 | Pedir que me lo pasen / asignen | — | Sí | — |
 | Aprobar / rechazar pedidos y avisos | No | No | Sí |
 | Archivar / desarchivar / papelera | No | No | Sí |
@@ -825,3 +829,5 @@ Mientras el propietario no responda, la implementación avanza con estos valores
 
 - 02/12/2026: borrador inicial a partir de las decisiones del propietario, los mockups aprobados y la lectura del código de `staging` (migraciones 001–066, endpoints, helpers, script y MCP).
 - 02/12/2026: respondida la pregunta abierta 2 (duplicados en «Agregar negocio»): nombre casi igual palabra por palabra solo en la misma ciudad, teléfono / WhatsApp / Instagram / email en cualquier ciudad, mensaje con el motivo y «Es otro negocio, pedirle al admin» (migración 073).
+- 02/12/2026: decisiones del propietario sobre «Derivar al admin» (dos modos, ayuda y pase, con la migración 077 `referral_mode`) y sobre la reasignación (todas las tareas pendientes del responsable anterior siguen al negocio). HU-15, §Casos borde y §Matriz de permisos actualizados.
+- 02/12/2026: Duplicados recuerda los pares «No son duplicados» (migración 078) y «Contacto reciente» cuenta las comunicaciones registradas (decisiones del propietario).

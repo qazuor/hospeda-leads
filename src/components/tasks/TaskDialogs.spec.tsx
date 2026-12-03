@@ -105,8 +105,8 @@ describe('NewTaskDialog (spec 111 §Nueva tarea)',()=>{
   fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Llamar para confirmar la visita'),{target:{value:'Revisar'}});
   expect((within(dialog).getByRole('button',{name:'Crear tarea'}) as HTMLButtonElement).disabled).toBe(false);
  });
- it('preselects the original owner of a referred business (owner decision N14)',async()=>{
-  mocks.detail.mockResolvedValue({account:{id:'43',assignedUserEmail:'admin@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'lucia@example.com'}});
+ it('preselects the seller of a business in «Pedir ayuda» (owner decisions N14 and 2026-12-02)',async()=>{
+  mocks.detail.mockResolvedValue({account:{id:'43',assignedUserEmail:'lucia@example.com',referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:'lucia@example.com'}});
   wrap(<NewTaskDialog admin selfEmail="admin@example.com" users={users} initialBusiness={{id:'43',code:'H43',name:'Camping'}} onClose={()=>{}}/>);
   const dialog=await screen.findByRole('dialog');
   expect(await within(dialog).findByText(/responsable \(Lucía\)/)).toBeTruthy();

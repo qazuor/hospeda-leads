@@ -10,15 +10,16 @@ import {errorResponse} from '../helpers/errorResponse';
 import {createBusinessReassignmentPlan,type ReassignmentAccount} from '../helpers/businessReassignment';
 import type {DB} from '../helpers/schema';
 import {parseBody} from '../helpers/parseBody';
+import {reassignPendingTasks} from '../helpers/businessWorkflow';
 
 async function loadPlan(executor:Kysely<DB>|Transaction<DB>,lock=false){
  if(lock){await sql`SELECT id FROM crm_accounts WHERE merged_into_id IS NULL ORDER BY id FOR UPDATE`.execute(executor);await sql`SELECT account_id FROM crm_account_seller_group_members ORDER BY account_id FOR SHARE`.execute(executor);}
  const [accounts,users]=await Promise.all([
-  sql<{id:string;status:string;assignedUserEmail:string|null;deletedAt:Date|null;archivedAt:Date|null;mergedIntoId:string|null;groupId:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null}>`SELECT a.id::text AS "id",a.status,a.assigned_user_email AS "assignedUserEmail",a.deleted_at AS "deletedAt",a.archived_at AS "archivedAt",a.merged_into_id::text AS "mergedIntoId",m.group_id::text AS "groupId",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail" FROM crm_accounts a LEFT JOIN crm_account_seller_group_members m ON m.account_id=a.id WHERE a.merged_into_id IS NULL ORDER BY a.id`.execute(executor),
+  sql<{id:string;status:string;assignedUserEmail:string|null;deletedAt:Date|null;archivedAt:Date|null;mergedIntoId:string|null;groupId:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;referralMode:string|null}>`SELECT a.id::text AS "id",a.status,a.assigned_user_email AS "assignedUserEmail",a.deleted_at AS "deletedAt",a.archived_at AS "archivedAt",a.merged_into_id::text AS "mergedIntoId",m.group_id::text AS "groupId",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.referral_mode AS "referralMode" FROM crm_accounts a LEFT JOIN crm_account_seller_group_members m ON m.account_id=a.id WHERE a.merged_into_id IS NULL ORDER BY a.id`.execute(executor),
   executor.selectFrom('users').select(['email','displayName']).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').orderBy('email').execute()
  ]);
  const activeUsers=await executor.selectFrom('users').select('email').where('deactivatedAt','is',null).where(acceptedInvitation('users')).execute();
- return createBusinessReassignmentPlan(users,accounts.rows.map(account=>({...account,effectiveSellerEmail:account.referredToLeandro?account.referredOriginalOwnerEmail:account.assignedUserEmail})) as ReassignmentAccount[],new Set(activeUsers.map(row=>row.email)));
+ return createBusinessReassignmentPlan(users,accounts.rows.map(account=>({...account,effectiveSellerEmail:account.assignedUserEmail})) as ReassignmentAccount[],new Set(activeUsers.map(row=>row.email)));
 }
 
 const response=(value:unknown,status=200)=>new Response(superjson.stringify(value),{status,headers:{'Content-Type':'application/json'}});
@@ -52,6 +53,8 @@ export async function post(request:Request){
     const cases=chunk.map(id=>sql`WHEN ${id}::bigint THEN ${byId.get(id)}`);
     await sql`UPDATE crm_accounts SET assigned_user_email=CASE id ${sql.join(cases,sql` `)} ELSE assigned_user_email END,updated_at=now() WHERE id IN (${sql.join(chunk.map(id=>sql`${id}::bigint`))}) AND status='new' AND deleted_at IS NULL AND archived_at IS NULL AND merged_into_id IS NULL`.execute(trx);
    }
+   // Owner decision 2026-12-02: the pending tasks the previous responsible held on each moved business go with it.
+   for(const move of plan.moves)await reassignPendingTasks(trx,{accountId:move.accountId,fromEmail:move.fromEmail,toEmail:move.toEmail});
    const actor=await trx.selectFrom('users').select('displayName').where('email','=',user.email).executeTakeFirst();
    for(let offset=0;offset<plan.moves.length;offset+=100){
     const chunk=plan.moves.slice(offset,offset+100);

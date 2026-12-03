@@ -19,9 +19,9 @@ describe('search text',()=>{
   expect(canSearch({q:'344742'})).toBe(true);
  });
  it('prefills only the matching field',()=>{
-  expect(prefillFromSearch({q:' Hotel Sol '})).toEqual({nombre:'Hotel Sol',telefono:'',instagram:''});
-  expect(prefillFromSearch({q:'3447 421180'})).toEqual({nombre:'',telefono:'3447 421180',instagram:''});
-  expect(prefillFromSearch({q:'@hotel.sol'})).toEqual({nombre:'',telefono:'',instagram:'hotel.sol'});
+  expect(prefillFromSearch({q:' Hotel Sol '})).toEqual({nombre:'Hotel Sol',whatsapp:'',instagram:''});
+  expect(prefillFromSearch({q:'3447 421180'})).toEqual({nombre:'',whatsapp:'3447 421180',instagram:''});
+  expect(prefillFromSearch({q:'@hotel.sol'})).toEqual({nombre:'',whatsapp:'',instagram:'hotel.sol'});
   expect(instagramUser('https://www.instagram.com/hotel.sol/?hl=es')).toBe('hotel.sol');
  });
 });

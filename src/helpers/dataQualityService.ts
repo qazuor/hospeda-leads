@@ -13,7 +13,7 @@ import {businessImportFields,accountExtraFields,businessFields,normalizeField,ma
 import {qualityMutation,type QualityMutation,type ReviewRow,type ImportResult} from '../endpoints/dataQuality.schema';
 import {setWorkActor} from './workAudit';
 import type {User} from './User';
-import {loadSellerGroups,effectiveSellerEmail,isActiveSellerGroupMember} from './accountSellerGroups';
+import {loadSellerGroups,effectiveSellerEmail,isGroupSellerMember} from './accountSellerGroups';
 import {parseClassificationImport} from './classificationImport';
 import {mergeSelectionsWithDefaults} from './mergeSelections';
 export class QualityForbidden extends Error{}
@@ -82,7 +82,7 @@ export async function mergePreview(database:Kysely<DB>,sourceId:string,destinati
  if(!source||!destination||source.mergedIntoId||destination.mergedIntoId||source.deletedAt||destination.deletedAt)throw new QualityConflict('El negocio ya fue fusionado o no existe.');
  const groups=await loadSellerGroups({trx:database,accountIds:[sourceId,destinationId]}), sourceGroup=groups.find(g=>g.members.some(m=>m.id===sourceId)), destinationGroup=groups.find(g=>g.members.some(m=>m.id===destinationId));
  if(sourceGroup&&destinationGroup&&sourceGroup.groupId!==destinationGroup.groupId)throw new QualityConflict('Estos negocios están vinculados con otros. Igualá el vendedor o desvinculalos antes de fusionar.');
- if(sourceGroup&&!destinationGroup){const active=sourceGroup.members.filter(isActiveSellerGroupMember),sellers=[...new Set(active.map(effectiveSellerEmail))];if(sellers.length>1||(sellers.length===1&&effectiveSellerEmail({...destination,referredToLeandro:destination.referredToLeandro,referredOriginalOwnerEmail:destination.referredOriginalOwnerEmail,assignedUserEmail:destination.assignedUserEmail})!==sellers[0]))throw new QualityConflict('Estos negocios están vinculados con otros. Igualá el vendedor o desvinculalos antes de fusionar.');}
+ if(sourceGroup&&!destinationGroup){const active=sourceGroup.members.filter(isGroupSellerMember),sellers=[...new Set(active.map(effectiveSellerEmail))];if(sellers.length>1||(sellers.length===1&&destination.assignedUserEmail!==sellers[0]))throw new QualityConflict('Estos negocios están vinculados con otros. Igualá el vendedor o desvinculalos antes de fusionar.');}
  const resultingSellerGroup=sourceGroup?{groupId:sourceGroup.groupId,members:sourceGroup.members.filter(m=>!destinationGroup||m.id!==sourceId).map(m=>!destinationGroup&&m.id===sourceId?{...m,id:destinationId,nombre:destination.nombre}:m),destinationTakesSourcePlace:!destinationGroup}:null;
  const dates=[source.clientSince,destination.clientSince].filter((d):d is Date=>!!d).sort((a,b)=>a.getTime()-b.getTime());
  const classifications=data.relations.classifications as Array<{accountId:string;tipo:string;subtipo:string|null}>;const classified={source:classifications.filter(r=>r.accountId===sourceId).map(({tipo,subtipo})=>({tipo,subtipo})),destination:classifications.filter(r=>r.accountId===destinationId).map(({tipo,subtipo})=>({tipo,subtipo}))};const union=normalizeClassifications({pairs:[...classified.destination,...classified.source]});if(union.length>8)throw new QualityValidation('El negocio fusionado tendría más de 8 verticales. Quitá alguna antes de fusionar.');

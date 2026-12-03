@@ -227,6 +227,7 @@ export interface CrmAccounts {
   isClient: Generated<boolean>;
   referredToLeandro: Generated<boolean>;
   referredOriginalOwnerEmail: string | null;
+  referralMode: "help" | "handover" | null;
   /** Spec 111 (D6): «Verificado» mark, independent of the status. */
   verifiedAt: Timestamp | null;
   verifiedByEmail: string | null;
@@ -323,12 +324,16 @@ export interface CrmBusinessRequests {
  status:Generated<"pending"|"approved"|"rejected"|"cancelled">; decidedByEmail:string|null; decidedAt:Timestamp|null;
  decisionReason:string|null; requestKey:string|null; createdAt:Generated<Timestamp>;
 }
+/** Pairs an admin reviewed as «No son duplicados» (078); `accountA` < `accountB`. */
+export interface CrmBusinessNotDuplicates {
+ id:Generated<Int8>; accountA:Int8; accountB:Int8; reason:string|null; source:Generated<"manual"|"new_business_request">; decidedByEmail:string|null; decidedAt:Generated<Timestamp>;
+}
 /** «Avisar que no existe». */
 export interface CrmAccountReports {
  id:Generated<Int8>; accountId:Int8; reporterEmail:string; kind:Generated<"not_exists">; note:string|null;
  status:Generated<"pending"|"archived"|"trashed"|"dismissed">; decidedByEmail:string|null; decidedAt:Timestamp|null; createdAt:Generated<Timestamp>;
 }
-export type CrmNoticeKind = "business_replied" | "task_assigned" | "tasks_today" | "task_overdue" | "sale_decided" | "request_decided" | "business_assigned";
+export type CrmNoticeKind = "business_replied" | "task_assigned" | "tasks_today" | "task_overdue" | "sale_decided" | "request_decided" | "business_assigned" | "referral_changed";
 export interface CrmNotices {
  id:Generated<Int8>; userEmail:string; kind:CrmNoticeKind; accountId:Int8|null; title:string; body:Generated<string>;
  link:string|null; day:ColumnType<Date,string,string>|null; readAt:Timestamp|null; createdAt:Generated<Timestamp>;
@@ -337,6 +342,7 @@ export interface DB {
  crmAccountSales:CrmAccountSales;
  crmAccountNotes:CrmAccountNotes;
  crmBusinessRequests:CrmBusinessRequests;
+ crmBusinessNotDuplicates:CrmBusinessNotDuplicates;
  crmAccountReports:CrmAccountReports;
  crmNotices:CrmNotices;
  crmTaskPostponements:CrmTaskPostponements;

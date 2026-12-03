@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {apiJson,postJson} from '../helpers/apiClient';
 import type {StoredNewBusiness} from './business_requests.schema';
+import {referralModes,type ReferralMode} from '../helpers/referralMode';
 
 const id=z.string().regex(/^[1-9]\d*$/);
 
@@ -16,6 +17,10 @@ export const mutationSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('report_archive'),reportId:id}).strict(),
  z.object({action:z.literal('report_trash'),reportId:id,reason:z.string().trim().min(3).max(1000)}).strict(),
  z.object({action:z.literal('report_dismiss'),reportId:id}).strict(),
+ /** Referred business: «Cerrar ayuda» (help) or «Devolver al vendedor» (handover). */
+ z.object({action:z.literal('referral_end'),accountId:id}).strict(),
+ /** Referred business: switch between «Pedir ayuda» and «Pasárselo al admin». */
+ z.object({action:z.literal('referral_mode'),accountId:id,mode:z.enum(referralModes)}).strict(),
 ]);
 /** Validated action. */
 export type MutationInput=z.infer<typeof mutationSchema>;
@@ -23,7 +28,7 @@ export type MutationInput=z.infer<typeof mutationSchema>;
 export type ReviewAccount={id:string;code:string;name:string;city:string|null};
 /** One card of «Para revisar», oldest first. */
 export type ReviewItem=
- |{kind:'sale';saleId:string;account:ReviewAccount;sellerName:string;soldAt:Date;rubro:string|null}
+ |{kind:'sale';saleId:string;account:ReviewAccount;sellerName:string;soldAt:Date;rubro:string|null;/** Pending contact tasks «Cancelar sus tareas» would cancel (smoke 2: off when 0). */openTasks:number}
  |{kind:'request';requestId:string;account:ReviewAccount;requesterName:string;ownerName:string|null;lastContactDays:number|null;groupCodes:string[];createdAt:Date;
    /** Kind of request: «pasámelo» (transfer), «asignámelo» (assign) or «Es otro negocio» (new_business). The card is chosen from it. */
    requestKind:'transfer'|'assign'|'new_business';
@@ -33,8 +38,11 @@ export type ReviewItem=
     */
    newBusiness:StoredNewBusiness|null}
  |{kind:'not_exists';reportId:string;account:ReviewAccount;reporterName:string;note:string|null;createdAt:Date}
- /** A business referred to the admin (role, not a person). Stays until an admin removes the referral from the record. */
- |{kind:'referral';account:ReviewAccount;sellerName:string|null;note:string|null;createdAt:Date};
+ /**
+  * A business referred to the admin (role, not a person), in its mode: `help` («Pedir ayuda», stays with the seller) or `handover`
+  * («Pasárselo al admin»). Stays until an admin closes the help or gives it back. `sellerName`: who referred it.
+  */
+ |{kind:'referral';account:ReviewAccount;mode:ReferralMode;sellerName:string|null;note:string|null;createdAt:Date};
 /** GET response. */
 export type OutputType={items:ReviewItem[];count:number};
 /** POST response. `message` is the notice for the admin when a request no longer applies. */

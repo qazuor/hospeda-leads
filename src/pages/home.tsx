@@ -14,7 +14,7 @@ import { getHome, type HomeTask, type InboxBusinessRow } from '../endpoints/home
 import { postWork } from '../endpoints/work.schema';
 import { openCommandPalette } from '../helpers/commandPalette';
 import { crmSuccess } from '../helpers/crmFeedback';
-import { greetingDate, homeTaskTag, messagePreview, shortAgo, unreadText } from '../helpers/homeView';
+import { greetingDate, HOME_AGENDA_TITLE, homeTaskTag, messagePreview, shortAgo, unreadText } from '../helpers/homeView';
 import { useAuth } from '../helpers/useAuth';
 import { useGuardedMutation } from '../helpers/useGuardedMutation';
 import { HOME_QUERY_KEY } from '../helpers/useNavigationBadges';
@@ -31,7 +31,7 @@ const SHORTCUTS = [
   { key: 'interested', label: 'Interesados' },
 ] as const;
 
-/** Inicio (spec 111 D17, tablero 1, M1): notices, «Tus números», «Para hoy» (tasks and latest messages per business), «Por dónde seguir». */
+/** Inicio (spec 111 D17, tablero 1, M1): notices, «Tus números», «Para hoy y mañana» (tasks due up to tomorrow and latest messages per business), «Por dónde seguir». */
 export default function HomePage() {
   const { authState } = useAuth();
   const queryClient = useQueryClient();
@@ -62,17 +62,17 @@ export default function HomePage() {
       <div className={styles.stats}>
         <Stat label="Contactaste esta semana" value={data?.stats.contactedThisWeek} hint={data ? `${data.stats.contactedLastWeek} la semana pasada` : null}/>
         <Stat label="Interesados" value={data?.stats.interested} hint="esperando tu próximo paso" desktopOnly/>
-        <Stat label="Clientes" value={data?.stats.clients} hint={data?.stats.clientsPending ? `+${data.stats.clientsPending} pendiente${data.stats.clientsPending === 1 ? '' : 's'} de confirmar` : null} desktopOnly/>
+        <Stat label="Clientes hoy" value={data?.stats.clients} hint={data?.stats.clientsPending ? `+${data.stats.clientsPending} pendiente${data.stats.clientsPending === 1 ? '' : 's'} de confirmar` : 'tus negocios que hoy son Cliente'} desktopOnly/>
         <Stat label="Tareas para hoy" value={data?.stats.tasksToday} hint={data?.stats.tasksOverdue ? plural(data.stats.tasksOverdue, 'vencida', 'vencidas') : null} late={!!data?.stats.tasksOverdue}/>
       </div>
     </section>
 
     <section aria-labelledby="home-today" className={styles.section}>
-      <div className={styles.sectionHead}><h2 id="home-today">Para hoy</h2><p>Tareas y mensajes que esperan tu respuesta</p></div>
+      <div className={styles.sectionHead}><h2 id="home-today">{HOME_AGENDA_TITLE}</h2><p>Tareas vencidas, de hoy y de mañana, y los mensajes que esperan tu respuesta</p></div>
       <div className={styles.grid2}>
         <section className={styles.card} aria-labelledby="home-tasks">
           <div className={styles.cardHead}><h3 id="home-tasks">Tareas</h3><Link to="/tasks">Ver todas</Link></div>
-          {!data ? <ListSkeleton/> : data.tasks.length === 0 ? <CrmEmptyState>No tenés tareas para hoy ni vencidas.</CrmEmptyState>
+          {!data ? <ListSkeleton/> : data.tasks.length === 0 ? <CrmEmptyState>No tenés tareas vencidas, para hoy ni para mañana.</CrmEmptyState>
             : <ul className={styles.rows}>{data.tasks.map(task => { const Icon = taskIcon(task), tag = homeTaskTag({ bucket: task.bucket, dueDate: task.dueDate }); return <li key={task.id} className={styles.row}>
               <span className={styles.icon} data-kind={task.account ? task.kind : 'general'}><Icon size={18} aria-hidden="true"/></span>
               <div className={styles.rowBody}><div className={styles.rowTop}><b>{task.title}</b><CrmTag tone={tag.tone}>{tag.text}</CrmTag></div>

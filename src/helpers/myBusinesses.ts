@@ -8,7 +8,7 @@ import type {BusinessStatus} from './businessStatus';
 /**
  * Spec 111 (D10, §Mis negocios modo básico): the seller's businesses with chips, search, city, rubro, «Ordenar por», last contact, next
  * step, unread replies and contact channels. Always over live businesses (not trashed, merged or archived). A seller only ever sees her own
- * (responsible, or original owner while referred to Leandro); an admin can narrow by responsible.
+ * (she is the responsible, also while she asks the admin for help); an admin can narrow by responsible.
  */
 
 import {myBusinessChips,myBusinessRubros,myBusinessSorts} from './workflowCatalogs';
@@ -34,8 +34,8 @@ export type MyBusinessRow={
 /** SQL condition of the scope over the alias `a`. */
 export function scopeSql({scope}:{scope:MyBusinessScope}):RawBuilder<boolean> {
  switch(scope.kind){
-  case 'own':return sql<boolean>`(a.assigned_user_email=${scope.email} OR (a.referred_to_leandro AND a.referred_original_owner_email=${scope.email}))`;
-  case 'responsible':return sql<boolean>`(a.assigned_user_email=${scope.email} OR (a.referred_to_leandro AND a.referred_original_owner_email=${scope.email}))`;
+  case 'own':return sql<boolean>`a.assigned_user_email=${scope.email}`;
+  case 'responsible':return sql<boolean>`a.assigned_user_email=${scope.email}`;
   case 'none':return sql<boolean>`a.assigned_user_email IS NULL`;
   case 'all':return sql<boolean>`true`;
  }

@@ -26,7 +26,7 @@ import { myBusinessRubros } from '../helpers/workflowCatalogs';
 import { VOCAB } from '../content/vocabulary';
 import styles from './business-new.module.css';
 
-type Draft = { nombre: string; ciudad: string; rubro: string; telefono: string; instagram: string; personName: string; personRole: string };
+type Draft = { nombre: string; ciudad: string; rubro: string; whatsapp: string; telefono: string; instagram: string; personName: string; personRole: string };
 
 /** One similar business with its action («Abrir», «Pedir que me lo pasen», «Pedir que me lo asignen»). Each request has its own key. */
 function CandidateRow({ candidate, admin }: { candidate: SimilarCandidate; admin: boolean }) {
@@ -68,7 +68,7 @@ export default function BusinessNewPage() {
   const [params] = useSearchParams();
   const [q, setQ] = React.useState(() => (params.get('telefono') ?? params.get('instagram') ?? '').trim());
   const [step, setStep] = React.useState<1 | 2>(1);
-  const [draft, setDraft] = React.useState<Draft>({ nombre: '', ciudad: '', rubro: '', telefono: '', instagram: '', personName: '', personRole: '' });
+  const [draft, setDraft] = React.useState<Draft>({ nombre: '', ciudad: '', rubro: '', whatsapp: '', telefono: '', instagram: '', personName: '', personRole: '' });
   const [blockedOnCreate, setBlockedOnCreate] = React.useState<{ message: string; candidates: SimilarCandidate[]; requestable: boolean } | null>(null);
   const [requestKey] = React.useState(() => crypto.randomUUID());
   // «Es otro negocio, pedirle al admin»: its own key (a new one per search), and whether step 2 sends the form to the admin instead.
@@ -91,7 +91,7 @@ export default function BusinessNewPage() {
   const blockMessage = blockedOnCreate?.message ?? (dncBlock ? DNC_DUPLICATE_MESSAGE : data?.blocked ? data.blockReason ?? 'Ya existe un negocio parecido.' : null);
   const create = useGuardedMutation({
     mutationFn: (confirmDuplicate: boolean) => saveCommercial({ action: 'account_save', requestKey, nombre: draft.nombre.trim(), rubro: draft.rubro as (typeof myBusinessRubros)[number],
-      ciudad: cityToSave({ name: draft.ciudad, cities }).city, telefono: draft.telefono.trim() || null, perfilInstagram: draft.instagram.trim() || null,
+      ciudad: cityToSave({ name: draft.ciudad, cities }).city, whatsapp: draft.whatsapp.trim() || null, telefono: draft.telefono.trim() || null, perfilInstagram: draft.instagram.trim() || null,
       ...(draft.personName.trim() ? { personName: draft.personName.trim(), ...(draft.personRole.trim() ? { personRole: draft.personRole.trim() } : {}) } : {}),
       ...(confirmDuplicate ? { confirmDuplicate: true } : {}) }),
     onSuccess: async result => {
@@ -104,17 +104,17 @@ export default function BusinessNewPage() {
     },
   });
   // The search that last filled the form: going back and searching something else (e.g. after a blocked attempt) refills it, while «Volver»
-  // with the same search keeps what the seller edited.
+  // with the same search keeps what the seller edited. A fresh search also clears the landline of the previous business.
   const prefilledFrom = React.useRef<string | null>(null);
   const goToForm = () => { const prefill = prefillFromSearch({ q }), fresh = prefilledFrom.current !== null && prefilledFrom.current !== q.trim(); prefilledFrom.current = q.trim();
-    setDraft(d => fresh ? { ...d, ...prefill } : { ...d, nombre: d.nombre || prefill.nombre, telefono: d.telefono || prefill.telefono, instagram: d.instagram || prefill.instagram }); setStep(2); };
+    setDraft(d => fresh ? { ...d, ...prefill, telefono: '' } : { ...d, nombre: d.nombre || prefill.nombre, whatsapp: d.whatsapp || prefill.whatsapp, instagram: d.instagram || prefill.instagram }); setStep(2); };
   // A duplicate block is answered on the search step, not retried: the form keeps offering «Crear negocio».
   const duplicateBlocked = create.error instanceof CrmApiError && create.error.code === 'DUPLICATE_BLOCKED';
   const set = (key: keyof Draft) => (value: string) => setDraft(d => ({ ...d, [key]: value }));
   const formBlocked = !draft.nombre.trim() ? 'Escribí el nombre.' : !draft.ciudad.trim() ? 'Elegí la ciudad.' : !draft.rubro ? 'Elegí el rubro.' : '';
   const askAdminRequest = useGuardedMutation({
     mutationFn: () => saveBusinessRequest({ action: 'create_new', requestKey: adminKey, ...(reason.trim() ? { reason: reason.trim() } : {}), business: { nombre: draft.nombre.trim(), ciudad: cityToSave({ name: draft.ciudad, cities }).city ?? draft.ciudad.trim(),
-      rubro: draft.rubro as (typeof myBusinessRubros)[number], telefono: draft.telefono.trim() || null, perfilInstagram: draft.instagram.trim() || null,
+      rubro: draft.rubro as (typeof myBusinessRubros)[number], whatsapp: draft.whatsapp.trim() || null, telefono: draft.telefono.trim() || null, perfilInstagram: draft.instagram.trim() || null,
       ...(draft.personName.trim() ? { personName: draft.personName.trim(), ...(draft.personRole.trim() ? { personRole: draft.personRole.trim() } : {}) } : {}) } }),
     onSuccess: () => { crmSuccess('Pedido enviado', undefined, 'Un admin revisa si es otro negocio. Te avisamos en Inicio cuando responda.'); setReasonOpen(false); setReason(''); setAskAdmin(false); setStep(1); },
   });
@@ -161,7 +161,10 @@ export default function BusinessNewPage() {
           <label className={styles.field}>Ciudad *<CityInput value={draft.ciudad} onValueChange={set('ciudad')} cities={cities} disabled={create.isPending}/></label>
           <label className={styles.field}>Rubro *<NativeSelect value={draft.rubro} onChange={event => set('rubro')(event.target.value)} disabled={create.isPending} required><option value="" disabled>Elegí el rubro</option>{myBusinessRubros.map(r => <option key={r} value={r}>{r}</option>)}</NativeSelect></label>
         </div>
-        <label className={styles.field}>Teléfono / WhatsApp<Input value={draft.telefono} maxLength={60} inputMode="tel" placeholder="3447 …" onChange={event => set('telefono')(event.target.value)} disabled={create.isPending}/></label>
+        <div className={styles.grid2}>
+          <label className={styles.field}>WhatsApp o celular<Input value={draft.whatsapp} maxLength={60} inputMode="tel" placeholder="3447 …" onChange={event => set('whatsapp')(event.target.value)} disabled={create.isPending}/></label>
+          <label className={styles.field}>Teléfono fijo (opcional)<Input value={draft.telefono} maxLength={60} inputMode="tel" placeholder="03447 …" onChange={event => set('telefono')(event.target.value)} disabled={create.isPending}/></label>
+        </div>
         <label className={styles.field}>Instagram<Input value={draft.instagram} maxLength={120} placeholder="@…" onChange={event => set('instagram')(event.target.value)} disabled={create.isPending}/></label>
         <div className={styles.grid2}>
           <label className={styles.field}>Nombre de la persona (opcional)<Input value={draft.personName} maxLength={300} placeholder="Carlos" onChange={event => set('personName')(event.target.value)} disabled={create.isPending}/></label>

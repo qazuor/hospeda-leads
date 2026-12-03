@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {communicationSummary,defaultHow,dueDateForChoice,formatTaskDay,nextChoices,nextNoAnswerStreak,nextStepOptions,outcomeVerifies,PAST_DATE_MESSAGE,planCommunication,resolveNextStep,soldInfo,taskForOutcome,type NextChoice} from './communicationOutcome';
+import {communicationSummary,defaultHow,dueDateForChoice,formatTaskDay,nextChoices,nextNoAnswerStreak,nextStepOptions,outcomeVerifies,PAST_DATE_MESSAGE,planCommunication,resolveNextStep,SALE_REJECTED_RETAKE_HINT,soldInfo,taskForOutcome,type NextChoice} from './communicationOutcome';
 import {communicationHows,communicationOutcomes} from './businessStatus';
 
 const today='2026-12-02';
@@ -125,6 +125,13 @@ describe('texts',()=>{
   expect(never.ok&&communicationSummary({plan:never.plan})).toBe('Va a quedar No le interesa.');
  });
  it('explains the Vendido step',()=>{
-  expect(soldInfo({today})).toBe('Queda como Cliente cuando un admin lo confirme. Te creamos la tarea “Preguntarle cómo le va” para el mié 9/12.');
+  // Smoke 2: the follow-up task is said once, by the summary; the step-3 info does not repeat it.
+  expect(soldInfo()).toBe('Queda como Cliente cuando un admin lo confirme.');
+  const sold=planCommunication({status:'interested',outcome:'sold',how:'call',next:{kind:'none'},verified:true,noAnswerStreak:0,today});
+  expect(sold.ok&&communicationSummary({plan:sold.plan})).toContain('“Preguntarle cómo le va”');
+ });
+ it('describes both outcomes of a sale rejection (moved «Volver a contactar» or a new «Retomar» task)',()=>{
+  expect(SALE_REJECTED_RETAKE_HINT).toContain('«Volver a contactar» pendiente');
+  expect(SALE_REJECTED_RETAKE_HINT).toContain('«Retomar: el admin rechazó la venta»');
  });
 });

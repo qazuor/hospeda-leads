@@ -82,3 +82,10 @@
 }
 .required{color:var(--tone-red-ink)}
 .phoneNumber{font-size:26px;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums}.dialLink,.callHintTouch{display:none}@media(pointer:coarse){.phoneNumber{font-size:inherit;font-weight:700;letter-spacing:normal}.dialLink{display:inline-flex}.callHintTouch{display:block}.callHintDesktop{display:none}}
+/* «Derivar al admin»: two explained options (owner decision 2026-12-02). */
+.referOptions{display:grid;gap:10px;border:0;margin:0;padding:0}
+.referOption{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;padding:12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.referOption[data-checked]{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 6%,transparent)}
+.referOption input{margin-top:3px}
+.referOption b{font-size:14px}
+.referOption small{grid-column:2;color:var(--muted-foreground);font-size:13px;line-height:1.4}

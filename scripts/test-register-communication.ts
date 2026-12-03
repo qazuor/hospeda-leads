@@ -5,6 +5,8 @@ import type {OutputType} from '../src/endpoints/business_communication_POST.sche
 import {localDay} from '../src/helpers/workDates';
 import {addDaysTo} from '../src/helpers/businessWorkflow';
 import {RESOLVED_ON_REGISTER} from '../src/helpers/communicationOutcome';
+import {get as communicationDetail} from '../src/endpoints/communication';
+import type {CommunicationDetail} from '../src/endpoints/communication.schema';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
 /** Spec 111 T-201: POST /_api/business/communication (HU-01, D4, D5). */
@@ -22,6 +24,16 @@ try{
  assert.equal(second.noAnswerStreak,2);assert.deepEqual(second.closedTaskIds,[first.createdTask!.id],'the previous next_contact task is resolved');
  const closed=await db.selectFrom('crmTasks').select(['status','result']).where('id','=',first.createdTask!.id).executeTakeFirstOrThrow();
  assert.equal(closed.status,'completed');assert.equal(closed.result,RESOLVED_ON_REGISTER);
+
+ // Owner decision 2026-12-02: the registrations feed «Contacto reciente» of the composer, newest first, with no user names or emails.
+ { const read=async(user:TestUser)=>expectStatus(await call<CommunicationDetail&ApiError>(communicationDetail,{user,path:'/_api/communication',query:{accountId:fresh}}),200,'communication detail');
+   const mine=await read(seller);
+   assert.equal(mine.recentActivities?.length,2);assert.deepEqual(mine.recentActivities!.map(a=>[a.how,a.outcome,a.byViewer]),[['call','no_answer',true],['call','no_answer',true]]);
+   const theirs=await read(admin);assert.ok(theirs.recentActivities!.every(a=>a.byViewer===false));
+   assert.ok(!JSON.stringify(mine.recentActivities).includes('@'),'no emails in the recent registrations');
+   await sql`UPDATE crm_activities SET occurred_at=now()-interval '30 days' WHERE account_id=${fresh}`.execute(db);
+   assert.equal((await read(seller)).recentActivities?.length,0,'outside recentContactHours they no longer count');
+   await sql`UPDATE crm_activities SET occurred_at=now() WHERE account_id=${fresh}`.execute(db); }
 
  // «Hablamos» moves Nuevo → Contactado, verifies, resets the streak and records the origin in the journal.
  const talked=expectStatus(await register(seller,{accountId:fresh,how:'whatsapp',outcome:'talked',next:{kind:'preset',choice:'in_1_week'},note:'Le pasé precios'}),200,'talked');

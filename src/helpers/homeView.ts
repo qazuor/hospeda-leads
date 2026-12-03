@@ -17,7 +17,10 @@ export function daysFromToday({ day, now = new Date() }: { day: string; now?: Da
   return Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
 }
 
-/** Tag of a task of «Para hoy»: tone and text («Vencida · ayer», «Vencida · hace 3 días», «Hoy», «Mañana»). */
+/** Title of the Inicio agenda: it lists overdue, today's and tomorrow's tasks (spec 111 line 101), so it is not just «Para hoy» (smoke 2). */
+export const HOME_AGENDA_TITLE='Para hoy y mañana';
+
+/** Tag of a task of «Para hoy y mañana»: tone and text («Vencida · ayer», «Vencida · hace 3 días», «Hoy», «Mañana»). */
 export function homeTaskTag({ bucket, dueDate, now = new Date() }: { bucket: 'overdue' | 'today' | 'tomorrow'; dueDate: string; now?: Date }): { tone: 'late' | 'today' | 'plain'; text: string } {
   if (bucket === 'today') return { tone: 'today', text: 'Hoy' };
   if (bucket === 'tomorrow') return { tone: 'plain', text: 'Mañana' };

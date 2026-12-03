@@ -69,6 +69,9 @@ describe('timelineLine',()=>{
   expect(statusOriginLabel({origin:'admin',actorName:'Leandro'})).toBe('Cambiado por el admin');
   expect(statusOriginLabel({origin:'sale_rejected',reason:' Sin pago '})).toBe('Rechazado por el admin: Sin pago');
  });
+ it('says which data an «Editar» changed (smoke 2)',()=>{
+  expect(timelineLine({item:{id:'j',at:new Date(),kind:'data_updated',fields:['telefono','perfilInstagram'],actorName:'Ana'}}).title).toBe('Datos actualizados: Teléfono, Instagram');
+ });
  it('maps a communication, a referral and a note from the admin',()=>{
   const communication=timelineLine({item:{kind:'communication',how:'call',outcome:'no_answer',note:null,byAdmin:true,actorName:null} as unknown as TimelineItem});
   expect(communication).toMatchObject({tone:'call',title:'Llamaste',subtitle:'Registrado por el admin'});

@@ -13,7 +13,7 @@ const settings=vi.hoisted(()=>({load:vi.fn()}));
 vi.mock('../endpoints/settings_GET.schema',()=>({getSettings:()=>settings.load()}));
 vi.mock('../endpoints/commercial.schema',()=>({saveCommercial:mocks.save}));
 vi.mock('../helpers/crmFeedback',()=>({crmSuccess:mocks.success}));
-import {CommercialEditor} from './CommercialEditor';
+import {CommercialEditor,savedBusinessAction} from './CommercialEditor';
 
 beforeAll(()=>{
  window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}));
@@ -61,10 +61,10 @@ describe('while the catalog is still loading (spec 104, 25; review LOW)',()=>{
  });
 });
 
-describe('referral to Leandro (spec 107, review HIGH)',()=>{
- it('starts with the effective seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
-  const referred={...account,assignedUserEmail:'leandro@example.com',referredToLeandro:true,referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;
-  const referredDetail={...detail,account:referred,sellerGroup:{id:'12',state:'consistent',members:[{id:'7',name:'Hotel Sol',city:'San Jose',status:'new',assignedUserEmail:'leandro@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false},{id:'8',name:'Hotel Norte',city:'Colón',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false}]}} as unknown as CommercialDetail;
+describe('referral to the admin (spec 107, review HIGH; owner decision 2026-12-02)',()=>{
+ it('starts a business in «Pedir ayuda» with its seller, shows no false group notice, and keeps that owner on a name-only save',async()=>{
+  const referred={...account,assignedUserEmail:'owner@example.com',referredToLeandro:true,referralMode:'help',referredOriginalOwnerEmail:'owner@example.com'} as unknown as Account;
+  const referredDetail={...detail,account:referred,sellerGroup:{id:'12',state:'consistent',members:[{id:'7',name:'Hotel Sol',city:'San Jose',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false},{id:'8',name:'Hotel Norte',city:'Colón',status:'new',assignedUserEmail:'owner@example.com',effectiveSellerEmail:'owner@example.com',archived:false,deleted:false,merged:false}]}} as unknown as CommercialDetail;
   wrap(<CommercialEditor target={{kind:'account',item:referred}} detail={referredDetail} onClose={()=>{}}/>);
   const responsible=await screen.findByRole('combobox',{name:'Responsable'}) as HTMLSelectElement;
   expect(responsible.value).toBe('owner@example.com');expect(screen.queryByRole('note')).toBeNull();
@@ -77,6 +77,14 @@ describe('referral to Leandro (spec 107, review HIGH)',()=>{
   wrap(<CommercialEditor target={{kind:'account',item:current}} detail={archivedDetail} onClose={()=>{}}/>);
   const responsible=await screen.findByRole('combobox',{name:'Responsable'});fireEvent.change(responsible,{target:{value:'owner@example.com'}});
   expect(screen.queryByText(/También cambia el responsable/)).toBeNull();
+ });
+});
+
+describe('saved toast (smoke 2)',()=>{
+ it('omits «Ver negocio» when already on that business and keeps it elsewhere',()=>{
+  expect(savedBusinessAction({id:'7',pathname:'/accounts/7'})).toBeUndefined();
+  expect(savedBusinessAction({id:'7',pathname:'/accounts/7/'})).toBeUndefined();
+  expect(savedBusinessAction({id:'7',pathname:'/accounts'})).toEqual({label:'Ver negocio',href:'/accounts/7'});
  });
 });
 
@@ -166,14 +174,14 @@ describe('business data editor (spec 111 smoke B1)',()=>{
  });
 });
 
-describe('Enviar a Papelera (smoke N21)',()=>{
+describe('Mandar a la Papelera (smoke N21)',()=>{
  it('drops the record queries and leaves the record instead of refetching it',async()=>{
   const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
   client.setQueryData(['commercial-detail','7'],detail);client.setQueryData(['work','business','7','pending'],[]);
   const onTrashed=vi.fn(),onSaved=vi.fn(),onClose=vi.fn();
   render(<MantineProvider><QueryClientProvider client={client}><MemoryRouter><CommercialEditor target={{kind:'delete_account'}} detail={detail} onClose={onClose} onSaved={onSaved} onTrashed={onTrashed}/></MemoryRouter></QueryClientProvider></MantineProvider>);
   fireEvent.change(await screen.findByRole('textbox'),{target:{value:'Registro duplicado'}});
-  fireEvent.click(screen.getByRole('button',{name:/Enviar a Papelera|Guardar/}));
+  fireEvent.click(screen.getByRole('button',{name:/Mandar a la Papelera|Guardar/}));
   await waitFor(()=>expect(onTrashed).toHaveBeenCalledTimes(1));
   expect(mocks.save.mock.calls[0][0]).toMatchObject({action:'account_trash',accountIds:['7'],deleted:true,reason:'Registro duplicado'});
   expect(client.getQueryData(['commercial-detail','7'])).toBeUndefined();

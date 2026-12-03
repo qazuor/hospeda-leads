@@ -28,7 +28,7 @@ for(const role of ['user','admin'] as const)test(`business contact cell and reco
  // «No contactar» disables every channel; «Nota» stays open for everyone, a note is not a contact (owner decision N15).
  await expect(blocked.getByRole('link')).toHaveCount(0);await expect(blocked.getByRole('button',{name:'Llamar',exact:true})).toBeDisabled();
  await expect(blocked.getByRole('button',{name:'Nota',exact:true})).toBeEnabled();
- await expect(page.getByRole('button',{name:/Enviar a Papelera|Archivar|Más acciones/})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Mandar a la Papelera|Archivar|Más acciones/})).toHaveCount(0);
  // «Nota» writes a note without leaving the list; the submit stays disabled until there is text.
  await first.getByRole('button',{name:'Nota',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Agregar nota',exact:true});await expect(dialog).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Guardar nota',exact:true})).toBeDisabled();await dialog.getByRole('textbox',{name:'Nota',exact:true}).fill('Atiende a la tarde');await dialog.getByRole('button',{name:'Guardar nota',exact:true}).click();
@@ -38,6 +38,6 @@ for(const role of ['user','admin'] as const)test(`business contact cell and reco
  // Archive and trash are admin actions of the record menu.
  await page.getByRole('link',{name:'Negocio 1',exact:true}).click();await expect(page.getByRole('heading',{level:1,name:/Negocio 1/})).toBeVisible();
  await page.getByRole('button',{name:'Más acciones',exact:true}).click();const menu=page.getByRole('menu');await expect(menu).toBeVisible();
- await expect(menu.getByRole('menuitem',{name:'Archivar',exact:true})).toHaveCount(role==='admin'?1:0);await expect(menu.getByRole('menuitem',{name:'Mandar a la papelera',exact:true})).toHaveCount(role==='admin'?1:0);
+ await expect(menu.getByRole('menuitem',{name:'Archivar',exact:true})).toHaveCount(role==='admin'?1:0);await expect(menu.getByRole('menuitem',{name:'Mandar a la Papelera',exact:true})).toHaveCount(role==='admin'?1:0);
  await expect(menu.getByRole('menuitem',{name:'Avisar que no existe',exact:true})).toHaveCount(role==='admin'?0:1);
 });

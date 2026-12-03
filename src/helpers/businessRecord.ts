@@ -1,4 +1,5 @@
 import {businessStatusLabels,communicationHowLabels,communicationOutcomeLabels,isSellerLockedStatus,type BusinessStatus,type CommunicationHow} from './businessStatus';
+import {BUSINESS_DATA_FIELD_LABELS} from './businessDataFields';
 import {postponeReasonLabels} from './workflowCatalogs';
 import {CRM_TIME_ZONE,localDay} from './workDates';
 import type {TimelineItem} from '../endpoints/business_timeline_GET.schema';
@@ -115,9 +116,10 @@ export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
   case 'verified':return {...base,tone:'system',title:item.verified?'Marcado como verificado':'Se quitó la marca de verificado',subtitle:item.actorName};
   case 'assignment':return {...base,tone:'system',title:item.toName?`Negocio asignado a ${item.toName}`:'El negocio quedó sin responsable',subtitle:item.fromName?`Antes: ${item.fromName}`:null};
   case 'dnc':return {...base,tone:'system',title:item.doNotContact?'Pidió que no lo contactemos más':'Se quitó la marca No contactar',text:item.reason};
-  case 'referral':return {...base,tone:'system',title:item.referred?'Derivado al admin':'Se quitó la derivación'};
+  case 'referral':return {...base,tone:'system',title:referralTimelineTitle({item})};
   case 'business_created':return {...base,tone:'system',title:'Negocio cargado',subtitle:item.actorName};
   case 'person':return {...base,tone:'system',title:`${item.added?'Persona agregada':'Persona editada'}${item.personName?`: ${item.personName}`:''}`,subtitle:item.actorName};
+  case 'data_updated':return {...base,tone:'system',title:`Datos actualizados: ${item.fields.map(field=>BUSINESS_DATA_FIELD_LABELS[field]??field).join(', ')}`,subtitle:item.actorName};
   case 'task_created':return {...base,tone:'system',title:`Tarea creada: ${item.title}`,subtitle:`Para el ${shortDay({day:item.dueDate})}`};
   case 'task_postponed':return {...base,tone:'system',title:`Pospuesta: ${postponeReasonLabels[item.reasonCode as keyof typeof postponeReasonLabels]??item.reasonCode}`,
    subtitle:`${item.title}: del ${shortDay({day:item.fromDate})} al ${shortDay({day:item.toDate})}`,text:item.reasonText};
@@ -160,4 +162,11 @@ export function soldPendingBanner({soldAt,previousStatus,now}:{soldAt:Date|strin
 export function dncBanner({since}:{since?:Date|string|null}):{title:string;detail:string} {
  const day=since?(()=>{const [,m,d]=localDay(new Date(since)).split('-');return ` (${Number(d)}/${Number(m)})`;})():'';
  return {title:`Pidió que no lo contactemos más${day}. No se le pueden mandar mensajes ni registrar comunicaciones.`,detail:'Solo un admin puede quitar esta marca.'};
+}
+
+/** Title of a referral entry of Historia: started (in its mode), switched between modes, or ended (help closed / given back). */
+export function referralTimelineTitle({item}:{item:{referred:boolean;mode?:'help'|'handover'|null;previousMode?:'help'|'handover'|null}}):string {
+ if(item.referred&&item.previousMode&&item.mode&&item.previousMode!==item.mode)return item.mode==='handover'?'El admin se quedó con el negocio':'Volvió a «Pedir ayuda al admin»';
+ if(item.referred)return item.mode==='handover'?'Se lo pasaron al admin':item.mode==='help'?'Pidieron ayuda al admin':'Derivado al admin';
+ return item.previousMode==='handover'?'El admin lo devolvió':item.previousMode==='help'?'El admin cerró la ayuda':'Se quitó la derivación';
 }

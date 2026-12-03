@@ -15,6 +15,7 @@ import { crmSuccess } from '../../helpers/crmFeedback';
 import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { localDay } from '../../helpers/workDates';
 import { nextBusinessDay } from '../../helpers/crmDates';
+import { SALE_REJECTED_RETAKE_HINT } from '../../helpers/communicationOutcome';
 import { reasonBlocked, retakeBlocked } from '../../helpers/saleReview';
 import { shortDay, statusMenuOptions } from '../../helpers/businessRecord';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
@@ -38,7 +39,7 @@ export function retakeValue({ choice, date }: { choice: RetakeChoice; date: stri
  * «No le interesa» asks «¿Lo retomamos más adelante?» and an optional reason; «Vendido» asks for confirmation (it creates the pending sale).
  * Sellers see the options disabled with «Solo un admin puede cambiarlo» while the business is Vendido · por confirmar or Cliente.
  */
-export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md', users = [], responsibleEmail = null }: { target: StatusTarget; admin: boolean; readOnly?: boolean; size?: 'md' | 'sm'; /** Admin: active users for «Registrar la venta» (only sellers are offered). */users?: readonly SaleUser[]; responsibleEmail?: string | null }) {
+export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md', users = [], responsibleEmail = null }: { target: StatusTarget; admin: boolean; readOnly?: boolean; size?: 'md' | 'sm'; /** Admin: active users for «Registrar la venta» (sellers, plus the responsible when it is an admin: a handed-over business). */users?: readonly SaleUser[]; responsibleEmail?: string | null }) {
   const queryClient = useQueryClient();
   const phone = useMediaQuery('(max-width: 767px)', false, { getInitialValueInEffect: false });
   const [sheet, setSheet] = React.useState(false);
@@ -89,7 +90,7 @@ export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md
     </CrmDrawer>}
     {pending === 'not_interested' && <NotInterestedDialog target={target} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
     {rejectTo && <RejectSaleDialog target={target} to={rejectTo} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setRejectTo(null)} onSave={input => mutation.mutate(input)}/>}
-    {pending === 'client' && <ClientDialog target={target} sellers={users.filter(u => u.role === 'user')} responsibleEmail={responsibleEmail} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
+    {pending === 'client' && <ClientDialog target={target} sellers={users.filter(u => u.role === 'user' || u.email === responsibleEmail)} responsibleEmail={responsibleEmail} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
     {pending === 'sold_pending' && <CrmDialog opened busy={mutation.isPending} onClose={() => setPending(null)} title="Marcar como vendido" description={`${target.name} ${target.code}`}>
       <p>Queda como Cliente cuando un admin lo confirme. Te creamos la tarea “Preguntarle cómo le va” para dentro de una semana.</p>
       {mutation.error && <p role="alert" className={styles.errorText}>{mutation.error.message}</p>}
@@ -114,7 +115,7 @@ function RejectSaleDialog({ target, to, saving, error, onClose, onSave }: { targ
     <form className={styles.register} onSubmit={event => { event.preventDefault(); if (!blocked) onSave({ status: to, reason: reason.trim(), retakeOn }); }}>
       <label className={styles.field}>Motivo del rechazo<Input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} disabled={saving} required/></label>
       <label className={styles.field}>¿Cuándo retomar?<CrmDateInput value={retakeOn} min={today} onValueChange={setRetakeOn} disabled={saving} required/></label>
-      <p className={styles.muted}>Le dejamos a la vendedora la tarea «Retomar: el admin rechazó la venta» con tu motivo.</p>
+      <p className={styles.muted}>{SALE_REJECTED_RETAKE_HINT}</p>
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       {blocked && !saving && <p className={styles.muted}>{blocked}</p>}
       <div className={styles.dialogFoot}>

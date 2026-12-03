@@ -7,6 +7,7 @@ import {NotAuthenticatedError} from '../helpers/getSetServerSession';
 import {crmError,fallbackStatus} from '../helpers/crmErrors';
 import {CONTACT_EVIDENCE_STATUSES} from '../helpers/contactEvidence';
 import {buildMyStatsSeries,validateMyStatsPeriod} from '../helpers/myStats';
+import {scopeSql} from '../helpers/myBusinesses';
 import {schema,type OutputType} from './my_stats_GET.schema';
 
 const reply=(data:unknown,status=200)=>new Response(superjson.stringify(data),{status,headers:{'Content-Type':'application/json'}});
@@ -25,7 +26,7 @@ export async function handle(request:Request){
    const liveAccounts=sql`a.deleted_at IS NULL AND a.merged_into_id IS NULL AND a.archived_at IS NULL`;
    const [work,businesses,sales,notInterested,contacts,series,firstContact]=await Promise.all([
     sql<{completed:string;overdue:string;today:string}>`SELECT count(*) FILTER(WHERE t.status='completed' AND t.completed_at>=${period.start} AND t.completed_at<${period.end} AND (t.account_id IS NULL OR a.deleted_at IS NULL)) completed,count(*) FILTER(WHERE t.status='pending' AND (t.due_date<${today}::date OR (t.due_at IS NOT NULL AND t.due_at<now())) AND (t.account_id IS NULL OR ${liveAccounts})) overdue,count(*) FILTER(WHERE t.status='pending' AND t.due_date=${today}::date AND (t.due_at IS NULL OR t.due_at>=now()) AND (t.account_id IS NULL OR ${liveAccounts})) today FROM crm_tasks t LEFT JOIN crm_accounts a ON a.id=t.account_id WHERE t.assigned_user_email=${email} AND t.deleted_at IS NULL`.execute(trx),
-    sql<{status:string;count:string;dnc:string}>`SELECT a.status,count(*)::text count,count(*) FILTER(WHERE a.do_not_contact)::text dnc FROM crm_accounts a WHERE a.assigned_user_email=${email} AND ${liveAccounts} GROUP BY a.status`.execute(trx),
+    sql<{status:string;count:string;dnc:string}>`SELECT a.status,count(*)::text count,count(*) FILTER(WHERE a.do_not_contact)::text dnc FROM crm_accounts a WHERE ${scopeSql({scope:{kind:'own',email}})} AND ${liveAccounts} GROUP BY a.status`.execute(trx),
     sql<{pending:string;confirmed:string;rejected:string}>`SELECT count(*) FILTER(WHERE s.status='pending')::text pending,count(*) FILTER(WHERE s.status='confirmed')::text confirmed,count(*) FILTER(WHERE s.status='rejected')::text rejected FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.seller_email=${email} AND s.sold_at>=${period.start} AND s.sold_at<${period.end} AND a.deleted_at IS NULL`.execute(trx),
     sql<{count:string}>`SELECT count(*)::text count FROM crm_commercial_journal j JOIN crm_accounts a ON a.id=j.account_id WHERE j.actor_email=${email} AND j.action='business_status_changed' AND j.metadata->'after'->>'status'='not_interested' AND j.created_at>=${period.start} AND j.created_at<${period.end} AND a.deleted_at IS NULL`.execute(trx),
     evidenceEvents(trx,email,period.start,period.end),

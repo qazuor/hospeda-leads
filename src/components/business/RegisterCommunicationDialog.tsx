@@ -79,7 +79,7 @@ export function RegisterCommunicationDialog({ target, openedFrom = 'general', ph
       {options && <fieldset className={styles.step} disabled={saving}>
         <legend className={styles.stepQ}><span className={styles.stepN}>3</span>{options.question ?? 'Seguimiento'}</legend>
         {outcome === 'sold'
-          ? <p className={`${styles.banner} ${styles.bannerInfo}`}><Info size={18} aria-hidden="true"/><span>{soldInfo({ today })}</span></p>
+          ? <p className={`${styles.banner} ${styles.bannerInfo}`}><Info size={18} aria-hidden="true"/><span>{soldInfo()}</span></p>
           : <div className={styles.seg}>
             {options.presets.map(choice => optionButton(choice, nextChoiceLabels[choice], step3?.kind === 'preset' && step3.choice === choice, () => setStep3({ kind: 'preset', choice })))}
             {options.pick && optionButton('pick', nextChoiceLabels.pick, step3?.kind === 'pick', () => setStep3({ kind: 'pick' }))}

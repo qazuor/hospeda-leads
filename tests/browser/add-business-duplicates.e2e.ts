@@ -19,7 +19,7 @@ test('adding a business that already exists is blocked and the seller can ask th
   // It is another business with the same line: the seller completes the form and an admin decides.
   await seller.getByRole('button',{name:'Es otro negocio, pedirle al admin',exact:true}).click();
   await expect(seller.getByRole('heading',{name:'Pedirle al admin que lo cree',exact:true})).toBeVisible();
-  await expect(seller.getByRole('textbox',{name:'Teléfono / WhatsApp',exact:true})).toHaveValue(telefono);
+  await expect(seller.getByRole('textbox',{name:'WhatsApp o celular',exact:true})).toHaveValue(telefono);
   await seller.getByRole('textbox',{name:'Nombre *',exact:true}).fill('Otro negocio '+stamp);
   await seller.getByRole('combobox',{name:'Ciudad *',exact:true}).fill('Colón');await seller.getByRole('combobox',{name:'Rubro *',exact:true}).selectOption('Gastronomía');
   await seller.getByRole('button',{name:'Pedirle al admin',exact:true}).click();

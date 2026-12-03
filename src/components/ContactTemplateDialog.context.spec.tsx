@@ -93,6 +93,15 @@ describe('ContactTemplateDialog · context in one line (owner review of spec 96)
   expect(line.getAttribute('role')).toBe('status');
   expect(line.textContent).toMatch(/^Contacto reciente: Ana · .+ · WhatsApp · .+ · .+\. Revisalo antes de iniciar otro contacto\.$/);
  });
+ it('warns about a contact logged with «Registrar comunicación» in the window, with «Vos» and no names',async()=>{
+  // Arrange
+  vi.mocked(getCommunication).mockResolvedValue(history({recentActivities:[{id:'7',how:'call',outcome:'talked',occurredAt:new Date(),contactIds:[],byViewer:true}]}) as never);
+  // Act
+  show({initialContactId:'21'});
+  const line=await screen.findByText((_,el)=>el?.tagName==='P'&&(el.textContent??'').startsWith('Contacto reciente:'));
+  // Assert
+  expect(line.textContent).toMatch(/^Contacto reciente: Vos registraste «Llamada · hablamos» el .+\. Revisalo antes de iniciar otro contacto\.$/);
+ });
  it('puts the draft final button in the sticky footer, next to «Cerrar»',async()=>{
   // Arrange
   vi.mocked(postCommunication).mockResolvedValue({id:'m',accountId:'5',leadId:null,contactId:'21',channel:'whatsapp',recipient:'+5493442000002',recipientName:'Ana',subject:'',body:'Hola Ana',htmlBody:null,textBody:'Hola Ana',templateSnapshot:null,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:0,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date(),updatedAt:new Date()} as never);

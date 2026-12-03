@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
+import { VOCAB } from '../../content/vocabulary';
 import { BusinessStatusMenu } from './BusinessStatusMenu';
 import { BusinessTimeline } from './BusinessTimeline';
 import { BusinessDataPanel, ResponsibleCard } from './BusinessDataPanel';
@@ -68,7 +69,7 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
     <header className={styles.full}>
       <span ref={sentinel} className={styles.sentinel} style={{ top: 48 }} aria-hidden="true"/>
       <div className={styles.top}>
-        <Link to="/accounts" className={styles.back} aria-label="Volver a Mis negocios"><ChevronLeft size={22} aria-hidden="true"/></Link>
+        <Link to="/accounts" className={styles.back} aria-label={`Volver a ${admin ? VOCAB.businesses : VOCAB.myBusinesses}`}><ChevronLeft size={22} aria-hidden="true"/></Link>
         <div className={styles.titleBox}><h1>{account.nombre} <span className={styles.code}>{account.code}</span></h1>{line && <p>{line}</p>}</div>
         <RecordActionsMenu actions={model.menu} archived={!!account.archivedAt}/>
       </div>
@@ -80,7 +81,7 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
     </header>
     <div ref={compact} className={styles.compact} aria-hidden={!collapsed} inert={!collapsed || undefined}>
       <div className={styles.compactTop}>
-        <Link to="/accounts" className={styles.back} aria-label="Volver a Mis negocios"><ChevronLeft size={20} aria-hidden="true"/></Link>
+        <Link to="/accounts" className={styles.back} aria-label={`Volver a ${admin ? VOCAB.businesses : VOCAB.myBusinesses}`}><ChevronLeft size={20} aria-hidden="true"/></Link>
         <div className={styles.titleBox}><b>{account.nombre}</b> <span className={styles.code}>{account.code}</span>{line && <p>{line}</p>}</div>
         {status}
       </div>

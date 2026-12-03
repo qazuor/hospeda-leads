@@ -169,6 +169,11 @@ try{
  const injectedDraft=await call({action:'prepare_general',id:randomUUID(),accountId:String(injected.id),contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:nameTemplate,variation:1},200,owner);
  assert(!injectedDraft.body.includes('{{material:')&&!injectedDraft.body.includes('/m/'),'The name stays text: '+injectedDraft.body);assert.deepEqual(await shares(injectedDraft.id),[]);
  checks++;
+ // Smoke 2: the business as recipient is not a person; {{contact_first}} stays empty (it said «Hola Zz» with the first word of the name).
+ const greetTemplate=(await saveTemplate({channel:'whatsapp',name:'Zz modelo saludo '+stamp,body:'<p>{{#if contact_first}}Hola {{contact_first}}{{else}}Buen día{{/if}}, te escribo</p>'},200,admin))!;
+ const greetDraft=await call({action:'prepare_general',id:randomUUID(),accountId:String(injected.id),contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:greetTemplate,variation:1},200,owner);
+ assert.match(greetDraft.body,/Buen día, te escribo/);assert(!greetDraft.body.includes('Hola Zz'),'No person name for the business: '+greetDraft.body);
+ checks++;
 
  // References only in text: an attribute (href) is refused at save; restoring a version with a missing or internal material is refused.
  await saveTemplate({channel:'email',name:'Zz modelo href '+stamp,subject:'Hola',body:`<p><a href="${ref(brochure)}">Folleto</a></p>`},400,admin,/no dentro de un enlace/);

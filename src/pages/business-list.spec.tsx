@@ -107,5 +107,7 @@ describe('business list date and card helpers', () => {
   it('summarizes a card with the business code and city', () => {
     expect(businessCardSummary({ code: 'H12', ciudad: 'Colón' })).toBe('H12 · Colón');
     expect(businessCardSummary({ code: 'H12', ciudad: null })).toBe('H12');
+    // Smoke 2: the city is not repeated when the «Ciudad» field already shows on the card.
+    expect(businessCardSummary({ code: 'H12', ciudad: 'Colón' }, { cityField: true })).toBe('H12');
   });
 });

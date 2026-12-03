@@ -26,13 +26,17 @@ import { BusinessTasksPanel, businessTasksKey, loadBusinessTasks, useCompleteTas
 import { BusinessTaskDialog, CallDialog, PostponeTaskDialog, ReasonDialog, callablePhones } from './BusinessRecordDialogs';
 import { ChannelButtons, NextTask, RecordActionsMenu, RecordBanners, RecordFlags, RecordPrimaryActions, type RecordMenuActions } from './BusinessRecordParts';
 import { BusinessMobileRecord } from './BusinessMobileRecord';
+import { ReferDialog, ReferralAdminDialog } from './ReferDialog';
+import { endReferralLabel, referralModeOf, switchReferralLabel, type ReferralMode } from '../../helpers/referralMode';
+import { BusinessAccessRequest, businessAccessAccountId, businessAccessCode, businessAccessRequestKind } from './BusinessAccessRequest';
+import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
 
 type Dialog =
   | { kind: 'register'; openedFrom: 'whatsapp' | 'call' | 'general'; fromTaskId?: string }
   | { kind: 'note' } | { kind: 'call' } | { kind: 'message'; channel: 'whatsapp' | 'instagram' | 'email' }
   | { kind: 'editor'; target: EditorTarget } | { kind: 'postpone'; task: WorkTask } | { kind: 'task' }
-  | { kind: 'not_exists' } | { kind: 'dnc' } | { kind: 'dnc_clear' } | { kind: 'refer'; referred: boolean };
+  | { kind: 'not_exists' } | { kind: 'dnc' } | { kind: 'dnc_clear' } | { kind: 'refer' } | { kind: 'referral'; mode: ReferralMode; action: 'end' | 'switch' };
 
 /** Everything both layouts of the record need: data, derived reasons and the actions that open dialogs. */
 export type RecordModel = {
@@ -83,6 +87,8 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   }, [detail, params, setParams, openChannel]);
   const onTimelineLoaded = React.useCallback((items: TimelineItem[]) => setDncDay(findDncSince({ items })), []);
   if (!detail && query.isPending) return <main className={styles.page}><QueryLoadingNotice>Cargando negocio…</QueryLoadingNotice></main>;
+  const accessCode = !detail && !admin ? businessAccessCode({ error: query.error }) : null;
+  if (!detail && accessCode) return <main className={styles.page}><BusinessAccessRequest accountId={businessAccessAccountId({ error: query.error }) ?? accountId} code={accessCode} requestKind={businessAccessRequestKind({ error: query.error })}/></main>;
   if (!detail) return <main className={styles.page}><QueryErrorNotice error={query.error!} onRetry={() => void query.refetch()} busy={query.isFetching} label="Reintentar negocio"/></main>;
   const { account } = detail;
   const id = String(account.id);
@@ -94,12 +100,14 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
   const channelState = Object.fromEntries(Object.entries(baseChannels).map(([key, reason]) => [key, account.doNotContact ? DNC_ACTION_REASON : lockedReason || reason])) as Record<RecordChannel, string>;
   const findWork = (task: BusinessTask) => tasks.data?.tasks.find(t => t.id === task.id);
   const own = detail.canModify;
+  const referralMode = referralModeOf({ account });
   const menu: RecordMenuActions = {
     onVerify: own && !account.verified ? () => verifyMutation.mutate() : undefined,
     onReportNotExists: own && !detail.pendingReport && !admin ? () => setDialog({ kind: 'not_exists' }) : undefined,
     onRecordDnc: own && !account.doNotContact ? () => setDialog({ kind: 'dnc' }) : undefined,
-    onRefer: !account.referredToLeandro && !account.deletedAt ? () => setDialog({ kind: 'refer', referred: true }) : undefined,
-    onUnrefer: admin && account.referredToLeandro ? () => setDialog({ kind: 'refer', referred: false }) : undefined,
+    onRefer: !account.referredToLeandro && !account.deletedAt ? () => setDialog({ kind: 'refer' }) : undefined,
+    referral: admin && referralMode && !account.deletedAt ? { endLabel: endReferralLabel({ mode: referralMode }), onEnd: () => setDialog({ kind: 'referral', mode: referralMode, action: 'end' }),
+      switchLabel: switchReferralLabel({ mode: referralMode }), onSwitch: () => setDialog({ kind: 'referral', mode: referralMode, action: 'switch' }) } : undefined,
     onClearDnc: admin && account.doNotContact && !account.deletedAt ? () => setDialog({ kind: 'dnc_clear' }) : undefined,
     onArchive: admin ? () => setDialog({ kind: 'editor', target: { kind: 'archive' } }) : undefined,
     onTrash: admin ? () => setDialog({ kind: 'editor', target: { kind: 'delete_account' } }) : undefined,
@@ -130,12 +138,13 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     {dialog?.kind === 'not_exists' && <ReasonDialog title="Avisar que no existe" description={`${account.nombre} ${account.code} · Un admin lo revisa y decide si lo archiva. El negocio no cambia mientras tanto.`} label="¿Qué viste? (opcional)" placeholder="Ej.: cerró, la dirección es un terreno" confirmLabel="Avisar" successMessage="Aviso enviado al admin" run={note => saveBusinessVerification({ action: 'report_not_exists', accountId: id, ...(note ? { note } : {}) })} onClose={close}/>}
     {dialog?.kind === 'dnc' && <ReasonDialog title="Pidió no ser contactado" description={`${account.nombre} ${account.code} · No se le van a poder mandar mensajes ni registrar comunicaciones, y se cancelan sus tareas pendientes. Solo un admin puede quitar esta marca.`} label="¿Qué dijo?" required confirmLabel="Marcar No contactar" successMessage="Marcado No contactar" run={reason => saveCommercial({ action: 'dnc_record', accountId: id, reason })} onClose={close}/>}
     {dialog?.kind === 'dnc_clear' && <ReasonDialog title="Quitar «No contactar»" description={`${account.nombre} ${account.code} · Se van a poder volver a mandar mensajes y registrar comunicaciones. Las tareas que se cancelaron no vuelven. Queda en la historia con el motivo.`} label="¿Por qué se quita?" required confirmLabel="Quitar «No contactar»" successMessage="Se quitó «No contactar»" run={reason => saveCommercial({ action: 'dnc_clear', accountId: id, reason })} onClose={close}/>}
-    {dialog?.kind === 'refer' && <ReasonDialog title={dialog.referred ? 'Derivar al admin' : 'Quitar derivación'} description={dialog.referred ? `${account.nombre} ${account.code} · El negocio pasa al admin. Solo un admin puede quitar la derivación.` : `${account.nombre} ${account.code} · El negocio vuelve a quien lo derivó.`} label="Nota (opcional)" confirmLabel={dialog.referred ? 'Derivar' : 'Quitar derivación'} successMessage={dialog.referred ? 'Negocio derivado al admin' : 'Derivación quitada'} run={note => saveCommercial({ action: 'refer', accountId: id, referred: dialog.referred, ...(note ? { note } : {}) })} onClose={close}/>}
+    {dialog?.kind === 'refer' && <ReferDialog accountId={id} name={account.nombre} code={account.code} onClose={close} onHandedOver={admin ? undefined : () => navigate('/accounts', { replace: true })}/>}
+    {dialog?.kind === 'referral' && <ReferralAdminDialog accountId={id} name={account.nombre} code={account.code} mode={dialog.mode} action={dialog.action} onClose={close}/>}
   </>;
   if (phone) return <>{<BusinessMobileRecord model={model}/>}{dialogs}</>;
   const subtitle = [account.ciudad, ...account.classifications.slice(0, 1).flatMap(c => [c.tipo, c.subtipo]).filter(Boolean)].filter(Boolean).join(' · ');
   return <main className={styles.page}>
-    <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>Mis negocios</Link>
+    <Link to="/accounts" className={styles.back}><ChevronLeft size={16} aria-hidden="true"/>{admin ? VOCAB.businesses : VOCAB.myBusinesses}</Link>
     <section className={styles.head}>
       <div className={styles.headTop}>
         <div className={styles.headTitle}>

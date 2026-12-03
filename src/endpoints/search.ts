@@ -29,7 +29,7 @@ export async function get(request:Request){
   const {q}=searchQuery.parse(queryParams(request));
   const code=businessCodeQuery({q}),today=localDay();
   // Same visibility as «Ver ficha»: a seller only her own businesses (also archived, shown as such); admins every non-trashed, non-merged one.
-  const scope=user.role==='admin'?sql<boolean>`true`:sql<boolean>`(a.assigned_user_email=${user.email} OR (a.referred_to_leandro AND a.referred_original_owner_email=${user.email}))`;
+  const scope=user.role==='admin'?sql<boolean>`true`:sql<boolean>`a.assigned_user_email=${user.email}`;
   const match=code?sql<boolean>`(a.id=${code}::bigint OR ${paletteBusinessSearchSql(q)})`:paletteBusinessSearchSql(q);
   const rows=(await sql<{id:string;name:string;city:string|null;rubro:string|null;status:BusinessStatus;archived:boolean;doNotContact:boolean;pendingTasks:number;nextTaskDate:string|null}>`
    SELECT a.id::text AS id,a.nombre AS name,a.ciudad AS city,a.tipo AS rubro,a.status,a.archived_at IS NOT NULL AS archived,a.do_not_contact AS "doNotContact",

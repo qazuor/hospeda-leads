@@ -7,8 +7,17 @@ type Actor = PermissionActor;
 type AccountAccess = PermissionAccount;
 type Executor = Kysely<DB>|Transaction<DB>;
 
-/** Permission failure; endpoints map it to HTTP 403 with its message. */
-export class CrmForbidden extends Error {}
+/** Permission failure; endpoints map it to HTTP 403 with its message (and `code` when the client acts on it). */
+/** 403. `details` travel in the error body next to `error` and `code` (e.g. the `requestKind` a seller may ask for). */
+export class CrmForbidden extends Error {constructor(message?:string,readonly code?:string,readonly details?:Readonly<Record<string,unknown>>){super(message);}}
+
+/** The request a seller can make for a business that is not hers: `assign` when it has no responsible or is archived, `transfer` otherwise. */
+export const expectedRequestKind=({account}:{account:{assignedUserEmail:string|null;archivedAt?:unknown}}):'transfer'|'assign'=>!account.assignedUserEmail||account.archivedAt?'assign':'transfer';
+
+/** Smoke 2: a seller opening a business with no responsible is told so (it is not «a cargo de otro vendedor») and may ask for it. */
+export const BUSINESS_UNASSIGNED_MESSAGE='Este negocio no tiene responsable. Podés pedir que te lo asignen.';
+/** A seller opening another seller's business (the other seller is never named). */
+export const BUSINESS_OTHER_SELLER_MESSAGE='Este negocio está a cargo de otro vendedor.';
 
 export {isOwnBusiness,canModifyBusiness,canAddBusinessNote};
 
@@ -78,11 +87,18 @@ export async function assertBusinessAccess(executor:Executor, accountId:string, 
  * Reading the business is not enough. Callers still apply the trash/merge guards of their write path.
  */
 export function assertCanRecordDoNotContact(user:Actor, account:AccountAccess, denied:string=DO_NOT_CONTACT_RECORD_DENIED):void {
-  if(!canRecordDoNotContact({admin:user.role==='admin',userEmail:user.email,businessOwnerEmail:account.assignedUserEmail,referredOriginalOwnerEmail:account.referredToLeandro?account.referredOriginalOwnerEmail:null}))throw new CrmForbidden(denied);
+  if(!canRecordDoNotContact({admin:user.role==='admin',userEmail:user.email,businessOwnerEmail:account.assignedUserEmail}))throw new CrmForbidden(denied);
 }
 
 /** Spec 111 matrix («Ver ficha»): a seller opens only her own businesses (also archived / No contactar, read-only); admins open every live one. */
 export function assertBusinessVisible(user:Actor, account:AccountAccess):void {
+  // Review of ac1001ca: a live business that is not hers (archived ones included) answers with its access code and the request the server
+  // expects (`requestKind`, null for No contactar and merged businesses, which cannot be requested) and the business it is about
+  // (`accountId`: the merge target when the record resolved one), so a request never goes to a merged id, so the screen never offers a request that would fail.
+  if(user.role!=='admin'&&!account.deletedAt&&!isOwnBusiness(user,account)){
+    const requestKind=account.doNotContact||account.mergedIntoId?null:expectedRequestKind({account});
+    if(!account.assignedUserEmail)throw new CrmForbidden(BUSINESS_UNASSIGNED_MESSAGE,'BUSINESS_UNASSIGNED',{requestKind,...(account.id!=null?{accountId:String(account.id)}:{})});
+    throw new CrmForbidden(BUSINESS_OTHER_SELLER_MESSAGE,'BUSINESS_OTHER_SELLER',{requestKind,...(account.id!=null?{accountId:String(account.id)}:{})});
+  }
   assertAccountViewable(user,account);
-  if(user.role!=='admin'&&!isOwnBusiness(user,account))throw new CrmForbidden('Este negocio está a cargo de otro vendedor.');
 }

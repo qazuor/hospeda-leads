@@ -88,10 +88,10 @@ export function availableChannels({ channels }: { channels: MyBusinessRow['chann
 /** Label of each channel icon. */
 export const CHANNEL_LABELS: Readonly<Record<RowChannel, string>> = { whatsapp: 'WhatsApp', call: 'Llamar', instagram: 'Instagram', email: 'Email' };
 
-/** Subtitle of the page: sellers read the fixed scope, admins the plain count. */
+/** Subtitle of the page: sellers read the fixed scope (theirs plus the ones they referred to the admin, smoke 2), admins the plain count. */
 export function listSubtitle({ admin, total }: { admin: boolean; total: number }): string {
   const count = `${total.toLocaleString('es-AR')} ${total === 1 ? 'negocio' : 'negocios'}`;
-  return admin ? count : `Ves solo los negocios a tu nombre · ${total.toLocaleString('es-AR')} en total`;
+  return admin ? count : `Ves solo los negocios a tu nombre y los que derivaste al admin · ${total.toLocaleString('es-AR')} en total`;
 }
 
 const MODE_KEY = 'hospeda-business-list-mode';

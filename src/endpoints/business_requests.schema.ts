@@ -9,10 +9,11 @@ export const querySchema=z.object({status:z.literal('pending').optional()}).stri
 const optional=(max:number)=>z.string().trim().max(max).nullable().optional();
 /**
  * The business a blocked seller asks the admin to create («Es otro negocio, pedirle al admin»): the «Agregar negocio» form, with the same
- * limits as `account_save`. City and rubro are required, like when she creates it herself.
+ * limits as `account_save`. City and rubro are required, like when she creates it herself. «WhatsApp o celular» goes to `whatsapp`, the
+ * optional «Teléfono fijo» to `telefono`.
  */
 export const newBusinessDraftSchema=z.object({nombre:z.string().trim().min(1).max(300),ciudad:z.string().trim().min(1).max(200),rubro:z.enum(myBusinessRubros),
- telefono:optional(60),perfilInstagram:optional(120),personName:z.string().trim().min(1).max(300).optional(),personRole:z.string().trim().max(200).optional()}).strict();
+ whatsapp:optional(60),telefono:optional(60),perfilInstagram:optional(120),personName:z.string().trim().min(1).max(300).optional(),personRole:z.string().trim().max(200).optional()}).strict();
 /** Draft of a `new_business` request. */
 export type NewBusinessDraft=z.infer<typeof newBusinessDraftSchema>;
 /** Owner decision N2: the optional «¿Por qué es otro negocio?» of a `new_business` request (same limit as other short reasons). */

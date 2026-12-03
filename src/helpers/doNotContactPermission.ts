@@ -7,13 +7,13 @@ export const DO_NOT_CONTACT_READ_ONLY='Este negocio pidió no ser contactado. So
 
 /**
  * Decision D1 as narrowed by spec 111 (D9), single rule for client and server: "Pidió no ser contactado" may be recorded by an admin or by
- * the owner of the business: its responsible (crm_accounts.assigned_user_email) or, while it is referred to Leandro, its original owner.
+ * the owner of the business: its responsible (crm_accounts.assigned_user_email; a referral never splits ownership, see `isOwnBusiness`).
  * The server mirrors it with `assertCanRecordDoNotContact` (crmPermissions.ts).
  */
-export function canRecordDoNotContact({admin,userEmail,businessOwnerEmail,referredOriginalOwnerEmail}:{admin:boolean;userEmail?:string|null;businessOwnerEmail?:string|null;referredOriginalOwnerEmail?:string|null}):boolean {
+export function canRecordDoNotContact({admin,userEmail,businessOwnerEmail}:{admin:boolean;userEmail?:string|null;businessOwnerEmail?:string|null}):boolean {
   if(admin)return true;
   if(!userEmail)return false;
-  return businessOwnerEmail===userEmail||referredOriginalOwnerEmail===userEmail;
+  return businessOwnerEmail===userEmail;
 }
 
 /** Decision 1C: only an administrator lifts a No contactar block. */

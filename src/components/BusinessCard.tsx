@@ -12,14 +12,17 @@ import type {BusinessColumnGroup} from '../helpers/businessColumnGroups';
 import styles from './BusinessCard.module.css';
 
 type Business=OutputType['rows'][number];
-const metadata=new Set(['assignedUserEmail','ciudad','tipo','subtipo','commercialProfile','medioContactoPreferido']);
+const metadata=new Set(['businessStatus','assignedUserEmail','ciudad','tipo','subtipo','commercialProfile','medioContactoPreferido']);
 const contactFields=new Set(['telefono','email','contactPhone','contactEmail','whatsapp','sitioWeb','urlGmap','perfilInstagram','perfilFacebook','perfilAirbnb','perfilBooking','perfilTurismoEntreRios']);
 const icons:Record<string,typeof Tag>={assignedUserEmail:UserRound,ciudad:MapPin,tipo:Tag,subtipo:Tag,commercialProfile:Tag,medioContactoPreferido:Phone,telefono:Phone,contactPhone:Phone,email:AtSign,contactEmail:AtSign,whatsapp:Phone,urlGmap:MapPin,fechaProximaAccion:ArrowRight,fechaCreacion:CalendarDays,fechaUltimoContacto:CalendarDays,createdAt:CalendarDays,updatedAt:CalendarDays};
 /** Fields a seller needs at a glance on a phone; the rest sit behind "Ver más datos". */
 const primary=new Set(['ciudad','businessStatus','fechaProximaAccion','telefono','whatsapp']);
-/** Card summary under the name: business code (H{id}) and city (spec 111: the code identifies the business everywhere). */
-export function businessCardSummary(row:{code?:string|null;ciudad?:string|null}):string{
- return [row.code,row.ciudad].filter(Boolean).join(' · ');
+/**
+ * Card summary under the name: business code (H{id}) and city (spec 111: the code identifies the business everywhere).
+ * Smoke 2: when the «Ciudad» column already shows as a card field, the summary keeps only the code so the city is not repeated.
+ */
+export function businessCardSummary(row:{code?:string|null;ciudad?:string|null},{cityField=false}:{cityField?:boolean}={}):string{
+ return [row.code,cityField?null:row.ciudad].filter(Boolean).join(' · ');
 }
 const labels=new Map(BUSINESS_COLUMNS.map(column=>[column.key,column.label]));
 
@@ -37,23 +40,26 @@ export function BusinessCard({row,columns,groups=[],selected,onSelect,onOpen,onO
 }){
  const [expanded,setExpanded]=useState(false);const visible=columns.filter(key=>key!=='nombre'&&key!=='actions'&&hasCardValue(row,key,groups)),hasSecondary=visible.some(key=>!primary.has(key));
  return <Card component="article" id={'business-'+row.accountId} data-expanded={expanded} data-business-id={row.accountId} className={styles.card} padding={14} radius="md" withBorder onClick={event=>{if(!event.currentTarget.contains(event.target as Node))return;if(event.target instanceof Element&&event.target.closest('a[data-business-open]')){onOpenRecord?.();return;}if(window.getSelection()?.toString()||event.target instanceof Element&&event.target.closest('label'))return;if(!(event.target as Element).closest('a,button,input,label,select,textarea'))onOpen();}}>
+  {/* Smoke 2: the name owns the header width; contact and note icons live in their own footer row and never squeeze it. */}
   <div className={styles.header}>
    <label className={styles.select}><Checkbox aria-label={'Seleccionar '+row.nombre} disabled={row.canModify===false} disabledReason="Solo la persona responsable del negocio o un administrador puede modificarlo." checked={selected} onChange={onSelect}/></label>
-   <h2 className={styles.heading}><Link to={'/accounts/'+row.accountId} data-business-open className={styles.name}>{row.nombre}</Link></h2>
-   {columns.includes('actions')&&<div className={styles.actions}>{renderValue('actions')}</div>}
+   <div className={styles.titleBlock}>
+    <h2 className={styles.heading}><Link to={'/accounts/'+row.accountId} data-business-open className={styles.name} title={row.nombre}>{row.nombre}</Link></h2>
+    <p className={styles.summary}>{businessCardSummary(row,{cityField:visible.includes('ciudad')})}</p>
+   </div>
   </div>
-  <p className={styles.summary}>{businessCardSummary(row)}</p>
   <dl className={styles.fields}>
    {visible.map(key=>{
     const label=groups.find(group=>'group:'+group.id===key)?.name??labels.get(key)??key,compact=metadata.has(key),contact=contactFields.has(key),next=key==='fechaProximaAccion';
     const Icon=icons[key]??(contact?Globe:Tag),description=describeValue(key);
     return <div key={key} data-card-field={key} className={[styles.field,compact?styles.metadata:'',contact?styles.contact:'',next?styles.next:'',primary.has(key)?'':styles.secondary,!compact?styles.wide:''].filter(Boolean).join(' ')}>
-     <dt title={label}><Icon size={14} aria-hidden="true"/><span className={compact||contact?styles.srOnly:undefined}>{label}</span></dt>
+     <dt title={label} className={contact?styles.srOnly:undefined}>{!contact&&<Icon size={14} aria-hidden="true"/>}<span className={compact?styles.srOnly:undefined}>{label}</span></dt>
      <dd>{isEditable(key)?renderValue(key):<Tooltip><TooltipTrigger asChild><div className={contact?styles.truncated:styles.readValue} tabIndex={0} aria-label={label+': '+description}>{renderValue(key)}</div></TooltipTrigger><TooltipContent className={styles.tooltip}>{label}: {description}</TooltipContent></Tooltip>}</dd>
     </div>;
    })}
   </dl>
   {hasSecondary&&<Button size="sm" variant="ghost" className={styles.toggle} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'Ver menos datos':'Ver más datos'}</Button>}
+  {columns.includes('actions')&&<div className={styles.actions}>{renderValue('actions')}</div>}
  </Card>;
 }
 

@@ -16,9 +16,9 @@ export const postponeReasons=['no_answer','asked_other_day','not_reached','other
 /** Screen label of each «Posponer» reason. */
 export const postponeReasonLabels:Readonly<Record<(typeof postponeReasons)[number],string>>={no_answer:'No atendió',asked_other_day:'Me pidió otro día',not_reached:'No llegué',other:'Otro'};
 /** Notice kinds, in the order of the Configuración screen. */
-export const noticeKinds=['business_replied','task_assigned','tasks_today','task_overdue','sale_decided','request_decided','business_assigned'] as const satisfies readonly CrmNoticeKind[];
+export const noticeKinds=['business_replied','task_assigned','tasks_today','task_overdue','sale_decided','request_decided','business_assigned','referral_changed'] as const satisfies readonly CrmNoticeKind[];
 /** Text of each event in Configuración → Avisos (client-safe copy; `notices.ts` re-exports it). */
 export const noticeKindLabels:Readonly<Record<(typeof noticeKinds)[number],string>>={
  business_replied:'Un negocio te responde',task_assigned:'El admin te asigna una tarea',tasks_today:'Tenés tareas para hoy',task_overdue:'Una tarea se venció',
- sale_decided:'El admin confirma una venta',request_decided:'Te aprueban o rechazan un pedido de negocio',business_assigned:'Te asignan un negocio nuevo',
+ sale_decided:'El admin confirma una venta',request_decided:'Te aprueban o rechazan un pedido de negocio',business_assigned:'Te asignan un negocio nuevo',referral_changed:'El admin cierra tu ayuda, te devuelve un negocio o cambia cómo lo derivaste',
 };

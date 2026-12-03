@@ -28,10 +28,12 @@ export type TimelineItem=Base&(
  |{kind:'verified';verified:boolean;actorName:string|null}
  |{kind:'assignment';fromName:string|null;toName:string|null}
  |{kind:'dnc';doNotContact:boolean;reason:string|null}
- |{kind:'referral';referred:boolean}
+ |{kind:'referral';referred:boolean;/** Mode after / before the change (null on entries older than migration 077 or when not referred). */mode:'help'|'handover'|null;previousMode:'help'|'handover'|null}
  /** Smoke N4: from the commercial journal (`account_created`, `contact_created`, `contact_updated`). */
  |{kind:'business_created';actorName:string|null}
  |{kind:'person';added:boolean;personName:string|null;actorName:string|null}
+ /** Smoke 2: an «Editar» of the business data (`account_updated` without a responsible change); `fields` are keys of `BUSINESS_DATA_FIELD_LABELS`. */
+ |{kind:'data_updated';fields:string[];actorName:string|null}
  |{kind:'task_created';taskId:string;title:string;dueDate:string;taskKind:string}
  |{kind:'task_postponed';taskId:string;title:string;fromDate:string;toDate:string;reasonCode:string;reasonText:string|null}
 );
