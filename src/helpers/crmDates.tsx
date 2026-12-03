@@ -19,12 +19,25 @@ export const toDateInput=(value:unknown)=>{
   return calendarDay(d);
 };
 
+/**
+ * True when a value is a calendar day rather than an instant: a `YYYY-MM-DD` text, or a Date at exact UTC midnight (how postgres.js
+ * parses a SQL DATE). Anything else is an instant and belongs to its Argentina day (smoke 3 M1).
+ */
+export const isCalendarDayValue=(value:unknown):boolean=>{
+  if(value instanceof Date)return !Number.isNaN(value.getTime())&&value.getUTCHours()===0&&value.getUTCMinutes()===0&&value.getUTCSeconds()===0&&value.getUTCMilliseconds()===0;
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value??""));
+};
+/**
+ * Date label. With `withTime` it is the Argentina date and time of an instant. Without it, a calendar day (SQL DATE, `YYYY-MM-DD`)
+ * keeps its own day and an instant (timestamp) shows its Argentina day, so a 23:10 event is never labelled tomorrow. Prefer
+ * `formatDay` when the value is known to be a timestamp.
+ */
 export const formatDate=(value:unknown,withTime=false)=>{
   const d=parseDate(value);
   if(!d)return "Vacío";
   return withTime
     ? d.toLocaleString("es-AR",{day:"numeric",month:"short",year:"numeric",timeZone:CRM_TIME_ZONE,hour:"2-digit",minute:"2-digit",hourCycle:"h23"})
-    : d.toLocaleDateString("es-AR",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+    : d.toLocaleDateString("es-AR",{day:"numeric",month:"short",year:"numeric",timeZone:isCalendarDayValue(value)?"UTC":CRM_TIME_ZONE});
 };
 
 /** Date and time of an instant in Argentina time ("20 oct 2026, 13:11"). */
@@ -84,7 +97,8 @@ export const nextActionInfo=(value:unknown)=>{
 
 export const journalValue=(field:string|null,value:unknown)=>{
   if(value===null||value===undefined||value==="")return "Vacío";
-  if(["fechaCreacion","fechaUltimoContacto","fechaProximaAccion","createdAt","updatedAt"].includes(field??""))return formatDate(value);
+  if(["fechaCreacion","createdAt","updatedAt"].includes(field??""))return formatDay(value);
+  if(["fechaUltimoContacto","fechaProximaAccion"].includes(field??""))return formatDate(value);
   if(field==="clientePotencialRecurrente"){
     if(String(value)==="true")return "Sí";
     if(String(value)==="false")return "No";

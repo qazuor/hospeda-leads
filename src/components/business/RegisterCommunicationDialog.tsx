@@ -12,7 +12,7 @@ import { communicationSummary, defaultHow, nextChoiceLabels, nextStepOptions, pl
 import { crmSuccess } from '../../helpers/crmFeedback';
 import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { localDay } from '../../helpers/workDates';
-import { shortDay } from '../../helpers/businessRecord';
+import { createdTaskSentence } from '../../helpers/businessRecord';
 import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
 
@@ -28,7 +28,7 @@ export const AFTER_COMMUNICATION_KEYS = ['commercial-detail', 'business-timeline
 /** Toast text of a saved communication: the resulting status and the scheduled task. */
 export function savedSummary({ result }: { result: RegisterResult }): string {
   const status = result.status === result.previousStatus ? 'El estado no cambió' : `Quedó ${businessStatusLabels[result.status]}`;
-  return result.createdTask ? `${status} · Te agendamos “${result.createdTask.title}” para el ${shortDay({ day: result.createdTask.dueDate })}.` : `${status}.`;
+  return result.createdTask ? `${status} · ${createdTaskSentence({ task: result.createdTask })}` : `${status}.`;
 }
 
 /**

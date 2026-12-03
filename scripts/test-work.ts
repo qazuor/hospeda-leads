@@ -116,6 +116,12 @@ try{
  const auto=await db.insertInto('crmTasks').values({accountId:own,title:'Volver a llamar',typeId:'followup',assignedUserEmail:seller.email,dueDate:addDaysTo(today,-2),kind:'next_contact',origin:'automatic'}).returning('id').executeTakeFirstOrThrow();
  const later=await db.insertInto('crmTasks').values({accountId:own,title:'Retomar',typeId:'followup',assignedUserEmail:seller.email,dueDate:addDaysTo(today,60),kind:'retake',origin:'automatic'}).returning('id').executeTakeFirstOrThrow();
 
+ // Smoke 3 m11: a seller's task on a business she cannot open is flagged, so the list never links to a dead record.
+ const stranded=await db.insertInto('crmTasks').values({accountId:handedOver,title:'Tarea en negocio ajeno',typeId:'followup',assignedUserEmail:seller.email,dueDate:addDaysTo(today,3),kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
+ {const flagged=new Map((await read(seller)).tasks.map(t=>[t.id,t]));
+  assert.equal(flagged.get(String(stranded.id))?.canOpenAccount,false,'A business owned by someone else cannot be opened');
+  assert.equal(flagged.get(String(auto.id))?.canOpenAccount,true,'Her own business can be opened');
+  await db.deleteFrom('crmTasks').where('id','=',stranded.id).execute();}
  // List: groups, counts, labels, privacy.
  const mine=await read(seller);
  const byId=new Map(mine.tasks.map(t=>[t.id,t]));

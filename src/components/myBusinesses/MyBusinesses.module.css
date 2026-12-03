@@ -53,3 +53,10 @@
  .fab{display:grid;place-items:center;position:fixed;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:18px;background:var(--primary);color:var(--primary-foreground);box-shadow:0 14px 30px -10px #2563EBAA;z-index:24}
  .pager{justify-content:space-between}
 }
+/* Smoke 3 m10: between 768 and 1279 px the table is tighter and «Contactar» stays pinned at the right edge, never clipped. */
+@media(min-width:768px) and (max-width:1279px){
+ .table th,.table td{padding-inline:10px}
+ .table th:last-child,.table td:last-child{position:sticky;right:0;z-index:1;background:var(--card);box-shadow:-8px 0 8px -8px color-mix(in srgb,var(--foreground) 25%,transparent)}
+ .table th:last-child{background:var(--surface)}
+ .table tbody tr:hover td:last-child{background:color-mix(in srgb,var(--surface) 60%,var(--card))}
+}

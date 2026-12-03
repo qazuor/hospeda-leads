@@ -11,7 +11,7 @@ import { getServerUserSession } from "../helpers/getServerUserSession";
 import { schema, type OutputType } from "./settings_save_POST.schema";
 import { validateMessageVariables } from "../helpers/messageVariables";
 import {errorResponse} from '../helpers/errorResponse';
-import {invitationFailureMessage,type InvitationAction} from '../helpers/invitationEmail';
+import {InvitationSendError,invitationFailureMessage,type InvitationAction} from '../helpers/invitationEmail';
 import {parseBody} from '../helpers/parseBody';
 import {validateTemplateMaterials} from '../helpers/templateMaterialService';
 import {findCityRow} from '../helpers/catalogCity';
@@ -154,7 +154,7 @@ const createAndSendInvitation=async(userId:number,email:string,requestedByName:s
   }catch(error){
     await db.deleteFrom("appSettings").where("key","=",key).execute();
     console.error(JSON.stringify({event:'invitation_email_failed',userId,action,detail:error instanceof Error?error.message:String(error)}));
-    throw new Error(invitationFailureMessage({action}));
+    throw new InvitationSendError(invitationFailureMessage({action}));
   }
 };
 
@@ -272,7 +272,9 @@ export async function handle(request:Request){
       await db.insertInto("authorizedEmails").values({email,displayName:email,active:true})
         .onConflict(oc=>oc.column("email").doUpdateSet({active:true})).execute();
 
-      await createAndSendInvitation(userId,email,user.displayName,'invite');
+      // Smoke 3 C9: the user exists even when the email fails, so this is a partial success with a warning, not an error.
+      try{await createAndSendInvitation(userId,email,user.displayName,'invite');}
+      catch(error){if(error instanceof InvitationSendError)return new Response(superjson.stringify({ok:true,warning:error.message} satisfies OutputType));throw error;}
     }
 
     if(input.action==="resendUserInvite"){

@@ -35,7 +35,7 @@ async function replay(trx:Kysely<DB>,{activity,actorEmail,requestKey}:{activity:
  const account=await trx.selectFrom('crmAccounts').select(['status','verifiedAt','noAnswerStreak']).where('id','=',activity.accountId).executeTakeFirstOrThrow();
  const journal=(await sql<{before:string|null}>`SELECT metadata->'before'->>'status' AS before FROM crm_commercial_journal WHERE account_id=${activity.accountId} AND metadata->>'cause'=${`communication:${activity.id}`} AND metadata->'before' ? 'status' ORDER BY id LIMIT 1`.execute(trx)).rows[0];
  const [created,sale,closed]=await Promise.all([
-  trx.selectFrom('crmTasks').select(['id','title','dueDate']).where('requestKey','=',requestKey).executeTakeFirst(),
+  trx.selectFrom('crmTasks').select(['id','title','dueDate','assignedUserEmail']).where('requestKey','=',requestKey).executeTakeFirst(),
   trx.selectFrom('crmAccountSales').select(['id']).where('activityId','=',activity.id).executeTakeFirst(),
   // Closed in the same transaction: completed_at is that transaction's now(), the activity's created_at. Compared in SQL, because a
   // JavaScript Date drops the microseconds.
@@ -43,7 +43,7 @@ async function replay(trx:Kysely<DB>,{activity,actorEmail,requestKey}:{activity:
    .where(sql<boolean>`completed_at=(SELECT created_at FROM crm_activities WHERE id=${activity.id})`).orderBy('id').execute(),
  ]);
  return {status:account.status,previousStatus:(journal?.before??account.status) as BusinessStatus,verified:!!account.verifiedAt,noAnswerStreak:account.noAnswerStreak,
-  createdTask:created?{id:String(created.id),title:created.title,dueDate:dayText(created.dueDate)}:null,closedTaskIds:closed.map(row=>String(row.id)),saleId:sale?String(sale.id):null};
+  createdTask:created?{id:String(created.id),title:created.title,dueDate:dayText(created.dueDate),forActor:(created.assignedUserEmail??'').toLowerCase()===actorEmail.toLowerCase()}:null,closedTaskIds:closed.map(row=>String(row.id)),saleId:sale?String(sale.id):null};
 }
 
 /** Registers one communication. Throws `CrmForbidden` (403) or `WorkflowError` (400/404/409) with the codes of §API. */

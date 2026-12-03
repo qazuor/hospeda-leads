@@ -1,3 +1,8 @@
+/** The invitation email could not be sent; the message is the friendly `invitationFailureMessage`, safe to show. */
+export class InvitationSendError extends Error{
+ constructor(message:string){super(message);this.name='InvitationSendError';}
+}
+
 /** The admin action that sends an invitation email. */
 export type InvitationAction='invite'|'resend'|'reactivate';
 

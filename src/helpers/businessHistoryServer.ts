@@ -14,7 +14,7 @@ import {changedBusinessDataFields} from './businessDataFields';
 
 type Row={key:string;kind:string;at:Date;cursorAt:string;actorEmail:string|null;data:Record<string,unknown>};
 /** Kinds each filter keeps (`all` keeps every kind). */
-const filterKinds:Readonly<Record<Exclude<TimelineFilter,'all'>,readonly string[]>>={messages:['inbound','outbound'],contacts:['communication'],notes:['note']};
+const filterKinds:Readonly<Record<Exclude<TimelineFilter,'all'>,readonly string[]>>={messages:['inbound','outbound','channel_opened'],contacts:['communication'],notes:['note']};
 
 /** Journal origin + actor role → the origin shown on screen. `system` changes by an admin read as the admin's. */
 export function statusOrigin({origin,actorRole}:{origin:string|null|undefined;actorRole:string|null|undefined}):TimelineStatusOrigin {
@@ -50,6 +50,11 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
     'text',left(coalesce(m.text_body,nullif(m.body,''),m.template_snapshot->>'finalBody',''),2000),'subject',nullif(m.subject,''))
   FROM crm_messages m WHERE ${inFamily('m.account_id',family)} AND m.status IN (${sent})
   UNION ALL
+  -- Smoke 3 C11: a channel opened from the CRM is an attempt, never a contact (the send was not confirmed).
+  SELECT 'opened:'||m.id::text,'channel_opened',coalesce(m.last_interaction_at,m.created_at),coalesce(m.last_actor_email,m.owner_email),
+   jsonb_build_object('channel',CASE WHEN m.status='instagram_opened' THEN 'instagram' ELSE 'whatsapp' END)
+  FROM crm_messages m WHERE ${inFamily('m.account_id',family)} AND m.status IN ('whatsapp_opened','instagram_opened')
+  UNION ALL
   SELECT 'communication:'||a.id::text,'communication',a.occurred_at,a.actor_email,jsonb_build_object('how',a.how,'outcome',a.outcome,'note',a.notes)
   FROM crm_activities a WHERE ${inFamily('a.account_id',family)} AND a.deleted_at IS NULL AND a.how IS NOT NULL
   UNION ALL
@@ -62,6 +67,7 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
     WHEN j.action='contact_policy' THEN 'dnc'
     WHEN j.action='leandro_referral_changed' THEN 'referral'
     WHEN j.action='account_created' THEN 'business_created'
+    WHEN j.action IN ('account_archived','account_unarchived') THEN 'archived'
     WHEN j.action IN ('contact_created','contact_updated') THEN 'person'
     WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN 'data_updated'
     ELSE 'assignment' END,
@@ -69,16 +75,23 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    jsonb_build_object('from',j.metadata->'before'->>'status','to',j.metadata->'after'->>'status','origin',j.metadata->>'origin','actorRole',j.metadata->>'actor_role','cause',j.metadata->>'cause',
     'verified',j.action='business_verified','doNotContact',(j.metadata->'after'->>'do_not_contact')::boolean,'referred',(j.metadata->'after'->>'referred_to_leandro')::boolean,'mode',j.metadata->'after'->>'referral_mode','previousMode',j.metadata->'before'->>'referral_mode',
     'fromEmail',${ASSIGNEE_BEFORE},'toEmail',${ASSIGNEE_AFTER},'added',j.action='contact_created','personName',j.metadata->'after'->>'name',
+    'archived',j.action='account_archived','archiveReason',coalesce(j.metadata->'after'->>'reason',j.metadata->>'reason'),
     'before',CASE WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN j.metadata->'before' END,'after',CASE WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN j.metadata->'after' END)
   FROM crm_commercial_journal j WHERE ${inFamily('j.account_id',family)} AND (
    (j.action IN ('business_status_changed','converted_to_client','client_unmarked') AND j.metadata->'before' ? 'status')
-   OR j.action IN ('business_verified','business_unverified','contact_policy','leandro_referral_changed','account_created','contact_created','contact_updated')
-   OR (j.action='account_updated' AND jsonb_typeof(j.metadata->'after')='object'))
+   OR j.action IN ('business_verified','business_unverified','contact_policy','leandro_referral_changed','account_created','contact_created','contact_updated','account_archived','account_unarchived')
+   -- Smoke 3 C6: the responsible change a referral makes is already told by its referral line (same transaction), so it is not repeated.
+   OR (j.action='account_updated' AND jsonb_typeof(j.metadata->'after')='object' AND NOT (${ASSIGNEE_BEFORE} IS DISTINCT FROM ${ASSIGNEE_AFTER}
+    AND EXISTS(SELECT 1 FROM crm_commercial_journal r WHERE r.account_id=j.account_id AND r.action='leandro_referral_changed' AND r.created_at=j.created_at))))
   UNION ALL
   SELECT 'task:'||t.id::text,'task_created',t.created_at,t.created_by_email,jsonb_build_object('taskId',t.id::text,'title',t.title,'taskKind',t.kind,
    -- Smoke 2: the due date it was created with; a postponement moved due_date, its first from_date is the original.
    'dueDate',coalesce((SELECT p.from_date FROM crm_task_postponements p WHERE p.task_id=t.id ORDER BY p.created_at,p.id LIMIT 1),t.due_date)::text)
   FROM crm_tasks t WHERE ${inFamily('t.account_id',family)} AND t.origin='automatic' AND t.deleted_at IS NULL
+  UNION ALL
+  -- Smoke 3 m5: cancelled tasks (archive, trash, No contactar, sale review) with the reason written on them.
+  SELECT 'cancelled:'||t.id::text,'task_cancelled',t.updated_at,NULL,jsonb_build_object('taskId',t.id::text,'title',t.title,'reason',t.result)
+  FROM crm_tasks t WHERE ${inFamily('t.account_id',family)} AND t.status='cancelled' AND t.deleted_at IS NULL
   UNION ALL
   SELECT 'postponed:'||p.id::text,'task_postponed',p.created_at,p.actor_email,jsonb_build_object('taskId',p.task_id::text,'title',t.title,'fromDate',p.from_date::text,'toDate',p.to_date::text,'reasonCode',p.reason_code,'reasonText',p.reason_text)
   FROM crm_task_postponements p JOIN crm_tasks t ON t.id=p.task_id WHERE ${inFamily('p.account_id',family)}
@@ -89,6 +102,8 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  /** A name the viewer may see: admins see everyone; a seller never sees an admin's name. */
  const visibleName=(email:unknown):string|null=>{const user=typeof email==='string'?users.get(email):undefined;return user&&(viewer.role==='admin'||user.role!=='admin')?user.displayName:null;};
  const byAdmin=(email:unknown)=>typeof email==='string'&&users.get(email)?.role==='admin';
+ /** Smoke 3 C6: a hidden admin is «el admin», never «otro usuario». */
+ const personLabel=(email:unknown):string=>visibleName(email)??(byAdmin(email)?'el admin':'otro usuario');
  const text=(value:unknown)=>typeof value==='string'?value:null;
  const toItem=(row:Row):TimelineItem|null=>{
   const base={id:row.key,at:row.at},d=row.data;
@@ -109,7 +124,10 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    case 'business_created':return {...base,kind:'business_created',actorName:visibleName(row.actorEmail)};
    case 'person':return {...base,kind:'person',added:d.added===true,personName:text(d.personName),actorName:visibleName(row.actorEmail)};
    case 'data_updated':{const fields=changedBusinessDataFields({before:d.before,after:d.after});return fields.length?{...base,kind:'data_updated',fields,actorName:visibleName(row.actorEmail)}:null;}
-   case 'assignment':return {...base,kind:'assignment',fromName:d.fromEmail?visibleName(d.fromEmail)??'otro usuario':null,toName:d.toEmail?visibleName(d.toEmail)??'otro usuario':null};
+   case 'assignment':return {...base,kind:'assignment',fromName:d.fromEmail?personLabel(d.fromEmail):null,toName:d.toEmail?personLabel(d.toEmail):null};
+   case 'archived':return {...base,kind:'archived',archived:d.archived===true,reason:text(d.archiveReason),actorName:visibleName(row.actorEmail),byAdmin:byAdmin(row.actorEmail)};
+   case 'task_cancelled':return {...base,kind:'task_cancelled',taskId:text(d.taskId)??'',title:text(d.title)??'',reason:text(d.reason)};
+   case 'channel_opened':return {...base,kind:'channel_opened',channel:text(d.channel)??'whatsapp',actorName:visibleName(row.actorEmail)};
    case 'task_created':return {...base,kind:'task_created',taskId:text(d.taskId)??'',title:text(d.title)??'',dueDate:text(d.dueDate)??'',taskKind:text(d.taskKind)??'manual'};
    case 'task_postponed':return {...base,kind:'task_postponed',taskId:text(d.taskId)??'',title:text(d.title)??'',fromDate:text(d.fromDate)??'',toDate:text(d.toDate)??'',reasonCode:text(d.reasonCode)??'other',reasonText:text(d.reasonText)};
    default:return null;

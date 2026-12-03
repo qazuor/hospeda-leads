@@ -13,7 +13,7 @@ vi.mock('../components/Tooltip', () => ({
   DisabledTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 import { MemoryRouter } from 'react-router-dom';
-import { BusinessTableRow, dateCell } from './business-list';
+import { BusinessTableRow, dateCell, isFoldingWidth, phoneColumnValue } from './business-list';
 import { businessCardSummary } from '../components/BusinessCard';
 
 beforeAll(() => {
@@ -111,3 +111,20 @@ describe('business list date and card helpers', () => {
     expect(businessCardSummary({ code: 'H12', ciudad: 'Colón' }, { cityField: true })).toBe('H12');
   });
 });
+
+describe('smoke 3 list fixes', () => {
+  it('shows the WhatsApp number in «Teléfono» when the business has no generic phone (m12)', () => {
+    expect(phoneColumnValue({ telefono: null, whatsapp: '+5493447000000' })).toEqual({ kind: 'whatsapp', value: '+5493447000000' });
+    expect(phoneColumnValue({ telefono: '03447 421180', whatsapp: '+5493447000000' })).toEqual({ kind: 'phone', value: '03447 421180' });
+    expect(phoneColumnValue({ telefono: null, whatsapp: null })).toEqual({ kind: 'phone', value: null });
+  });
+  it('folds the views and filters only between 768 and 1279 px (m10)', () => {
+    expect([767, 768, 1024, 1279, 1280].map(isFoldingWidth)).toEqual([false, true, true, true, false]);
+  });
+  it('shows creation and last contact on their Argentina day, the next step on its calendar day (M1)', () => {
+    expect(dateCell('fechaCreacion', new Date('2026-12-03T02:10:00Z'))).toMatch(/^2 de dic/);
+    expect(dateCell('fechaUltimoContacto', new Date('2026-12-03T02:10:00Z'))).toMatch(/^2 de dic/);
+    expect(dateCell('fechaProximaAccion', new Date('2026-12-03T00:00:00Z'))).toMatch(/^3 de dic/);
+  });
+});
+

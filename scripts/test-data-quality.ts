@@ -26,6 +26,19 @@ try{
  assert.equal((await get(new Request('http://localhost/_api/data_quality'))).status,401);
  // The app module imports Phase-5 userscript code, so the removed routes are checked in its source instead of through app.request.
  {const routes=await readFile('src/server/app.ts','utf8');for(const path of ['/_api/leads_import','/_api/leads_ingest'])assert(!routes.includes("'"+path+"'"),path+' must stay removed');}
+ // Smoke 3 m11: merging moves the source's pending tasks to the responsible of the business that remains; an admin's own task stays hers.
+ {const other=await db.insertInto('users').values({email:`quality-other-${stamp}@example.com`,displayName:'Quality other',role:'user'}).returningAll().executeTakeFirstOrThrow();await db.insertInto('userPasswords').values({userId:other.id,passwordHash:'test-only'}).execute();
+  const source=await db.insertInto('crmAccounts').values({nombre:'Task merge source '+stamp,assignedUserEmail:other.email}).returningAll().executeTakeFirstOrThrow(),destination=await db.insertInto('crmAccounts').values({nombre:'Task merge destination '+stamp,assignedUserEmail:user.user.email}).returningAll().executeTakeFirstOrThrow();
+  const task=async(title:string,assignedUserEmail:string,status='pending')=>String((await db.insertInto('crmTasks').values({accountId:String(source.id),title,typeId:'followup',assignedUserEmail,dueDate:'2027-09-01' as never,status,completedAt:status==='completed'?new Date():null} as never).returning('id').executeTakeFirstOrThrow()).id);
+  const sellerTask=await task('Seller pending '+stamp,other.email),adminTask=await task('Admin pending '+stamp,admin.user.email),doneTask=await task('Seller done '+stamp,other.email,'completed');
+  const preview=await mutation<MergePreview>({action:'merge_preview',sourceId:String(source.id),destinationId:String(destination.id)});
+  await mutation({action:'merge_confirm',sourceId:String(source.id),destinationId:String(destination.id),token:preview.token,selections:Object.fromEntries(businessFields.map(f=>[f,'destination'])),reason:'Mismo negocio revisado',confirm:true});
+  const owners=Object.fromEntries((await db.selectFrom('crmTasks').select(['id','assignedUserEmail','accountId']).where('id','in',[sellerTask,adminTask,doneTask]).execute()).map(row=>[String(row.id),row]));
+  assert.equal(owners[sellerTask]!.assignedUserEmail,user.user.email,'A pending seller task follows the remaining responsible');
+  assert.equal(owners[adminTask]!.assignedUserEmail,admin.user.email,'An admin keeps her own task');
+  assert.equal(owners[doneTask]!.assignedUserEmail,other.email,'Completed tasks keep their history');
+  for(const id of [sellerTask,adminTask,doneTask])assert.equal(String(owners[id]!.accountId),String(destination.id));
+ }
  // Linked business merge semantics and review-token membership freshness.
  {const fx=await grouped([{nombre:'Group source '+stamp,assignedUserEmail:user.user.email},{nombre:'Group peer '+stamp,assignedUserEmail:user.user.email}]),dest=await db.insertInto('crmAccounts').values({nombre:'Group destination '+stamp,assignedUserEmail:user.user.email}).returningAll().executeTakeFirstOrThrow();
   let preview=await mutation<MergePreview>({action:'merge_preview',sourceId:String(fx.rows[0]!.id),destinationId:String(dest.id)});assert(preview.sellerGroup?.destinationTakesSourcePlace);assert.equal(preview.sellerGroup.members.length,2);

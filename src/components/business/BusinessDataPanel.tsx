@@ -4,7 +4,7 @@ import { BadgeCheck, ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '../Button';
 import { CrmTag } from '../BusinessStatusChip';
 import type { CommercialDetail, Contact } from '../../endpoints/commercial.schema';
-import { formatDate } from '../../helpers/crmDates';
+import { formatDay } from '../../helpers/crmDates';
 import { mainPersonLabel } from '../../helpers/businessRecord';
 import { VOCAB } from '../../content/vocabulary';
 import { normalizeInstagramProfile } from '../../helpers/dataNormalization';
@@ -53,10 +53,10 @@ export function BusinessDataPanel({ detail, actions, compact = false }: { detail
       <dt>Rubro</dt><dd className={verticals.length ? undefined : styles.muted}>{verticals.length ? verticals.join(', ') : '—'}</dd>
     </dl>
     <p className={styles.subhead}>Links</p>
-    {links.length ? <dl className={styles.kv}>{links.map(link => <React.Fragment key={link.key}><dt>{link.label}</dt><dd><a href={link.href} target="_blank" rel="noreferrer">{link.text}</a></dd></React.Fragment>)}</dl> : <p className={styles.muted}>Sin links cargados.</p>}
+    {links.length ? <dl className={styles.kv}>{links.map(link => <React.Fragment key={link.key}><dt>{link.label}</dt><dd className={styles.linkValue}><a href={link.href} target="_blank" rel="noreferrer" title={link.text}>{link.text}</a></dd></React.Fragment>)}</dl> : <p className={styles.muted}>Sin links cargados.</p>}
     <div className={styles.divider}/>
     <div className={styles.verifiedRow}>{account.verified
-      ? <span className={styles.verified}><BadgeCheck size={17} aria-hidden="true"/>{VOCAB.verified}{account.verifiedAt ? ` desde el ${formatDate(account.verifiedAt)}` : ''}</span>
+      ? <span className={styles.verified}><BadgeCheck size={17} aria-hidden="true"/>{VOCAB.verified}{account.verifiedAt ? ` desde el ${formatDay(account.verifiedAt)}` : ''}</span>
       : <><CrmTag tone="unverified">{VOCAB.unverified}</CrmTag>{editable && <Button size="sm" variant="outline" disabled={actions.verifying} disabledReason="Estamos guardando." onClick={actions.onVerify}>{actions.verifying ? 'Guardando…' : 'Marcar como verificado'}</Button>}</>}
     </div>
     <div className={styles.divider}/>
@@ -80,6 +80,6 @@ export function ResponsibleCard({ detail, compact = false }: { detail: Commercia
   return <section className={compact ? styles.panelCompact : styles.card} aria-label="Responsable">
     {!compact && <div className={styles.cardHead}><h2>Responsable</h2></div>}
     <div className={styles.responsible}><span className={styles.avatar} aria-hidden="true">{(name ?? '?').slice(0, 1).toUpperCase()}</span>
-      <div><b>{name ?? (detail.account.responsibleIsAdmin ? 'El admin' : detail.account.hasResponsible ? 'Otro vendedor' : 'Sin responsable')}</b>{detail.account.assignedSince && <small>Desde el {formatDate(detail.account.assignedSince)}</small>}</div></div>
+      <div><b>{name ?? (detail.account.responsibleIsAdmin ? 'El admin' : detail.account.hasResponsible ? 'Otro vendedor' : 'Sin responsable')}</b>{detail.account.assignedSince && <small>Desde el {formatDay(detail.account.assignedSince)}</small>}</div></div>
   </section>;
 }

@@ -11,7 +11,7 @@ vi.mock('../../endpoints/commercial.schema', async original => ({ ...await origi
 vi.mock('../../endpoints/work.schema', async original => ({ ...await original<typeof import('../../endpoints/work.schema')>(), getWork: api.work }));
 vi.mock('../../helpers/useAuth', () => ({ useAuth: () => ({ authState: { type: 'authenticated', user: { id: 3, email: 'seller@example.com', role: api.role, displayName: 'Ana' } } }) }));
 vi.mock('./BusinessTimeline', () => ({ BusinessTimeline: () => <div>Historia cargada</div>, dncSince: () => null }));
-vi.mock('../BusinessContactDialog', () => ({ BusinessContactDialog: ({ initialChannel }: { initialChannel?: string }) => <div role="dialog">Mensaje por {initialChannel}</div> }));
+vi.mock('../BusinessContactDialog', () => ({ BusinessContactDialog: ({ initialChannel }: { initialChannel?: string }) => { const [typed, setTyped] = React.useState(''); return <div role="dialog">Mensaje por {initialChannel}<input aria-label="Destinatario elegido" value={typed} onChange={event => setTyped(event.target.value)}/></div>; } }));
 vi.mock('./RegisterCommunicationDialog', async original => ({ ...await original<typeof import('./RegisterCommunicationDialog')>(), RegisterCommunicationDialog: ({ openedFrom }: { openedFrom: string }) => <div role="dialog">Registrar desde {openedFrom}</div> }));
 vi.mock('../CommercialEditor', () => ({ CommercialEditor: () => <div role="dialog">editor</div> }));
 import { BusinessRecord } from './BusinessRecord';
@@ -83,11 +83,23 @@ describe('BusinessRecord (desktop)', () => {
     expect((screen.getByRole('button', { name: 'Agregar nota' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('locks «Agregar nota» when the server says notes are off (archived or someone else\'s)', async () => {
-    api.detail.mockResolvedValue({ ...detail({ archivedAt: '2026-11-01T00:00:00Z' }), canModify: false, canEditContactData: false, canAddNote: false });
+  it('locks «Agregar nota» when the server says notes are off (someone else\'s)', async () => {
+    api.detail.mockResolvedValue({ ...detail(), canModify: false, canEditContactData: false, canAddNote: false });
     show();
     expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Agregar nota' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('explains a seller\'s archived business and hides the actions that cannot work (smoke 3 m5)', async () => {
+    api.detail.mockResolvedValue({ ...detail({ archivedAt: '2026-11-01T00:00:00Z' }), canModify: false, canEditContactData: false, canAddNote: false });
+    show();
+    expect(await screen.findByRole('heading', { name: /Hotel Sol/ })).toBeTruthy();
+    expect(screen.getByText('Este negocio está archivado. Pedile al admin que lo reactive.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Agregar nota' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'WhatsApp' })).toBeNull();
+    const more = screen.queryByRole('button', { name: 'Más acciones' });
+    if (more) { fireEvent.pointerDown(more); fireEvent.click(more); }
+    expect(screen.queryByText('Derivar al admin')).toBeNull();
   });
 
   it('never offers the admin referral actions to a seller who asked for help', async () => {
@@ -167,3 +179,22 @@ describe('BusinessRecord (phone)', () => {
     expect(document.querySelectorAll('[aria-hidden="true"][inert]').length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('BusinessRecord layout change (smoke 3 m8)', () => {
+  it('keeps an open composer and what was chosen in it when the window crosses the phone breakpoint', async () => {
+    // Arrange
+    const listeners: ((event: { matches: boolean }) => void)[] = [];
+    window.matchMedia = vi.fn().mockImplementation(query => ({ get matches() { return api.phone && query.includes('max-width'); }, media: query,
+      addEventListener: (_: string, listener: (event: { matches: boolean }) => void) => listeners.push(listener), removeEventListener() {}, addListener: (listener: (event: { matches: boolean }) => void) => listeners.push(listener), removeListener() {} }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'WhatsApp' }));
+    fireEvent.change(await screen.findByLabelText('Destinatario elegido'), { target: { value: 'Carlos' } });
+    // Act
+    api.phone = true;
+    listeners.forEach(listener => listener({ matches: true }));
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).toBeTruthy());
+    expect((screen.getByLabelText('Destinatario elegido') as HTMLInputElement).value).toBe('Carlos');
+  });
+});
+

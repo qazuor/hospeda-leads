@@ -6,7 +6,7 @@ export const schema=z.object({kind:z.enum(['archived','deleted']),q:z.string().t
 /** Query of the list. */
 export type InputType=z.input<typeof schema>;
 /** One removed business. */
-export type RemovedBusiness={id:string;code:string;nombre:string;ciudad:string|null;archivedAt:Date|null;deletedAt:Date|null;deletedByEmail:string|null;deletionReason:string|null;contactCount:number};
+export type RemovedBusiness={id:string;code:string;nombre:string;ciudad:string|null;archivedAt:Date|null;deletedAt:Date|null;deletedByEmail:string|null;/** Smoke 3 C5: display name of who trashed it (the page shows it instead of the email). */deletedByName:string|null;deletionReason:string|null;contactCount:number};
 /** GET response. */
 export type OutputType={rows:RemovedBusiness[];total:number};
 /** Page size of the list. */

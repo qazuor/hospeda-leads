@@ -33,7 +33,7 @@ export const commercialMutation=z.discriminatedUnion("action",[
     perfilAirbnb:optionalText,perfilBooking:optionalText,perfilTurismoEntreRios:optionalText,perfilMercadoLibre:optionalText,
     /** «Otros links»: HTTP(S) URLs, one per line (the stored `verification_urls` format). */verificationUrls:otherLinks,
     /** Admin only. A new business created by a seller is always hers. */assignedUserEmail:email,
-    /** Admin only: create although a similar business blocks it. */confirmDuplicate:z.boolean().optional()}).strict(),
+    /** Admin only: create, or save an edit (smoke 3 M2), although a similar business blocks it. */confirmDuplicate:z.boolean().optional()}).strict(),
   z.object({action:z.literal('account_link'),accountIds:z.array(id).min(2).max(10),sellerEmail:z.string().trim().email().max(320).optional(),note:z.string().trim().max(500).optional()}).strict(),
   z.object({action:z.literal('account_unlink'),accountId:id,reason:z.string().trim().max(1000).optional()}).strict(),
   z.object({action:z.literal("account_trash"),accountIds:z.array(id).min(1).max(1000),deleted:z.boolean(),reason:z.string().trim().min(3).max(1000)}).strict(),
@@ -64,15 +64,15 @@ export type BusinessTask={id:string;title:string;dueDate:string;dueAt:Date|null;
 export type CommercialDetail={
   account:Account;contacts:Contact[];sellerGroup:SellerGroup|null;
   /** Active users for the responsible picker and «Registrar la venta» (admins only; empty for sellers). */users:{email:string;displayName:string;role:'admin'|'user'}[];
-  nextTasks:BusinessTask[];pendingSale:{id:string;soldAt:Date;sellerName:string|null;previousStatus:BusinessStatus}|null;
+  nextTasks:BusinessTask[];/** Smoke 3 m6: the requested id was merged into this business. */mergedFrom?:{id:string;code:string}|null;pendingSale:{id:string;soldAt:Date;sellerName:string|null;previousStatus:BusinessStatus;/** Smoke 3 m1: the viewer is the seller the sale counts for. */mine?:boolean;/** Smoke 3 m1: the viewer marked it. */markedByMe?:boolean}|null;
   pendingReport:{id:string;createdAt:Date;reporterName:string|null}|null;canEditContactData:boolean;canModify:boolean;
   /** Owner decision N15: «Agregar nota» is open on No contactar too (a note is not a contact). */
   canAddNote:boolean;
 };
 /** POST response. `duplicates` only with a 409 `DUPLICATE_BLOCKED`. */
 export type CommercialResult={id:string;created?:boolean};
-/** Body of a 409 `DUPLICATE_BLOCKED`. */
-export type DuplicateBlockedError={error:string;code:'DUPLICATE_BLOCKED';candidates:SimilarCandidate[];requestable:boolean};
+/** Body of a 409 `DUPLICATE_BLOCKED`. `confirmable`: a record edit an admin may save anyway with `confirmDuplicate` (smoke 3 M2). */
+export type DuplicateBlockedError={error:string;code:'DUPLICATE_BLOCKED';candidates:SimilarCandidate[];requestable:boolean;confirmable?:boolean};
 
 /** Loads the detail of a business. */
 export const getCommercialDetail=(accountId:string,init:RequestInit={})=>apiJson<CommercialDetail>("/_api/commercial?"+new URLSearchParams({accountId}),init,{fallback:"No se pudo cargar el negocio."});

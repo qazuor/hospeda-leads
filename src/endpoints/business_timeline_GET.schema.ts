@@ -36,6 +36,12 @@ export type TimelineItem=Base&(
  |{kind:'data_updated';fields:string[];actorName:string|null}
  |{kind:'task_created';taskId:string;title:string;dueDate:string;taskKind:string}
  |{kind:'task_postponed';taskId:string;title:string;fromDate:string;toDate:string;reasonCode:string;reasonText:string|null}
+ /** Smoke 3 m5: archived / unarchived, with the reason. */
+ |{kind:'archived';archived:boolean;reason:string|null;actorName:string|null;byAdmin:boolean}
+ /** Smoke 3 m5: a task the CRM or a person cancelled; `reason` is the result written on it. */
+ |{kind:'task_cancelled';taskId:string;title:string;reason:string|null}
+ /** Smoke 3 C11: WhatsApp or Instagram opened from the CRM; an attempt whose send was not confirmed, never a contact. */
+ |{kind:'channel_opened';channel:string;actorName:string|null}
 );
 /** Response: newest first; `nextCursor` loads the next page. */
 export type OutputType={items:TimelineItem[];nextCursor:string|null};

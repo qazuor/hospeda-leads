@@ -6,7 +6,7 @@ import {getServerUserSession} from "../helpers/getServerUserSession";
 import {parseBody} from '../helpers/parseBody';
 import {setWorkActor} from "../helpers/workAudit";
 import {assertActiveAssignee} from '../helpers/activeAssignee';
-import {CrmForbidden,assertAccountNoteWritable,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
+import {CrmForbidden,isOwnBusiness,assertAccountNoteWritable,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
 import {canonicalInstagramProfile,INSTAGRAM_PROFILE_INVALID} from '../helpers/instagramChat';
 import {accountExtraFields} from '../helpers/dataNormalization';
 import {acceptedInvitation} from '../helpers/operationalUsersSql';
@@ -17,7 +17,8 @@ import {accountFamily,resolveAccount} from '../helpers/accountIdentity';
 import {cancelPendingTasksForDnc} from '../helpers/recontactTask';
 import {businessCode,cancelTasksOfKinds,dayText,effectiveOwnerEmail,setStateChangeOrigin,trashBusinessCleanup,restoreBusinessTasks,type AccountRow} from '../helpers/businessWorkflow';
 import {endReferral,referBusiness,switchReferralMode} from '../helpers/businessReferral';
-import {findSimilarBusinesses} from '../helpers/businessDuplicates';
+import {saleMarkerEmailSql} from '../helpers/saleMarker';
+import {editDuplicateBlock,findSimilarBusinesses} from '../helpers/businessDuplicates';
 import {localDay} from '../helpers/workDates';
 import {WorkflowError,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 import {findNewDncBlocker,findDncPhoneBusinessesForPeople,DNC_DUPLICATE_MESSAGE} from './business_duplicate_check';
@@ -40,20 +41,33 @@ export function withVisibleEmails<T extends {assignedUserEmail:string|null;refer
  return {...account,assignedUserEmail:own(account.assignedUserEmail),referredOriginalOwnerEmail:own(account.referredOriginalOwnerEmail),verifiedByEmail:own(account.verifiedByEmail),deletedByEmail:own(account.deletedByEmail)};
 }
 
+/**
+ * Smoke 3 m4/m7: what the seller's no-access screen needs about a business that is not hers. `responsibleIsAdmin` (never the admin's
+ * name), `handedOverByMe` (she passed it to the admin) and `requestPending` (she already asked for it). No other person is named.
+ */
+export async function sellerAccessFacts({account,user}:{account:AccountRow;user:{email:string}}):Promise<{responsibleIsAdmin:boolean;handedOverByMe:boolean;requestPending:boolean}> {
+  const [responsible,pending]=await Promise.all([
+    account.assignedUserEmail?db.selectFrom('users').select('role').where(sql<boolean>`lower(email)=lower(${account.assignedUserEmail})`).executeTakeFirst():Promise.resolve(undefined),
+    db.selectFrom('crmBusinessRequests').select('id').where('accountId','=',String(account.id)).where('requesterEmail','=',user.email).where('status','=','pending').executeTakeFirst(),
+  ]);
+  const me=user.email.toLowerCase();
+  return {responsibleIsAdmin:responsible?.role==='admin',handedOverByMe:!!account.referredToLeandro&&account.referralMode==='handover'&&(account.referredOriginalOwnerEmail??'').toLowerCase()===me,requestPending:!!pending};
+}
+
 export async function get(request:Request){
   try{
     const {user}=await getServerUserSession(request);
     const input=commercialQuery.parse(queryParams(request));
     const accountId=await resolveAccount(db,input.accountId);
     const account=await db.selectFrom("crmAccounts").selectAll().where("id","=",accountId).executeTakeFirstOrThrow();
-    assertBusinessVisible(user,account);
+    assertBusinessVisible(user,account,user.role==='admin'||account.deletedAt||isOwnBusiness(user,account)?{}:await sellerAccessFacts({account,user}));
     const today=localDay();
     const [contacts,classifications,groups,tasks,pendingSale,pendingReport,assigned,users]=await Promise.all([
       db.selectFrom("crmContacts").selectAll().where("deletedAt","is",null).where("accountId","=",accountId).orderBy("isPrimary","desc").orderBy("name").execute(),
       db.selectFrom('crmAccountClassifications as c').leftJoin('crmVerticals as v','v.name','c.tipo').select(['c.tipo','c.subtipo']).where('c.accountId','=',accountId).orderBy('v.sortOrder').orderBy('c.tipo').orderBy(sql`c.subtipo nulls first`).orderBy('c.id').execute(),
       loadSellerGroups({trx:db,accountIds:[accountId]}),
       db.selectFrom('crmTasks').select(['id','title','dueDate','dueAt','kind','origin','assignedUserEmail']).where('accountId','in',await accountFamily(db,accountId)).where('status','=','pending').where('deletedAt','is',null).orderBy('dueDate').orderBy(sql`due_at NULLS LAST`).orderBy('id').limit(50).execute(),
-      db.selectFrom('crmAccountSales').select(['id','soldAt','sellerEmail','previousStatus']).where('accountId','=',accountId).where('status','=','pending').executeTakeFirst(),
+      db.selectFrom('crmAccountSales as s').select(['s.id','s.soldAt','s.sellerEmail','s.previousStatus']).select(saleMarkerEmailSql().as('markedByEmail')).where('s.accountId','=',accountId).where('s.status','=','pending').executeTakeFirst(),
       db.selectFrom('crmAccountReports').select(['id','createdAt','reporterEmail']).where('accountId','=',accountId).where('status','=','pending').orderBy('id').executeTakeFirst(),
       sql<{at:Date}>`SELECT created_at AS at FROM crm_commercial_journal WHERE account_id=${accountId} AND action='account_updated' AND jsonb_typeof(metadata->'after')='object'
         AND coalesce(metadata->'before'->>'assignedUserEmail','') IS DISTINCT FROM coalesce(metadata->'after'->>'assignedUserEmail','') ORDER BY id DESC LIMIT 1`.execute(db),
@@ -73,7 +87,8 @@ export async function get(request:Request){
       contacts:contacts.map(c=>({...c,dncPhoneBusinesses:dncPhones.get(String(c.id))??[]})),
       sellerGroup:group?{id:group.groupId,state:groupSellerState({members:group.members}).state,members:group.members.map(m=>{const open=can(()=>assertBusinessVisible(user,m));return {id:m.id,code:businessCode(m.id),name:open?m.nombre:'negocio de otro vendedor',city:open?m.ciudad:null,status:open?m.status:null,archived:!!m.archivedAt,deleted:!!m.deletedAt,merged:!!m.mergedIntoId,canOpen:open};})}:null,
       users,nextTasks,
-      pendingSale:pendingSale?{id:String(pendingSale.id),soldAt:pendingSale.soldAt,sellerName:nameOf(pendingSale.sellerEmail),previousStatus:pendingSale.previousStatus}:null,
+      /** Smoke 3 m6: the URL id was merged into this business; the record moves to the target and says so. */mergedFrom:accountId!==input.accountId?{id:input.accountId,code:businessCode(input.accountId)}:null,
+      pendingSale:pendingSale?{id:String(pendingSale.id),soldAt:pendingSale.soldAt,sellerName:nameOf(pendingSale.sellerEmail),previousStatus:pendingSale.previousStatus,mine:(pendingSale.sellerEmail??'').toLowerCase()===user.email.toLowerCase(),markedByMe:!pendingSale.markedByEmail||pendingSale.markedByEmail.toLowerCase()===user.email.toLowerCase()}:null,
       pendingReport:pendingReport?{id:String(pendingReport.id),createdAt:pendingReport.createdAt,reporterName:nameOf(pendingReport.reporterEmail)}:null,
       canEditContactData:writable,canModify:writable,canAddNote:can(()=>assertAccountNoteWritable(user,account)),
     };
@@ -143,6 +158,14 @@ async function editAccount(trx:Trx,user:Actor,input:AccountSave&{id:string}):Pro
   checkEmail(fields.email,existing.email);
   const pick=(key:'ciudad'|'telefono'|'email'|'whatsapp'|'perfilInstagram')=>fields[key]===undefined?existing[key]:fields[key]??null;
   if(await findNewDncBlocker(trx,{after:{nombre:input.nombre,ciudad:pick('ciudad'),telefono:pick('telefono'),email:pick('email'),whatsapp:pick('whatsapp'),perfilInstagram:pick('perfilInstagram')},before:existing,excludeId:input.id}))throw new WorkflowError(DNC_DUPLICATE_MESSAGE,409,'DO_NOT_CONTACT');
+  // Smoke 3 M2: a changed phone, WhatsApp, email or Instagram equal to another live business is checked like on creation.
+  const changed=(key:'telefono'|'email'|'whatsapp'|'perfilInstagram')=>{const next=pick(key)?.trim()||null;return next&&next!==(existing[key]?.trim()||null)?next:null;};
+  const probe={phones:[changed('telefono'),changed('whatsapp')],email:changed('email'),instagram:changed('perfilInstagram')};
+  if(probe.phones.some(Boolean)||probe.email||probe.instagram){
+    const {candidates}=await findSimilarBusinesses(trx,{...probe,city:pick('ciudad'),actor:user});
+    const dup=editDuplicateBlock({candidates,accountId:input.id,admin:user.role==='admin'});
+    if(dup.blocked&&!(user.role==='admin'&&input.confirmDuplicate))throw new WorkflowError(dup.blockReason!,409,'DUPLICATE_BLOCKED',{candidates:dup.candidates,requestable:false,confirmable:user.role==='admin'});
+  }
   await trx.updateTable('crmAccounts').set({...fields,nombre:input.nombre,updatedAt:new Date()}).where('id','=',input.id).execute();
   const current=await trx.selectFrom('crmAccountClassifications').select(['tipo','subtipo']).where('accountId','=',input.id).orderBy('id').execute();
   const pairs=nextClassifications(input,current);

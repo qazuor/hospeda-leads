@@ -75,6 +75,7 @@ async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise
  if(input.filter==='general')filtered=filtered.where('t.accountId','is',null);
  if(input.filter==='with_business')filtered=filtered.where('t.accountId','is not',null);
  const select=filtered.leftJoin('users as u','u.email','t.assignedUserEmail').selectAll('t').select(['a.nombre as accountName','a.ciudad as city','a.noAnswerStreak','u.displayName as assigneeName','u.role as assigneeRole',
+  sql<boolean>`(a.id IS NOT NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL AND (${user.role==='admin'} OR a.assigned_user_email=${user.email}))`.as('canOpenAccount'),
   sql<string>`(t.created_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date::text`.as('createdDay'),
   sql<string>`(SELECT count(*) FROM crm_task_postponements p WHERE p.task_id=t.id)`.as('postponedCount')]);
  let rows,total=0,page=input.page,pageSize=LIST_PAGE_SIZE,extra:Partial<WorkData>={};
@@ -92,7 +93,7 @@ async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise
   return {id:String(row.id),accountId,accountCode:accountId?businessCode(accountId):null,accountName:row.accountName??null,city:row.city??null,title:row.title,description:row.description,typeId:row.typeId,
    dueDate,dueAt:row.dueAt,status:row.status,kind:row.kind,origin:row.origin,fromAdmin:row.origin==='admin',automatic:row.origin==='automatic',
    context:taskContext({kind:row.kind,noAnswerStreak:row.noAnswerStreak??0,createdDay:row.createdDay}),bucket:row.status==='pending'?taskBucketFor({dueDate,dueAt:row.dueAt,today,now}):null,
-   ...assigneeFields({viewer:user,email:row.assignedUserEmail,name:row.assigneeName??null,role:row.assigneeRole??null}),completedAt:row.completedAt,result:row.result,updatedAt:row.updatedAt,postponedCount:Number(row.postponedCount)};
+   ...assigneeFields({viewer:user,email:row.assignedUserEmail,name:row.assigneeName??null,role:row.assigneeRole??null}),completedAt:row.completedAt,result:row.result,updatedAt:row.updatedAt,postponedCount:Number(row.postponedCount),canOpenAccount:!!row.canOpenAccount};
  });
  const [types,assignableUsers]=await Promise.all([
   db.selectFrom('crmWorkTypes').selectAll().orderBy('name').execute(),
