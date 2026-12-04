@@ -1,5 +1,26 @@
 # Decisiones estables del CRM
 
+## Spec 112 — MCP de escritura acotada para administradores — 03/12/2026
+
+Detalle en `docs/crm-roadmap/112-mcp-escritura-admin.md` y operación en `docs/crm-mcp.md`.
+
+- **D1. Solo admin.** El mismo control que la lectura: admin activo en `authorized_emails`, revalidado en cada request y dentro de la transacción de cada escritura. Sin vendedores.
+- **D2. Cliente ChatGPT, ya conectado.** El propietario vuelve a vincular una vez al agregar `crm.write`.
+- **D3. Fase 1 con cuatro herramientas:** `crm_create_business`, `crm_update_business`, `crm_reassign_business`, `crm_save_contact`. Tareas, comunicación, estado del negocio y «Verificado» quedan para una fase 2 que se propone aparte.
+- **D4. Se reusa la lógica de dominio de la app** (`createAccount`, `editAccount`, `saveContact`, `updateBusinessFields`) como el admin autenticado y sobre la conexión principal. Sin rol escritor ni SQL de negocio duplicado. Las lecturas no cambian.
+- **D5. Scope `crm.write` con consentimiento propio y flag `CRM_MCP_WRITE_ENABLED`, apagado por defecto.** Con flag apagado o sin scope, las herramientas no se listan y una llamada responde `MCP_WRITE_DISABLED` o `MCP_SCOPE_MISSING`.
+- **D6. Duplicados.** Si hay coincidencia no se escribe nada y se devuelven las coincidencias (H-número y canal). Se reintenta con `confirmDuplicate:true` y `confirmedMatchIds` atado a las coincidencias mostradas; si aparece un bloqueo nuevo, vuelve `DUPLICATE_MATCH`. Una coincidencia «No contactar» no se puede confirmar.
+- **D7. Aprobación en cada llamada.** Anotaciones `readOnlyHint:false` (y `destructiveHint`/`idempotentHint` según corresponda). Ratifica la decisión del 09/11/2026: las escrituras MCP requieren confirmación explícita y nunca envían mensajes.
+- **D8. Journal atribuido al admin y marcado `via:'mcp'` en `metadata`** (sin migración), mostrado en Historia como «vía asistente».
+- **D9. Configuración → ChatGPT (MCP) muestra si la escritura está habilitada;** se actualizan `docs/crm-mcp.md` y `.env.example`.
+- **Nunca en el MCP:** papelera, archivar, fusionar, marcar o quitar «No contactar», confirmar o rechazar ventas, enviar mensajes o abrir canales.
+- **Decisión del propietario 1 (03/12/2026): «No contactar» más estricto que la app.** En el MCP una edición o una persona cuyo teléfono (en cualquier formato), WhatsApp, Instagram o email coincide con un negocio «No contactar» se bloquea siempre (`DUPLICATE_DO_NOT_CONTACT`), aunque en la app el admin pueda «Guardar igual» o seguir con «Entendido». Ese caso se resuelve desde la app.
+- **Decisión del propietario 2 (03/12/2026): escribir sobre un negocio «No contactar» o archivado está permitido,** igual que en la app. Corregir datos, agregar personas o cambiar el responsable no implica contacto.
+- **Decisión del propietario 3 (03/12/2026): el alta vía asistente nace «Verificado»,** como cuando la carga un admin en la app.
+- **Flag apagado quita `crm.write` de las credenciales.** Con `CRM_MCP_WRITE_ENABLED` apagado, cada refresh emite el access token y guarda la credencial rotada sin `crm.write`, y el POST de consentimiento rechaza `crm.write`. Al reencender el flag hace falta un consentimiento nuevo.
+- **Re-vinculación manual aceptada.** Sin `crm.write` las herramientas de escritura no se listan, así que ChatGPT no ofrece volver a vincular solo. El propietario lo hace una vez pidiendo `crm.read crm.write offline_access`.
+- Límite de 30 escrituras por admin cada 10 minutos, contado en memoria del proceso (una sola instancia en Coolify; si se escala hay que moverlo a la base).
+
 ## Spec 111 — decisiones del dueño N14, N15, N1, N2 y N16 — 02/12/2026
 
 - **N14. Tareas de un negocio.** Una tarea sobre un negocio solo puede ser para su responsable efectivo (el asignado y, si está derivado, también el dueño original) o para el admin que la crea. Las tareas generales (sin negocio) siguen pudiendo ir a cualquiera o a «Todos los vendedores». El servidor lo exige al crear, al asignar a varios y al reasignar (`/_api/work`, 400 `TASK_ASSIGNEE_NOT_RESPONSIBLE`); «Nueva tarea» del admin preselecciona al responsable, oculta «Todos los vendedores» y explica por qué. Las tareas viejas ya asignadas a otra persona no se reescriben.

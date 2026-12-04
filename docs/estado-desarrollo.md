@@ -1,3 +1,9 @@
+## Spec 112 — MCP de escritura para administradores — 03/12/2026
+
+Ramificada en cinco PR a `staging`. Mergeados: #400 (spec), #401 (bloque A, dominio: `editAccount` y `saveContact` exportados, `via` en el journal), #402 (bloque B, scope `crm.write`, flag `CRM_MCP_WRITE_ENABLED`, el refresh con flag apagado quita `crm.write`, el consentimiento rechaza `crm.write` si el flag se apagó, línea «Escritura» en Configuración → ChatGPT) y #403 (bloque D, Historia «vía asistente»). En revisión: #404 (bloque C, las cuatro herramientas de escritura). Este PR (bloque E) documenta todo en `docs/crm-mcp.md`, `.env.example` y `docs/decisiones.md`; describe el comportamiento del #404, que todavía no está mergeado.
+
+Nada de esto está en `main` ni en producción: con el flag sin definir el comportamiento es idéntico al actual. Esta tarea es solo documentación; no corrió código ni pruebas.
+
 ## Spec 111 — derivar en dos modos, reasignación con tareas, duplicados revisados y arreglos de revisión — 02/12/2026
 
 Sobre `fix/spec-111-smoke2` (`ac1001ca`), sin commit todavía. Migraciones nuevas: 077 (`crm_accounts.referral_mode`, las derivaciones existentes pasan a «Pedir ayuda» con el vendedor de responsable) y 078 (`crm_business_not_duplicates`).
