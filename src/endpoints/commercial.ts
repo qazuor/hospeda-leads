@@ -123,6 +123,8 @@ const sentFields=(input:AccountSave):Record<string,string|null>=>{
  */
 export async function createAccount(trx:Trx,user:Actor,input:AccountSave):Promise<CommercialResult> {
   if(input.requestKey){
+    // Two concurrent attempts with the same key: the second waits for the first to commit and then finds its journal row.
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${input.requestKey}))`.execute(trx);
     const previous=(await sql<{accountId:string;actorEmail:string|null}>`SELECT account_id,actor_email FROM crm_commercial_journal WHERE action='account_created' AND metadata->>'requestKey'=${input.requestKey} ORDER BY id LIMIT 1`.execute(trx)).rows[0];
     if(previous){if(previous.actorEmail!==user.email)throw new WorkflowError('Ese intento ya se usó para otro negocio.',409,'REQUEST_KEY_REUSED');return {id:String(previous.accountId),created:false};}
   }
