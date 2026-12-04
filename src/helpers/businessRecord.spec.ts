@@ -63,6 +63,18 @@ describe('timelineWhen',()=>{
 });
 
 describe('timelineLine',()=>{
+ it('marks assistant writes with «vía asistente», keeping hidden actor names hidden',()=>{
+  const line=(item:Record<string,unknown>)=>timelineLine({item:item as unknown as TimelineItem}).subtitle;
+  expect(line({kind:'business_created',actorName:'Ana',viaAssistant:true})).toBe('Ana · vía asistente');
+  expect(line({kind:'business_created',actorName:null,viaAssistant:true})).toBe('vía asistente');
+  expect(line({kind:'person',added:true,personName:null,actorName:null,viaAssistant:true})).toBe('vía asistente');
+  expect(line({kind:'data_updated',fields:['telefono'],actorName:'Ana',viaAssistant:true})).toBe('Ana · vía asistente');
+  expect(line({kind:'assignment',fromName:'Ana',toName:'Bea',viaAssistant:true})).toBe('Antes: Ana · vía asistente');
+  expect(line({kind:'assignment',fromName:null,toName:'Bea',viaAssistant:true})).toBe('vía asistente');
+  expect(line({kind:'business_created',actorName:'Ana',viaAssistant:false})).toBe('Ana');
+  expect(line({kind:'data_updated',fields:['telefono'],actorName:null})).toBeNull();
+  expect(line({kind:'assignment',fromName:'Ana',toName:'Bea'})).toBe('Antes: Ana');
+ });
  it('labels status changes by origin without naming the admin',()=>{
   expect(statusOriginLabel({origin:'automatic'})).toBe('Automático, al registrar la comunicación');
   expect(statusOriginLabel({origin:'seller',actorName:'Ana'})).toBe('Cambiado a mano por Ana');

@@ -72,7 +72,7 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
     WHEN j.action='account_updated' AND ${ASSIGNEE_BEFORE} IS NOT DISTINCT FROM ${ASSIGNEE_AFTER} THEN 'data_updated'
     ELSE 'assignment' END,
    j.created_at,j.actor_email,
-   jsonb_build_object('from',j.metadata->'before'->>'status','to',j.metadata->'after'->>'status','origin',j.metadata->>'origin','actorRole',j.metadata->>'actor_role','cause',j.metadata->>'cause',
+   jsonb_build_object('from',j.metadata->'before'->>'status','to',j.metadata->'after'->>'status','origin',j.metadata->>'origin','actorRole',j.metadata->>'actor_role','cause',j.metadata->>'cause','via',j.metadata->>'via',
     'verified',j.action='business_verified','doNotContact',(j.metadata->'after'->>'do_not_contact')::boolean,'referred',(j.metadata->'after'->>'referred_to_leandro')::boolean,'mode',j.metadata->'after'->>'referral_mode','previousMode',j.metadata->'before'->>'referral_mode',
     'fromEmail',${ASSIGNEE_BEFORE},'toEmail',${ASSIGNEE_AFTER},'added',j.action='contact_created','personName',j.metadata->'after'->>'name',
     'archived',j.action='account_archived','archiveReason',coalesce(j.metadata->'after'->>'reason',j.metadata->>'reason'),
@@ -109,7 +109,7 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  const personLabel=(email:unknown):string=>visibleName(email)??(byAdmin(email)?'el admin':'otro usuario');
  const text=(value:unknown)=>typeof value==='string'?value:null;
  const toItem=(row:Row):TimelineItem|null=>{
-  const base={id:row.key,at:row.at},d=row.data;
+  const base={id:row.key,at:row.at},d=row.data,viaAssistant=d.via==='mcp';
   switch(row.kind){
    case 'inbound':return {...base,kind:'inbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),fromName:text(d.fromName)};
    case 'outbound':return {...base,kind:'outbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),actorName:visibleName(row.actorEmail)};
@@ -124,10 +124,10 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    case 'verified':return {...base,kind:'verified',verified:d.verified===true,actorName:visibleName(row.actorEmail)};
    case 'dnc':return {...base,kind:'dnc',doNotContact:d.doNotContact===true,reason:text(d.cause)};
    case 'referral':return {...base,kind:'referral',referred:d.referred===true,mode:d.mode==='help'||d.mode==='handover'?d.mode:null,previousMode:d.previousMode==='help'||d.previousMode==='handover'?d.previousMode:null};
-   case 'business_created':return {...base,kind:'business_created',actorName:visibleName(row.actorEmail)};
-   case 'person':return {...base,kind:'person',added:d.added===true,personName:text(d.personName),actorName:visibleName(row.actorEmail)};
-   case 'data_updated':{const fields=changedBusinessDataFields({before:d.before,after:d.after});return fields.length?{...base,kind:'data_updated',fields,actorName:visibleName(row.actorEmail)}:null;}
-   case 'assignment':return {...base,kind:'assignment',fromName:d.fromEmail?personLabel(d.fromEmail):null,toName:d.toEmail?personLabel(d.toEmail):null};
+   case 'business_created':return {...base,kind:'business_created',actorName:visibleName(row.actorEmail),viaAssistant};
+   case 'person':return {...base,kind:'person',added:d.added===true,personName:text(d.personName),actorName:visibleName(row.actorEmail),viaAssistant};
+   case 'data_updated':{const fields=changedBusinessDataFields({before:d.before,after:d.after});return fields.length?{...base,kind:'data_updated',fields,actorName:visibleName(row.actorEmail),viaAssistant}:null;}
+   case 'assignment':return {...base,kind:'assignment',fromName:d.fromEmail?personLabel(d.fromEmail):null,toName:d.toEmail?personLabel(d.toEmail):null,viaAssistant};
    case 'archived':return {...base,kind:'archived',archived:d.archived===true,reason:text(d.archiveReason),actorName:visibleName(row.actorEmail),byAdmin:byAdmin(row.actorEmail)};
    case 'task_cancelled':return {...base,kind:'task_cancelled',taskId:text(d.taskId)??'',title:text(d.title)??'',reason:text(d.reason)};
    case 'channel_opened':return {...base,kind:'channel_opened',channel:text(d.channel)??'whatsapp',actorName:visibleName(row.actorEmail)};
