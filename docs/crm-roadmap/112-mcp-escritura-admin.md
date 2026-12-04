@@ -81,7 +81,7 @@ Verificado en la rama `docs/spec-112-mcp-escritura` (cortada de `origin/staging`
 ### Flujo de una llamada de escritura
 
 1. `routes.ts`: `access()` devuelve `{userId,scopes}`. `writeAllowed = config().writeEnabled && scopes.includes('crm.write')`.
-2. Si `writeAllowed`, se registran las cuatro herramientas con el wrapper `writeWrap`. Si no, no se registran. Antes del transport, un filtro mira el cuerpo JSON-RPC (objeto o lote): un `tools/call` a una de las cuatro herramientas recibe un resultado `isError:true` con `MCP_WRITE_DISABLED` (flag apagado) o `MCP_SCOPE_MISSING` (flag encendido, token sin scope). Este último lleva `_meta["mcp/www_authenticate"]` pidiendo `scope="crm.read crm.write"` para que ChatGPT ofrezca volver a vincular (spec 108, hallazgo 11). Así el error es claro aunque el SDK respondería «tool not found».
+2. Si `writeAllowed`, se registran las cuatro herramientas con el wrapper `writeWrap`. Si no, no se registran. Un filtro (`src/server/mcp/writeGate.ts`, `gateWriteCalls`) envuelve `transport.onmessage` después de `server.connect` y mira cada mensaje JSON-RPC (también los de un lote), sin leer el cuerpo HTTP crudo: un `tools/call` a una de las cuatro herramientas recibe un resultado `isError:true` con `MCP_WRITE_DISABLED` (flag apagado) o `MCP_SCOPE_MISSING` (flag encendido, token sin scope). Este último lleva `_meta["mcp/www_authenticate"]` pidiendo `scope="crm.read crm.write"` (con `error_description` en ASCII, RFC 6750 §3) para que ChatGPT ofrezca volver a vincular (spec 108, hallazgo 11). Así el error es claro aunque el SDK respondería «tool not found».
 3. `writeWrap` abre `db.transaction()` en la conexión principal y hace `SET LOCAL statement_timeout TO '10s'`. Carga el actor con `SELECT id,email,display_name,role FROM users JOIN authorized_emails … WHERE users.id=$1 AND role='admin' AND deactivated_at IS NULL AND active FOR SHARE`: si no está, devuelve `PERMISSION_DENIED`. Después hace `setWorkActor(trx,actor)`, valida la entrada con Zod, aplica la puerta del negocio (ver abajo), llama a la función de dominio con `{...actor,via:'mcp'}` y mapea el resultado.
 4. La puerta del negocio (solo en update, reassign y contact) bloquea el negocio con `lockAccounts`. Inexistente o en papelera → `NOT_FOUND`. Fusionado → `MERGED` con `mergedIntoId`: no se sigue al destino, igual que las lecturas (`readTools.ts:39`).
 
@@ -242,7 +242,7 @@ Todos a `staging`, con typecheck, tests enfocados y build en verde antes de abri
 2. El propietario define `CRM_MCP_WRITE_ENABLED=1` en Coolify y redeploya.
 3. El propietario vuelve a vincular ChatGPT pidiendo `crm.read crm.write offline_access` y acepta el consentimiento de escritura. Verifica el panel: escritura habilitada y token emitido.
 4. Smoke del propietario sobre un negocio de prueba creado por él: crear (y repetir para ver `DUPLICATE_MATCH`), editar un dato, agregar una persona y cambiar el responsable. Revisa Historia («vía asistente») y los logs, sin datos personales. El agente no escribe datos de producción en ningún paso.
-5. Rollback: `CRM_MCP_WRITE_ENABLED=0` (o sin definir) y redeploy. Las herramientas desaparecen y las lecturas siguen. Para cortar todo, `CRM_MCP_ENABLED=0` como en la spec 108.
+5. Rollback: `CRM_MCP_WRITE_ENABLED=0` (o sin definir) y redeploy. Las herramientas desaparecen y las lecturas siguen. Con el flag apagado, cada refresh emite el access token y la credencial rotada sin `crm.write`, y el POST de consentimiento rechaza `crm.write` (`invalid_request`). Por eso, al volver a encenderlo hace falta un consentimiento nuevo. Para cortar todo, `CRM_MCP_ENABLED=0` como en la spec 108.
 
 ## Riesgos
 
@@ -250,6 +250,8 @@ Todos a `staging`, con typecheck, tests enfocados y build en verde antes de abri
 - **Confirmación ciega de duplicados:** el modelo podría mandar `confirmDuplicate:true` sin preguntar. Mitigación: `confirmedMatchIds` atado a las coincidencias devueltas, y No contactar nunca confirmable.
 - **Divergencia con la app:** como se reusa el dominio, cualquier cambio de reglas en la app aplica también al MCP. Los tests de integración del MCP detectan regresiones de contrato.
 - **Rate limit en memoria:** no se comparte entre réplicas. Hoy hay una sola instancia; si se escala, hay que moverlo a la base.
+- **Re-vinculación manual (aceptado por el propietario):** sin `crm.write` las herramientas de escritura no se listan, así que ChatGPT no va a llegar solo a la llamada que devuelve `MCP_SCOPE_MISSING` con `_meta["mcp/www_authenticate"]` y no va a mostrar la re-vinculación automáticamente. El propietario vuelve a vincular una vez a mano pidiendo `crm.read crm.write offline_access`.
+- **Apagar el flag quita la escritura de las credenciales:** un refresh con el flag apagado guarda la credencial rotada sin `crm.write`. Al reencender el flag, la conexión sigue solo con lectura hasta un consentimiento nuevo.
 - **Token con escritura robado:** dura 1 h (access) y 30 días (refresh). Revocación: apagar el flag, o desvincular en ChatGPT (`/mcp/oauth/revoke`).
 
 ## Decisiones sobre las preguntas abiertas (propietario, 03/12/2026)

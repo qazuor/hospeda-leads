@@ -3,7 +3,7 @@ import {SignJWT,jwtVerify} from 'jose';
 import {sql} from 'kysely';
 import {db} from '../../helpers/db';
 import {getServerUserSession} from '../../helpers/getServerUserSession';
-import {type Config,scope} from './config';
+import {type Config,scope,writeScope} from './config';
 import {logLine} from '../observability';
 import {safeReceivedOrigin} from './safe';
 import {oauthPageHeaders} from './oauthPage';
@@ -11,21 +11,28 @@ export const hash=(s:string)=>createHash('sha256').update(s).digest('base64url')
 const random=()=>randomBytes(32).toString('base64url');
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
-const html=(c:Config,body:string,status=200)=>new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Acceso de lectura al CRM</title><body><main>'+body+'</main></body></html>',{status,headers:oauthPageHeaders({redirects:c.redirects})});
-export function authMetadata(c:Config){return {issuer:c.origin,authorization_endpoint:c.origin+'/mcp/oauth/authorize',token_endpoint:c.origin+'/mcp/oauth/token',revocation_endpoint:c.origin+'/mcp/oauth/revoke',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['client_secret_basic','client_secret_post'],code_challenge_methods_supported:['S256'],scopes_supported:[scope,'offline_access'],authorization_response_iss_parameter_supported:true};}
-export function resourceMetadata(c:Config){return {resource:c.resource,authorization_servers:[c.origin],scopes_supported:[scope],bearer_methods_supported:['header']};}
+const html=(c:Config,body:string,status=200,title='Acceso de lectura al CRM')=>new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+title+'</title><body><main>'+body+'</main></body></html>',{status,headers:oauthPageHeaders({redirects:c.redirects})});
+/** Resource scopes offered by this deployment: `crm.write` only while writing is enabled. */
+const readScopes=(c:Config)=>c.writeEnabled?[scope,writeScope]:[scope];
+/** Scope signed into an access token and returned by the token endpoint: the consented resource scopes, without `offline_access`. */
+export const accessScope=(consented:string)=>{const s=consented.split(' ');return [scope,writeScope].filter(x=>s.includes(x)).join(' ');};
+/** Stored credential scopes still grantable now: with the write flag off `crm.write` is dropped, so re-enabling the flag needs a new consent. */
+export const grantableScopes=(c:Config,stored:string)=>c.writeEnabled?stored:stored.split(' ').filter(s=>s!==writeScope).join(' ');
+export function authMetadata(c:Config){return {issuer:c.origin,authorization_endpoint:c.origin+'/mcp/oauth/authorize',token_endpoint:c.origin+'/mcp/oauth/token',revocation_endpoint:c.origin+'/mcp/oauth/revoke',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['client_secret_basic','client_secret_post'],code_challenge_methods_supported:['S256'],scopes_supported:[...readScopes(c),'offline_access'],authorization_response_iss_parameter_supported:true};}
+export function resourceMetadata(c:Config){return {resource:c.resource,authorization_servers:[c.origin],scopes_supported:readScopes(c),bearer_methods_supported:['header']};}
 async function sign(c:Config,data:Record<string,unknown>,seconds:number){return new SignJWT(data).setProtectedHeader({alg:'HS256'}).setIssuer(c.origin).setAudience(c.resource).setIssuedAt().setExpirationTime(Math.floor(Date.now()/1000)+seconds).sign(new TextEncoder().encode(c.tokenSecret));}
 async function verify(c:Config,token:string){return (await jwtVerify(token,new TextEncoder().encode(c.tokenSecret),{issuer:c.origin,audience:c.resource,algorithms:['HS256']})).payload;}
 async function admin(id:number){
  const user=await db.selectFrom('users').innerJoin('authorizedEmails','users.email','authorizedEmails.email').select('users.id').where('users.id','=',id).where('users.role','=','admin').where('users.deactivatedAt','is',null).where('authorizedEmails.active','=',true).executeTakeFirst();
  if(!user)throw Object.assign(new Error('Admin authorization revoked'),{code:'MCP_AUTH_REVOKED'});
 }
-export async function access(c:Config,token:string){let p;try{p=await verify(c,token);}catch{throw Object.assign(new Error('Invalid token'),{code:'MCP_AUTH_INVALID'});}if(p.kind!=='access'||p.scope!==scope||!Number.isSafeInteger(p.userId))throw Object.assign(new Error('Invalid token'),{code:'MCP_AUTH_INVALID'});await admin(p.userId as number);return p.userId as number;}
-function authorizeParams(c:Config,url:URL){
+/** Verifies an MCP access token and the live admin grant. Legacy tokens signed with the constant `crm.read` stay valid. */
+export async function access(c:Config,token:string):Promise<{userId:number;scopes:string[]}>{let p;try{p=await verify(c,token);}catch{throw Object.assign(new Error('Invalid token'),{code:'MCP_AUTH_INVALID'});}const scopes=typeof p.scope==='string'?p.scope.split(' '):[];if(p.kind!=='access'||!scopes.includes(scope)||!Number.isSafeInteger(p.userId))throw Object.assign(new Error('Invalid token'),{code:'MCP_AUTH_INVALID'});await admin(p.userId as number);return {userId:p.userId as number,scopes};}
+export function authorizeParams(c:Config,url:URL){
  const p=url.searchParams;
  if(p.get('client_id')!==c.clientId||!c.redirects.includes(p.get('redirect_uri')??'')||p.get('response_type')!=='code'||p.get('resource')!==c.resource||p.get('code_challenge_method')!=='S256'||!/^[-_a-zA-Z0-9]{43}$/.test(p.get('code_challenge')??''))throw new Error('Invalid authorization request');
  const scopes=(p.get('scope')??scope).split(' ');
- if(!scopes.includes(scope)||scopes.some(s=>![scope,'offline_access'].includes(s))||(p.get('state')??'').length>2048)throw new Error('Invalid scope/state');
+ if(!scopes.includes(scope)||scopes.some(s=>![...readScopes(c),'offline_access'].includes(s))||(p.get('state')??'').length>2048)throw new Error('Invalid scope/state');
  return {redirect:p.get('redirect_uri')!,challenge:p.get('code_challenge')!,scope:scopes.join(' '),state:p.get('state')??''};
 }
 function redirect(c:Config,p:{redirect:string;state:string},code?:string){const u=new URL(p.redirect);u.searchParams.set(code?'code':'error',code??'access_denied');u.searchParams.set('state',p.state);u.searchParams.set('iss',c.origin);return Response.redirect(u.toString(),303);}
@@ -37,11 +44,14 @@ export async function authorize(c:Config,request:Request){
   if(request.method==='GET'){
    const p=authorizeParams(c,new URL(request.url));
    const consent=await sign(c,{kind:'consent',userId:user.id,...p},300);
+   if(p.scope.split(' ').includes(writeScope))return html(c,`<h1>Autorizar lectura y escritura del CRM</h1><p>ChatGPT podrá consultar negocios, clasificaciones, datos de contacto y el historial comercial.</p><p>ChatGPT podrá crear y editar negocios y personas y cambiar responsables, con tu aprobación en cada caso. No podrá borrar, archivar, fusionar, cambiar «No contactar», confirmar ventas ni enviar mensajes.</p><form method="post"><input type="hidden" name="consent" value="${escape(consent)}"><button name="decision" value="allow">Autorizar lectura y escritura</button> <button name="decision" value="deny">Cancelar</button></form>`,200,'Acceso de lectura y escritura al CRM');
    return html(c,`<h1>Autorizar lectura del CRM</h1><p>ChatGPT podrá consultar negocios, clasificaciones, datos de contacto y el historial comercial. No podrá editar, fusionar, borrar ni enviar mensajes.</p><form method="post"><input type="hidden" name="consent" value="${escape(consent)}"><button name="decision" value="allow">Autorizar lectura</button> <button name="decision" value="deny">Cancelar</button></form>`);
   }
   if(request.headers.get('origin')!==c.origin){logLine('warn',{event:'mcp_rejected',code:'origin_not_allowed',method:'POST',path:'/mcp/oauth/authorize',received:safeReceivedOrigin(request.headers.get('origin')??'')});return json({error:'invalid_request'},400);}
   const form=await request.formData(),p=await verify(c,String(form.get('consent')??''));
   if(p.kind!=='consent'||p.userId!==user.id||!c.redirects.includes(String(p.redirect)))throw new Error('Invalid consent');
+  // The write flag may have been turned off between the consent page and this POST.
+  if(!c.writeEnabled&&String(p.scope).split(' ').includes(writeScope))throw new Error('Invalid consent');
   const target={redirect:String(p.redirect),state:String(p.state)};
   if(form.get('decision')!=='allow')return redirect(c,target);
   const code=random();
@@ -71,11 +81,11 @@ export async function token(c:Config,request:Request,database:typeof db=db){
    const allowed=await tx.selectFrom('users').innerJoin('authorizedEmails','users.email','authorizedEmails.email').select('users.id').where('users.id','=',row.userId).where('users.role','=','admin').where('users.deactivatedAt','is',null).where('authorizedEmails.active','=',true).executeTakeFirst();
    if(!allowed){logLine('warn',{event:'mcp_oauth_failure',code:'admin_denied',method:'POST',path:'/mcp/oauth/token'});return json({error:'invalid_grant'},400);}
    await sql`DELETE FROM crm_mcp_credentials WHERE hash=${hash(credential)}`.execute(tx);
-   const accessToken=await sign(c,{kind:'access',userId:row.userId,scope},3600);
+   const stored=grantableScopes(c,row.scopes),granted=accessScope(stored),accessToken=await sign(c,{kind:'access',userId:row.userId,scope:granted},3600);
    let refresh:string|undefined;
-   if(row.scopes.split(' ').includes('offline_access')){refresh=random();await sql`INSERT INTO crm_mcp_credentials(hash,kind,user_id,client_id,scopes,expires_at) VALUES(${hash(refresh)},'refresh',${row.userId},${c.clientId},${row.scopes},now()+interval '30 days')`.execute(tx);}
+   if(stored.split(' ').includes('offline_access')){refresh=random();await sql`INSERT INTO crm_mcp_credentials(hash,kind,user_id,client_id,scopes,expires_at) VALUES(${hash(refresh)},'refresh',${row.userId},${c.clientId},${stored},now()+interval '30 days')`.execute(tx);}
    await sql`INSERT INTO app_settings(key,value,updated_at) VALUES('crm_mcp_last_token_issued_at',now()::text,now()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`.execute(tx);
-   return json({access_token:accessToken,token_type:'Bearer',expires_in:3600,scope,...(refresh?{refresh_token:refresh}:{})});
+   return json({access_token:accessToken,token_type:'Bearer',expires_in:3600,scope:granted,...(refresh?{refresh_token:refresh}:{})});
   });
  }catch(error){if(error instanceof Error&&'code' in error&&(error as Error&{code:string}).code==='MCP_INVALID_CLIENT'){logLine('warn',{event:'mcp_oauth_failure',code:'invalid_client',method:'POST',path:'/mcp/oauth/token'});return json({error:'invalid_client'},401);}logLine('error',{event:'mcp_oauth_failure',code:'db_error',method:'POST',path:'/mcp/oauth/token'});return json({error:'server_error'},500);}
 }
