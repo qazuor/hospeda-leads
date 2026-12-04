@@ -63,10 +63,41 @@ const email='mcp-test-'+Date.now()+'@staff-secret.example';
  const exchanged=await exchange({grant_type:'authorization_code',code,redirect_uri:redirect,code_verifier:verifier});assert.equal(exchanged.status,200);const tokens=await exchanged.json();
  const issuedAfterCode=await sql`SELECT value FROM app_settings WHERE key='crm_mcp_last_token_issued_at'`;assert.ok(issuedAfterCode[0]?.value,'authorization_code exchange records last token issue time');
  assert.equal((await exchange({grant_type:'authorization_code',code,redirect_uri:redirect,code_verifier:verifier})).status,400);
- assert.equal(await access(config()!,tokens.access_token),u.id);
+ assert.equal(tokens.scope,'crm.read','token response keeps the read scope without offline_access');
+ assert.deepEqual(await access(config()!,tokens.access_token),{userId:u.id,scopes:['crm.read']});
+ const writeParams=new URLSearchParams(params);writeParams.set('scope','crm.read crm.write offline_access');assert.equal((await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).status,400,'crm.write is rejected while CRM_MCP_WRITE_ENABLED is unset');
  const client=new Client({name:'crm-test',version:'1'});
  const fetcher:typeof fetch=async(input,init)=>app.fetch(new Request(input,init));
  await client.connect(new StreamableHTTPClientTransport(new URL(resource),{fetch:fetcher,requestInit:{headers:{authorization:'Bearer '+tokens.access_token}}}));
+ const writeDisabled=await client.callTool({name:'crm_create_business',arguments:{}});assert.equal(writeDisabled.isError,true);assert.equal(JSON.parse((writeDisabled.content as Array<{text:string}>)[0]!.text).code,'MCP_WRITE_DISABLED');
+ process.env.CRM_MCP_WRITE_ENABLED='1';
+ try{
+  assert.equal((await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).status,200,'crm.write consent is offered with the flag on');
+  const scopeMissing=await client.callTool({name:'crm_create_business',arguments:{}});assert.equal(scopeMissing.isError,true);assert.equal(JSON.parse((scopeMissing.content as Array<{text:string}>)[0]!.text).code,'MCP_SCOPE_MISSING');assert.match(String((scopeMissing._meta?.['mcp/www_authenticate'] as string[]|undefined)?.[0]),/scope="crm\.read crm\.write"/);
+  assert.equal((await client.listTools()).tools.length,12,'a crm.read token sees only read tools with the flag on');
+  assert.equal((await call('/mcp')).headers.get('www-authenticate'),`Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="crm.read"`,'the 401 challenge keeps crm.read with the flag on');
+  // Full write consent: page → allow → code → token with crm.write → refresh keeps it while the flag is on.
+  const writeConsent=async()=>(await (await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).text()).match(/name="consent" value="([^"]+)"/)![1]!;
+  const writePage=await (await call('/mcp/oauth/authorize?'+writeParams,{headers:{cookie}})).text();assert.match(writePage,/crear y editar negocios/);
+  const writeApproved=await call('/mcp/oauth/authorize',{method:'POST',headers:{cookie,origin},body:new URLSearchParams({consent:await writeConsent(),decision:'allow'})});assert.equal(writeApproved.status,303);
+  const writeCode=new URL(writeApproved.headers.get('location')!).searchParams.get('code')!;
+  const writeTokens=await (await exchange({grant_type:'authorization_code',code:writeCode,redirect_uri:redirect,code_verifier:verifier})).json();assert.equal(writeTokens.scope,'crm.read crm.write');
+  assert.deepEqual(await access(config()!,writeTokens.access_token),{userId:u.id,scopes:['crm.read','crm.write']});
+  const writeClient=new Client({name:'crm-write-test',version:'1'});await writeClient.connect(new StreamableHTTPClientTransport(new URL(resource),{fetch:fetcher,requestInit:{headers:{authorization:'Bearer '+writeTokens.access_token}}}));
+  try{const names=(await writeClient.listTools()).tools.map(t=>t.name);assert.equal(names.length,16,'a crm.read crm.write token lists the 12 read and 4 write tools with the flag on');assert.ok(['crm_create_business','crm_update_business','crm_reassign_business','crm_save_contact'].every(n=>names.includes(n)));}finally{await writeClient.close();}
+  const writeStored=await sql`SELECT scopes FROM crm_mcp_credentials WHERE hash=${hash(writeTokens.refresh_token)}`;assert.equal(writeStored[0]?.scopes,'crm.read crm.write offline_access');
+  const keptWrite=await (await exchange({grant_type:'refresh_token',refresh_token:writeTokens.refresh_token})).json();assert.equal(keptWrite.scope,'crm.read crm.write','refresh keeps crm.write while the flag is on');
+  // Flag off: the consent POST of a page shown while it was on is rejected, and a refresh strips crm.write for good.
+  const pendingConsent=await writeConsent();
+  delete process.env.CRM_MCP_WRITE_ENABLED;
+  const lateApproval=await call('/mcp/oauth/authorize',{method:'POST',headers:{cookie,origin},body:new URLSearchParams({consent:pendingConsent,decision:'allow'})});assert.equal(lateApproval.status,400);assert.deepEqual(await lateApproval.json(),{error:'invalid_request'});
+  const stripped=await (await exchange({grant_type:'refresh_token',refresh_token:keptWrite.refresh_token})).json();assert.equal(stripped.scope,'crm.read','refresh with the flag off drops crm.write');
+  assert.deepEqual((await access(config()!,stripped.access_token)).scopes,['crm.read']);
+  const strippedStored=await sql`SELECT scopes FROM crm_mcp_credentials WHERE hash=${hash(stripped.refresh_token)}`;assert.equal(strippedStored[0]?.scopes,'crm.read offline_access','the rotated credential no longer holds crm.write');
+  process.env.CRM_MCP_WRITE_ENABLED='1';
+  const reenabled=await (await exchange({grant_type:'refresh_token',refresh_token:stripped.refresh_token})).json();assert.equal(reenabled.scope,'crm.read','re-enabling the flag needs a new consent');
+  await sql`DELETE FROM crm_mcp_credentials WHERE hash=${hash(reenabled.refresh_token)}`;
+ }finally{delete process.env.CRM_MCP_WRITE_ENABLED;}
  const tools=await client.listTools();assert.deepEqual(tools.tools.map(tool=>tool.name).sort(),['crm_business_history','crm_business_communication','crm_business_status_history','crm_business_tasks','crm_catalogs','crm_find_business_matches','crm_get_business','crm_list_businesses','crm_list_tasks','crm_metrics','crm_overview','crm_search'].sort());assert.ok(tools.tools.every(t=>t.annotations?.readOnlyHint&&!t.annotations?.destructiveHint&&t.annotations?.idempotentHint&&!t.annotations?.openWorldHint));
  await sql.unsafe(`REVOKE SELECT ON public.crm_account_classifications FROM ${role}`);
  const grantsFailure=await client.callTool({name:'crm_overview',arguments:{}});assert.equal(grantsFailure.isError,true);assert.match((grantsFailure.content as Array<{text:string}>)[0]!.text,/grant_missing/);
@@ -201,7 +232,7 @@ const email='mcp-test-'+Date.now()+'@staff-secret.example';
  const unsafeClient=new Client({name:'unsafe-test',version:'1'});await unsafeClient.connect(new StreamableHTTPClientTransport(new URL(resource),{fetch:fetcher,requestInit:{headers:{authorization:'Bearer '+tokens.access_token}}}));
  assert.equal((await unsafeClient.callTool({name:'crm_overview',arguments:{}})).isError,true);await unsafeClient.close();
  await sql.unsafe(`REVOKE UPDATE ON crm_accounts FROM ${role}`);
- const refreshed=await exchange({grant_type:'refresh_token',refresh_token:tokens.refresh_token});assert.equal(refreshed.status,200);const rotated=await refreshed.json();const issuedAfterRefresh=await sql`SELECT value FROM app_settings WHERE key='crm_mcp_last_token_issued_at'`;assert.ok(issuedAfterRefresh[0]?.value);assert.ok(Date.parse(issuedAfterRefresh[0]!.value)>=Date.parse(issuedAfterCode[0]!.value),'refresh exchange updates last token issue time');
+ const refreshed=await exchange({grant_type:'refresh_token',refresh_token:tokens.refresh_token});assert.equal(refreshed.status,200);const rotated=await refreshed.json();assert.equal(rotated.scope,'crm.read','refresh from a crm.read offline_access credential yields crm.read');assert.deepEqual((await access(config()!,rotated.access_token)).scopes,['crm.read']);const issuedAfterRefresh=await sql`SELECT value FROM app_settings WHERE key='crm_mcp_last_token_issued_at'`;assert.ok(issuedAfterRefresh[0]?.value);assert.ok(Date.parse(issuedAfterRefresh[0]!.value)>=Date.parse(issuedAfterCode[0]!.value),'refresh exchange updates last token issue time');
  assert.equal((await exchange({grant_type:'refresh_token',refresh_token:tokens.refresh_token})).status,400);
  await sql`UPDATE users SET role='user' WHERE id=${u.id}`;
  await assert.rejects(()=>access(config()!,rotated.access_token));assert.equal((await exchange({grant_type:'refresh_token',refresh_token:rotated.refresh_token})).status,400);

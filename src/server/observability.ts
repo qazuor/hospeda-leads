@@ -20,10 +20,11 @@ function safePath(c: Context): string {
   return redactPath(c.req.path);
 }
 
-/** One JSON line by level; callers must pass no cookies, bodies or tokens. */
-export function logLine(level: "warn" | "error", fields: Record<string, unknown>): void {
+/** One JSON line by level; callers must pass no cookies, bodies or tokens. `info` is for expected events (an MCP write that succeeded). */
+export function logLine(level: "info" | "warn" | "error", fields: Record<string, unknown>): void {
   const line = JSON.stringify({ level, ...fields });
   if (level === "error") console.error(line);
+  else if (level === "info") console.info(line);
   else console.warn(line);
 }
 

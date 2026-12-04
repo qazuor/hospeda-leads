@@ -12,6 +12,9 @@ export class BusinessFieldsConflict extends Error {}
 /** Options of a responsible change. `notifyAssignee=false` skips `business_assigned` when the caller sends its own notice (approved request). */
 export type ResponsibleChangeOptions={notifyAssignee?:boolean};
 
+/** Who changes the businesses. `via:'mcp'` (spec 112 D8) is copied into the journal metadata. */
+export type BusinessFieldsActor={email:string;displayName:string;role:"admin"|"user";via?:'mcp'};
+
 /**
  * Spec 111 (§Casos borde, Reasignación; §Avisos): after a responsible change every pending task the previous responsible held on the business
  * moves to the new one (owner decision 2026-12-02: manual and admin-created tasks too; other people's tasks stay) and, when someone else made
@@ -32,16 +35,16 @@ export const responsibleFields=({before,assignedUserEmail}:{before:Selectable<Cr
   :before.referralMode==='handover'?{assignedUserEmail,referredToLeandro:false,referralMode:null,referredOriginalOwnerEmail:null}
   :{assignedUserEmail,referredOriginalOwnerEmail:assignedUserEmail};
 
-export async function updateBusinessResponsibleForLockedAccounts(trx:Transaction<DB>,accounts:readonly Selectable<CrmAccounts>[],assignedUserEmail:string|null,actor:{email:string;displayName:string;role:"admin"|"user"},options:ResponsibleChangeOptions={}):Promise<void>{
+export async function updateBusinessResponsibleForLockedAccounts(trx:Transaction<DB>,accounts:readonly Selectable<CrmAccounts>[],assignedUserEmail:string|null,actor:BusinessFieldsActor,options:ResponsibleChangeOptions={}):Promise<void>{
   for(const before of accounts){if(before.assignedUserEmail===assignedUserEmail)continue;
     assertAccountWritable(actor,before);
     const after=await trx.updateTable("crmAccounts").set({...responsibleFields({before,assignedUserEmail}),updatedAt:new Date()}).where("id","=",String(before.id)).returningAll().executeTakeFirstOrThrow();
-    await trx.insertInto("crmCommercialJournal").values({accountId:before.id,contactId:null,action:"account_updated",actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before,after})}::text::jsonb`}).execute();
+    await trx.insertInto("crmCommercialJournal").values({accountId:before.id,contactId:null,action:"account_updated",actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before,after,...(actor.via?{via:actor.via}:{})})}::text::jsonb`}).execute();
     await afterResponsibleChange(trx,{before,account:after,actorEmail:actor.email,notify:options.notifyAssignee!==false});
   }
 }
 
-export async function updateBusinessFields(trx:Transaction<DB>,ids:string[],changes:{ciudad?:string|null;assignedUserEmail?:string|null;tipo?:string|null;subtipo?:string|null},actor:{email:string;displayName:string;role:"admin"|"user"},expectedAssignedUserEmail?:string|null,options:ResponsibleChangeOptions={}){
+export async function updateBusinessFields(trx:Transaction<DB>,ids:string[],changes:{ciudad?:string|null;assignedUserEmail?:string|null;tipo?:string|null;subtipo?:string|null},actor:BusinessFieldsActor,expectedAssignedUserEmail?:string|null,options:ResponsibleChangeOptions={}){
   const seeds=changes.assignedUserEmail!==undefined?await trx.selectFrom("crmAccounts").selectAll().where("id","in",ids).execute():[];
   const activeSeeds=seeds.filter(a=>!a.deletedAt&&!a.archivedAt&&!a.mergedIntoId).map(a=>String(a.id));
   const expand=changes.assignedUserEmail!==undefined&&activeSeeds.length>0;
@@ -65,7 +68,7 @@ export async function updateBusinessFields(trx:Transaction<DB>,ids:string[],chan
     const {tipo:_tipo,subtipo:_subtipo,...nonClassificationChanges}=changes;
     const fields={...nonClassificationChanges,...(changes.assignedUserEmail!==undefined?responsibleFields({before,assignedUserEmail:changes.assignedUserEmail}):{}),updatedAt:new Date()};
     const after=await trx.updateTable("crmAccounts").set(fields).where("id","=",String(before.id)).returningAll().executeTakeFirstOrThrow();
-    await trx.insertInto("crmCommercialJournal").values({accountId:before.id,contactId:null,action:"account_updated",actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before,after})}::text::jsonb`}).execute();
+    await trx.insertInto("crmCommercialJournal").values({accountId:before.id,contactId:null,action:"account_updated",actorEmail:actor.email,actorName:actor.displayName,metadata:sql`${JSON.stringify({before,after,...(actor.via?{via:actor.via}:{})})}::text::jsonb`}).execute();
     if(changes.assignedUserEmail!==undefined)await afterResponsibleChange(trx,{before,account:after,actorEmail:actor.email,notify:options.notifyAssignee!==false});
   }
   return accounts;

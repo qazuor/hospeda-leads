@@ -59,6 +59,7 @@
     "test:permissions": "node --env-file-if-exists=.env.test --import tsx scripts/test-permissions.ts",
     "build:message-catalog": "node --import tsx scripts/build-message-catalog-migration.ts",
     "test:mcp": "node --env-file-if-exists=.env.test --import tsx scripts/test-mcp.ts",
+    "test:mcp-write": "node --env-file-if-exists=.env.test --import tsx scripts/test-mcp-write.ts",
     "test:managements": "node --env-file-if-exists=.env.test scripts/test-explicit-management-migration.mjs",
     "test:view-pins": "node --env-file-if-exists=.env.test --import tsx scripts/test-view-pins.ts",
     "test:sales-material": "node --env-file-if-exists=.env.test --import tsx scripts/test-sales-material.ts",
