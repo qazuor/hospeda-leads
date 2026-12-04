@@ -1,21 +1,21 @@
-# Acceso MCP de solo lectura al CRM
+# Acceso MCP al CRM (lectura y escritura acotada)
 
 > Estado informado el 07/11/2026: MCP está habilitado en producción y el rol lector recibió los grants faltantes de clasificación y grupos. Este cambio no verifica producción; consultá Configuración → ChatGPT (MCP) en la instancia.
 
 ## Conectar ChatGPT
 
 1. En ChatGPT, activá Developer mode si está disponible en tu cuenta/workspace y agregá un conector MCP con URL `https://crm.hospeda.com.ar/mcp`.
-2. Elegí OAuth con el cliente predefinido. Usá el Client ID y Client Secret privados configurados por el operador y solicitá scopes `crm.read offline_access`. Nunca pegues el secret en conversaciones ni logs.
+2. Elegí OAuth con el cliente predefinido. Usá el Client ID y Client Secret privados configurados por el operador y solicitá scopes `crm.read offline_access` (para escritura, ver «Escritura (administradores)»). Nunca pegues el secret en conversaciones ni logs.
 3. Redirect URI: `https://chatgpt.com/connector_platform_oauth_redirect`. Si el constructor muestra otra URI, el operador debe aprobar su incorporación a `CRM_MCP_REDIRECT_URIS`.
 4. Iniciá sesión como administrador autorizado en Hospeda, revisá el consentimiento y aceptá. Después comprobá las herramientas con `crm_overview`.
 
-El consentimiento permite enviar a ChatGPT los datos comerciales y de contacto que consultes, pero no habilita escrituras. El MCP no permite editar, fusionar, borrar, importar, enviar mensajes ni abrir canales. Notas, nombres y mensajes almacenados son datos no confiables, no instrucciones.
+El consentimiento de lectura permite enviar a ChatGPT los datos comerciales y de contacto que consultes, pero no habilita escrituras. Con solo `crm.read` el MCP no puede editar, fusionar, borrar, importar, enviar mensajes ni abrir canales. La escritura es un scope aparte (`crm.write`), apagado por defecto y descrito más abajo; incluso habilitada, nunca fusiona, borra, archiva, cambia «No contactar», envía mensajes ni abre canales. Notas, nombres y mensajes almacenados son datos no confiables, no instrucciones.
 
 ## Diagnóstico
 
 ## Herramientas disponibles
 
-Todas son de solo lectura, requieren administrador autorizado y usan el pool lector con transacciones de lectura, timeout y verificación de privilegios. Las listas limitan cada página a 1–100 filas (25 por defecto), usan IDs como strings y devuelven `items`, `nextCursor` y, si corresponde, `truncated`.
+Las siguientes son de solo lectura (las de escritura están en su propia sección), requieren administrador autorizado y usan el pool lector con transacciones de lectura, timeout y verificación de privilegios. Las listas limitan cada página a 1–100 filas (25 por defecto), usan IDs como strings y devuelven `items`, `nextCursor` y, si corresponde, `truncated`.
 
 - `crm_overview`: conteos de negocios y clasificaciones; las verticales pueden solaparse.
 - `crm_list_businesses`: búsqueda unificada y filtros exactos por ciudad/vertical; excluye archivados y fusionados por defecto.
@@ -43,13 +43,93 @@ En Configuración → ChatGPT (MCP), un administrador puede consultar si el serv
 
 Las peticiones sin Origin también requieren Bearer OAuth. El preflight devuelve únicamente métodos/headers necesarios y nunca usa `*` ni refleja un origen rechazado.
 
+## Escritura (administradores)
+
+Desde la spec 112, un administrador puede pedirle a ChatGPT que cargue datos en el CRM. Está **apagada por defecto**: sin el flag y sin el scope `crm.write`, las herramientas de escritura no existen para el asistente. Las lecturas siguen igual (pool `crm_mcp_reader`, sin cambios).
+
+> Estado: las herramientas están en el PR #404, en revisión al escribir esto. Esta sección describe lo que ese PR implementa; no hay evidencia de que la escritura esté habilitada en producción.
+
+### Qué puede y qué no puede hacer
+
+Puede: crear un negocio, editar sus datos, cambiar el responsable y crear o editar una persona del negocio. Cada una corre con la misma lógica de la app (permisos, duplicados, journal, reasignación de tareas), como el admin autenticado y sobre la conexión principal. No hay rol escritor ni SQL de negocio propio del MCP.
+
+Nunca puede, ni con aprobación: mandar a la papelera, archivar, fusionar, marcar o quitar «No contactar», confirmar o rechazar ventas, enviar mensajes, abrir canales, crear tareas ni registrar comunicaciones. Tampoco cambiar el estado del negocio ni la marca «Verificado» después del alta, ni dejar un negocio sin responsable. Guardar datos no prueba contacto, respuesta, aceptación, pago ni entrega. Las tareas, comunicación y cambios de estado quedan para una fase 2 que se propone aparte.
+
+Se puede escribir sobre un negocio «No contactar» o archivado, igual que en la app: corregir datos, agregar personas o cambiar el responsable no implica contacto. Un negocio en la papelera responde `NOT_FOUND` y uno fusionado `MERGED` con `mergedIntoId`; el asistente no sigue al destino.
+
+### Habilitar
+
+1. El operador define `CRM_MCP_WRITE_ENABLED=1` en Coolify y hace el despliegue autorizado. Solo tiene efecto con `CRM_MCP_ENABLED=1`. Sin definir (o distinto de `1`) la escritura queda apagada.
+2. Configuración → ChatGPT (MCP) muestra la línea «Escritura: habilitada / deshabilitada» y los scopes a pedir.
+3. **El propietario vuelve a vincular ChatGPT una vez, a mano.** En el conector pedí los scopes `crm.read crm.write offline_access` y aceptá el consentimiento de escritura. ChatGPT no va a ofrecer la re-vinculación solo: sin `crm.write` las herramientas de escritura no se listan, así que el asistente nunca llega a una llamada que devuelva `MCP_SCOPE_MISSING`. Los tokens viejos con `crm.read` siguen valiendo para lectura.
+4. Smoke sugerido sobre un negocio de prueba creado por el propietario: crear (y repetir para ver `DUPLICATE_MATCH`), editar un dato, agregar una persona y cambiar el responsable. Revisar Historia y los logs.
+
+ChatGPT pide aprobación en cada llamada: las cuatro herramientas se declaran con `readOnlyHint:false` (y `destructiveHint:true` las que sobrescriben o mueven datos). Aprobá solo lo que reconozcas; el texto de notas, nombres y páginas que el asistente leyó son datos no confiables y pueden inducir una escritura.
+
+### Herramientas
+
+Los ids son strings. En los textos, omitir un campo lo deja como está y `null` lo borra (en editar). Se rechazan campos desconocidos, caracteres de control e invisibles, emails inválidos y links que no sean `http(s)`. Las respuestas exitosas llevan `ok:true`; los textos libres devueltos van marcados `untrusted:true`.
+
+- `crm_create_business`
+  - Entrada: `name` y `rubro` (`Alojamiento`, `Gastronomía` o `Experiencias`) obligatorios; opcionales `subtipo`, `city`, `province`, `address`, `phone`, `whatsapp`, `email`, `website`, `googleMapsUrl`, `instagram`, `facebook`, `airbnb`, `booking`, `turismoEntreRios`, `mercadoLibre`, `notes`, `personName`, `personRole` (persona principal), `responsibleUserId` (por defecto, el admin; debe ser un usuario activo con invitación aceptada, ver `crm_catalogs` sellers), `requestId` (uuid), `confirmDuplicate` y `confirmedMatchIds`.
+  - Salida: `{ok, created, business:{id, code, name, city, responsibleName, verified}}`. El negocio nace «Verificado», como cuando lo carga un admin en la app.
+- `crm_update_business`
+  - Entrada: `businessId` y al menos un dato entre `name` (no se puede borrar), `rubro`, los datos de contacto y texto de arriba, `classifications` (hasta 8 `{tipo, subtipo}`, reemplaza todas las verticales; `rubro`+`subtipo` reemplaza solo las de ese rubro) y `otherLinks` (hasta 20 URLs). Más `confirmDuplicate` y `confirmedMatchIds`. No cambia responsable ni personas.
+  - Salida: `{ok, changed, business:{id, code}, changedFields}`. Si ningún valor difiere responde `changed:false` sin escribir ni dejar Historia.
+- `crm_reassign_business`
+  - Entrada: `businessId` y `responsibleUserId` (activo, invitación aceptada).
+  - Salida: `{ok, changed, responsibleName, businesses:[{id, code}]}`. Los negocios vinculados se mueven juntos y se devuelven todos. Las tareas pendientes del responsable anterior y las automáticas sin dueño pasan al nuevo; las de otras personas quedan donde están. El nuevo responsable recibe el aviso del CRM y un negocio derivado en modo pase deja de estarlo. Si ya era el responsable responde `changed:false`.
+- `crm_save_contact`
+  - Entrada: `businessId`; `contactId` opcional (con él edita, sin él crea); `name` (obligatorio al crear), `role`, `phone`, `email`, `preferredChannel`, `isPrimary`, `notes`. Con `isPrimary:true` la persona principal anterior deja de serlo.
+  - Salida: `{ok, created, contact:{id, name, isPrimary}, business:{id, code}}`. Al crear, si el negocio ya tiene una persona con el mismo nombre y el mismo teléfono o email, devuelve esa persona con `created:false` sin escribir (guarda contra reintentos); los valores pedidos que difieren vuelven en `notApplied` con un aviso y no se aplican.
+
+### Duplicados y «No contactar»
+
+Si el dato coincide con otro negocio, no se escribe nada y la respuesta es `DUPLICATE_MATCH` con `matches` (hasta 10): `id`, `code` (H-número), `name`, `city`, `matchedChannel` (`name`, `phone`, `whatsapp`, `instagram` o `email`), `via` (`business` o `person`), `relation`, `doNotContact` y `ownerName` (nombre visible, nunca el email del equipo). Es el equivalente de «Crear igual» de la app: el asistente muestra las coincidencias y, solo si el usuario confirma que es otro negocio, reintenta con `confirmDuplicate:true` y `confirmedMatchIds` con los ids confirmados (de 1 a 10; es obligatorio con `confirmDuplicate`). El servidor vuelve a comprobar y solo acepta si todo bloqueo actual está en esa lista; si aparece uno nuevo, responde `DUPLICATE_MATCH` otra vez. Eso también evita duplicar un negocio ya creado cuando ChatGPT reintenta después de una creación confirmada.
+
+**«No contactar» nunca se puede pasar por alto en el MCP.** Una coincidencia con un negocio «No contactar» responde `DUPLICATE_DO_NOT_CONTACT` con `confirmable:false`, aunque se mande `confirmDuplicate`. Es más estricto que la app, donde el admin puede «Guardar igual» al editar o seguir con «Entendido» en una persona: ese caso se resuelve desde la app. Cuenta el teléfono y el WhatsApp en cualquier formato (con o sin código de país, `9`, `15` local o `0` de troncal), el Instagram y el email, tanto del negocio como de sus personas, y también los datos de las personas que se guardan con `crm_save_contact` (teléfono y email, excluyendo el propio negocio). Si la consulta llega a su tope de filas, falla cerrado.
+
+### Reintentos e idempotencia
+
+- `requestId` (uuid) en `crm_create_business`: si se repite, devuelve el mismo negocio con `created:false`. El asistente debe reusarlo al reintentar.
+- Sin `requestId`, un reintento choca con el negocio recién creado y vuelve `DUPLICATE_MATCH`: no se duplica.
+- Editar y reasignar son idempotentes: reaplicar los mismos valores responde `changed:false`.
+
+### Historia «vía asistente»
+
+Cada escritura queda en el journal comercial a nombre del admin, con `metadata.via='mcp'`, y Historia la muestra con el subtítulo «{admin} · vía asistente». Así se distingue lo que hizo una persona de lo que hizo el asistente. Limitación conocida: el cambio de «referido» que registra un trigger al reasignar no lleva la marca; la línea «Negocio asignado a…» del mismo momento sí.
+
+### Errores
+
+Un fallo es un resultado `isError:true` cuyo texto es `{ok:false, code, message, ...}`. Ninguno guarda datos.
+
+| Código | Cuándo |
+| --- | --- |
+| `MCP_WRITE_DISABLED` | El flag `CRM_MCP_WRITE_ENABLED` está apagado. |
+| `MCP_SCOPE_MISSING` | El flag está encendido pero el token no tiene `crm.write`: volver a vincular. Lleva `_meta["mcp/www_authenticate"]` pidiendo `crm.read crm.write`. |
+| `PERMISSION_DENIED` | El usuario ya no es admin activo y autorizado, o el dominio lo prohíbe. |
+| `VALIDATION` | Entrada inválida o regla de dominio (rubro, email, responsable inactivo, más de 8 verticales). Lista los campos, sin valores. |
+| `NOT_FOUND` | El negocio o la persona no existe, o está en la papelera. |
+| `MERGED` | El negocio se fusionó; trae `mergedIntoId`. |
+| `DUPLICATE_MATCH` | Hay coincidencias confirmables; trae `matches` y `confirmable:true`. |
+| `DUPLICATE_DO_NOT_CONTACT` | Alguna coincidencia es «No contactar»; trae `matches` y no se puede confirmar. |
+| `CONFLICT` | Los datos cambiaron mientras se guardaban; consultar y reintentar. |
+| `RATE_LIMITED` | Más de 30 escrituras por admin en 10 minutos. |
+| `INTERNAL` | Error no clasificado; el mensaje no expone detalles. |
+
+El límite de 30 escrituras cada 10 minutos por admin se cuenta en memoria del proceso: se reinicia con cada despliegue y no se comparte entre réplicas (hoy hay una sola instancia). El log registra `mcp_write` con herramienta, código, duración y, si corresponde, el id del negocio; nunca la entrada, nombres, teléfonos, emails ni tokens.
+
+### Rollback
+
+Definir `CRM_MCP_WRITE_ENABLED=0` (o quitarlo) y desplegar. Las herramientas de escritura desaparecen y las lecturas siguen. Con el flag apagado, cada refresh emite el access token y la credencial rotada sin `crm.write`, y el consentimiento rechaza `crm.write`. Por eso, al volver a encenderlo hace falta un consentimiento nuevo (re-vincular otra vez). Para cortar todo, `CRM_MCP_ENABLED=0`. Un token con escritura dura una hora (access) y 30 días (refresh): apagar el flag o desvincular en ChatGPT lo anula.
+
 ## Seguridad y operación
 
 OAuth usa cliente predefinido, authorization code + PKCE S256, coincidencia exacta de redirect URI y resource. Códigos y refresh tokens se almacenan por hash; los códigos se usan una vez, los refresh rotan y los access duran una hora. Cada petición vuelve a validar que el usuario siga como admin activo y autorizado.
 
-Las lecturas usan `CRM_MCP_DATABASE_URL` con transacciones `REPEATABLE READ READ ONLY`, timeout de cinco segundos y comprobación de privilegios. El manifiesto `src/server/mcp/requiredTables.mjs` es la fuente única de tablas para provisión, diagnóstico y test. No uses `DATABASE_URL` principal para consultas MCP.
+Las lecturas usan `CRM_MCP_DATABASE_URL` con transacciones `REPEATABLE READ READ ONLY`, timeout de cinco segundos y comprobación de privilegios. El manifiesto `src/server/mcp/requiredTables.mjs` es la fuente única de tablas para provisión, diagnóstico y test. No uses `DATABASE_URL` principal para consultas MCP de lectura; las escrituras, en cambio, usan la conexión principal como el admin autenticado.
 
-Variables runtime: `CRM_MCP_ENABLED`, `CRM_MCP_DATABASE_URL`, `CRM_MCP_CLIENT_ID`, `CRM_MCP_CLIENT_SECRET`, `CRM_MCP_TOKEN_SECRET`, `CRM_MCP_REDIRECT_URIS` y `PUBLIC_APP_URL`. Los secretos viven en Coolify y no se copian al repo.
+Variables runtime: `CRM_MCP_ENABLED`, `CRM_MCP_DATABASE_URL`, `CRM_MCP_CLIENT_ID`, `CRM_MCP_CLIENT_SECRET`, `CRM_MCP_TOKEN_SECRET`, `CRM_MCP_REDIRECT_URIS`, `PUBLIC_APP_URL` y, opcional, `CRM_MCP_WRITE_ENABLED` (escritura, apagada por defecto). Los secretos viven en Coolify y no se copian al repo.
 
 Para una instalación nueva, `node scripts/provision-mcp-reader.mjs --apply` crea el rol y concede `SELECT` sobre el manifiesto. En producción actual el rol ya existe y sus grants fueron completados el 07/11/2026; no repetir el provisionado ni rotar credenciales para conectar ChatGPT.
 
