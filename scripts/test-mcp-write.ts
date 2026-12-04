@@ -27,7 +27,7 @@ const token=(userId:number,scope:string)=>new SignJWT({kind:'access',userId,scop
 type Routes=ReturnType<typeof mcpRoutes>;
 async function connect(accessToken:string,routes:Routes=mcpRoutes()){const client=new Client({name:'crm-write-test',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(resource),{fetch:async(input,init)=>routes.fetch(new Request(input,init)),requestInit:{headers:{authorization:'Bearer '+accessToken}}}));return client;}
 type Match={id:string;code:string;matchedChannel:string;doNotContact:boolean};
-type Out={isError:boolean;ok:boolean;code?:string;text:string;created?:boolean;changed?:boolean;confirmable?:boolean;mergedIntoId?:string;changedFields?:string[];responsibleName?:string;matches?:Match[];business?:{id:string;code:string;verified?:boolean;responsibleName?:string|null};businesses?:{id:string;code:string}[];contact?:{id:string;isPrimary:boolean}};
+type Out={isError:boolean;ok:boolean;code?:string;text:string;created?:boolean;changed?:boolean;confirmable?:boolean;mergedIntoId?:string;changedFields?:string[];responsibleName?:string;matches?:Match[];business?:{id:string;code:string;verified?:boolean;responsibleName?:string|null};businesses?:{id:string;code:string}[];contact?:{id:string;isPrimary:boolean};notApplied?:string[];warning?:string};
 async function call(client:Client,name:string,args:Record<string,unknown>):Promise<Out>{
  const result=await client.callTool({name,arguments:args});const text=(result.content as Array<{text:string}>)[0]!.text;
  let parsed:Partial<Out>;try{parsed=JSON.parse(text) as Partial<Out>;}catch{parsed={ok:false,code:'SDK'};}
@@ -122,6 +122,8 @@ try{
  const owners=new Map((await sql`SELECT id,assigned_user_email FROM crm_tasks WHERE account_id=${reassigned}`).map(x=>[Number(x.id),x.assigned_user_email as string]));
  assert.equal(owners.get(ownTask),s2.email);assert.equal(owners.get(autoTask),s2.email);assert.equal(owners.get(thirdTask),admin.email,'a third person keeps her task');
  assert.equal(Number((await sql`SELECT count(*)::int AS n FROM crm_notices WHERE user_email=${s2.email} AND kind='business_assigned' AND account_id=${reassigned}`)[0]!.n),1);
+ const reassignRows=await sql`SELECT metadata->>'via' AS via FROM crm_commercial_journal WHERE account_id=${reassigned} AND action='account_updated' AND metadata->'after'->>'assignedUserEmail'=${s2.email}`;
+ assert.ok(reassignRows.length>=1&&reassignRows.every(x=>x.via==='mcp'),'the reassignment journal row is marked via mcp');
  r=await call(client,'crm_reassign_business',{businessId:String(reassigned),responsibleUserId:String(s2.id)});assert.ok(r.ok);assert.equal(r.changed,false);
  r=await call(client,'crm_reassign_business',{businessId:String(reassigned),responsibleUserId:String(s3.id)});assert.equal(r.code,'VALIDATION','an inactive user cannot be the responsible');
  r=await call(client,'crm_reassign_business',{businessId:String(merged),responsibleUserId:String(s2.id)});assert.equal(r.code,'MERGED');
@@ -135,11 +137,66 @@ try{
  r=await call(client,'crm_save_contact',{businessId:uno,contactId:beto,role:'Encargado',isPrimary:true});assert.ok(r.ok,r.text);assert.equal(r.created,false);assert.equal(r.contact!.isPrimary,true);
  const people=new Map((await sql`SELECT id,is_primary,phone,position FROM crm_contacts WHERE account_id=${uno} AND deleted_at IS NULL`).map(x=>[String(x.id),x]));
  assert.equal(people.get(String(ana!.id))!.is_primary,false,'the previous primary person is unmarked');assert.equal(people.get(beto)!.phone,PB,'an omitted field stays');assert.equal(people.get(beto)!.position,'Encargado');
+ r=await call(client,'crm_save_contact',{businessId:uno,name:'Beto Test',phone:PB,role:'Otro rol'});
+ assert.equal(r.created,false);assert.equal(r.contact!.id,beto);assert.deepEqual(r.notApplied,['role'],'a retry with different values says what it did not apply');assert.match(r.warning!,new RegExp(`contactId ${beto}`));
+ assert.equal((await sql`SELECT position FROM crm_contacts WHERE id=${beto}`)[0]!.position,'Encargado');
  r=await call(client,'crm_save_contact',{businessId:uno,name:'Caro Test',phone:PD});assert.equal(r.code,'DUPLICATE_DO_NOT_CONTACT');assert.ok(r.matches!.some(m=>m.id===String(dnc)));
  assert.equal(Number((await sql`SELECT count(*)::int AS n FROM crm_contacts WHERE name='Caro Test'`)[0]!.n),0);
  r=await call(client,'crm_save_contact',{businessId:uno,contactId:beto,phone:PD});assert.equal(r.code,'DUPLICATE_DO_NOT_CONTACT');assert.equal((await sql`SELECT phone FROM crm_contacts WHERE id=${beto}`)[0]!.phone,PB);
  r=await call(client,'crm_save_contact',{businessId:uno,contactId:'999999999',name:'X'});assert.equal(r.code,'NOT_FOUND');
  r=await call(client,'crm_save_contact',{businessId:String(merged),name:'X'});assert.equal(r.code,'MERGED');
+
+ // 6b. No contactar variants (owner decision 1): email, Instagram URL vs @handle, name+city, phone forms (+54 9 / 0 / 15) both ways, persons of DNC businesses.
+ resetWriteRateLimit();
+ const six=()=>String(100000+Math.floor(Math.random()*899999));
+ const forms=(n:string)=>({intl:`+54 9 343 4${n}`,trunk:`0343 4${n}`,local:`0343 15 4${n}`});
+ const nA=six(),nB=six(),nC=six(),stamp=String(Date.now()).slice(-8);
+ const dncEmail=`dnc-${stamp}@negocio.example`,dncPersonEmail=`dnc-persona-${stamp}@negocio.example`,handle=`mcpwdnc${stamp}`;
+ const dncFull=Number((await sql`INSERT INTO crm_accounts(nombre,ciudad,telefono,email,perfil_instagram,do_not_contact) VALUES(${`${tag} DNC completo`},'Villaguay',${forms(nA).intl},${dncEmail},${`https://www.instagram.com/${handle}/`},true) RETURNING id`)[0]!.id);
+ const dncLocal=Number((await sql`INSERT INTO crm_accounts(nombre,ciudad,telefono,do_not_contact) VALUES(${`${tag} DNC quince`},'Villaguay',${forms(nB).local},true) RETURNING id`)[0]!.id);
+ const dncPerson=Number((await sql`INSERT INTO crm_accounts(nombre,ciudad,do_not_contact) VALUES(${`${tag} DNC persona`},'Villaguay',true) RETURNING id`)[0]!.id);
+ await sql`INSERT INTO crm_contacts(account_id,name,phone,email) VALUES(${dncPerson},'Persona DNC',${forms(nC).local},${dncPersonEmail})`;
+ const isDnc=(out:Out,id:number,label:string)=>{assert.equal(out.code,'DUPLICATE_DO_NOT_CONTACT',`${label}: ${out.text}`);assert.ok(out.matches!.some(m=>m.id===String(id)&&m.doNotContact),`${label} names the No contactar business`);};
+ const variants:[string,Record<string,unknown>,number][]=[
+  ['business email',{email:dncEmail.toUpperCase()},dncFull],
+  ['Instagram @handle vs URL',{instagram:`@${handle}`},dncFull],
+  ['+54 9 vs stored 15 form',{phone:forms(nB).intl},dncLocal],
+  ['15 form vs stored +54 9',{phone:forms(nA).local},dncFull],
+  ['trunk 0 vs stored +54 9',{whatsapp:forms(nA).trunk},dncFull],
+  ['trunk 0 vs stored 15 form',{phone:forms(nB).trunk},dncLocal],
+  ['person phone in 15 form',{phone:forms(nC).intl},dncPerson],
+  ['person email',{email:dncPersonEmail},dncPerson],
+ ];
+ for(const [label,values,id] of variants){
+  const name=`${tag} Variante ${label}`;
+  isDnc(await call(client,'crm_create_business',{name,rubro:'Alojamiento',...values}),id,`create ${label}`);assert.equal(await count(name),0);
+  isDnc(await call(client,'crm_update_business',{businessId:uno,...values}),id,`update ${label}`);
+ }
+ resetWriteRateLimit();
+ const unoNow=(await sql`SELECT telefono,whatsapp,email,perfil_instagram FROM crm_accounts WHERE id=${uno}`)[0]!;assert.equal(unoNow.telefono,PO);assert.equal(unoNow.whatsapp,null);assert.equal(unoNow.email,null);assert.equal(unoNow.perfil_instagram,null);
+ isDnc(await call(client,'crm_update_business',{businessId:dosId,name:`${tag} No contactar`}),dnc,'update name+city');
+ const personVariants:[string,Record<string,unknown>,number][]=[['15 form vs stored +54 9',{phone:forms(nA).local},dncFull],['+54 9 vs stored 15 form',{phone:forms(nB).intl},dncLocal],['trunk 0 vs stored 15 form',{phone:forms(nB).trunk},dncLocal],['person of a DNC business',{phone:forms(nC).intl},dncPerson],['business email',{email:dncEmail},dncFull],['person email',{email:dncPersonEmail},dncPerson]];
+ for(const [label,values,id] of personVariants)isDnc(await call(client,'crm_save_contact',{businessId:uno,name:`Persona ${label}`,...values}),id,`contact ${label}`);
+ assert.equal(Number((await sql`SELECT count(*)::int AS n FROM crm_contacts WHERE account_id=${uno} AND name LIKE 'Persona %'`)[0]!.n),0);
+ // More than 10 blockers: a No contactar email outside the domain's top 10 still refuses, first call and confirmation alike.
+ resetWriteRateLimit();
+ const PX=phone(),bulkEmail=`dnc-bulk-${stamp}@negocio.example`;
+ for(let i=0;i<11;i++)await account(`${tag} Masivo ${i}`,{telefono:PX});
+ const dncBulk=Number((await sql`INSERT INTO crm_accounts(nombre,email,do_not_contact) VALUES(${`${tag} DNC masivo`},${bulkEmail},true) RETURNING id`)[0]!.id);
+ const bulk={name:`${tag} Nuevo masivo`,rubro:'Alojamiento',phone:PX,email:bulkEmail};
+ isDnc(await call(client,'crm_create_business',bulk),dncBulk,'DNC email beyond the top 10');
+ const bulkIds=(await sql`SELECT id FROM crm_accounts WHERE nombre LIKE ${tag+' Masivo %'} ORDER BY id`).map(x=>String(x.id)).slice(0,10);
+ isDnc(await call(client,'crm_create_business',{...bulk,confirmDuplicate:true,confirmedMatchIds:bulkIds}),dncBulk,'confirming the visible matches');assert.equal(await count(bulk.name),0);
+ // Two concurrent creations with the same requestId create one business (advisory lock on the key).
+ resetWriteRateLimit();
+ const race={name:`${tag} Carrera`,rubro:'Experiencias',requestId:randomUUID()};
+ const [first,second]=await Promise.all([call(client,'crm_create_business',race),call(client,'crm_create_business',race)]);
+ assert.ok(first.ok&&second.ok,`${first.text} ${second.text}`);assert.deepEqual([first.created,second.created].sort(),[false,true]);assert.equal(first.business!.id,second.business!.id);assert.equal(await count(race.name),1);
+ // Rate limit end to end: the 31st call in the window is refused.
+ resetWriteRateLimit();
+ for(let i=0;i<30;i++)assert.equal((await call(client,'crm_reassign_business',{businessId:String(reassigned),responsibleUserId:String(s2.id)})).changed,false);
+ r=await call(client,'crm_reassign_business',{businessId:String(reassigned),responsibleUserId:String(s2.id)});assert.equal(r.code,'RATE_LIMITED');
+ resetWriteRateLimit();
 
  // 7. Journal: every row the admin wrote carries via:'mcp' and the admin's name.
  const rows=await sql`SELECT action,actor_name,metadata->>'via' AS via FROM crm_commercial_journal WHERE actor_email=${admin.email}`;
