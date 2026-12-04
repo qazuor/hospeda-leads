@@ -26,7 +26,8 @@ Hoy Hospeda no tiene nada de esto: `domain_event` es un registro de auditoría a
    - Backoff: 1 min, 5 min, 30 min, 2 h, 6 h y después cada 12 h hasta 7 días desde el primer intento; luego `dead`.
    - No se garantiza orden de entrega. El consumidor ordena por `seq` y deduplica por `id`.
    - Reentregar un evento ya entregado es válido (el consumidor es idempotente).
-4. **Feed de lectura (pull).** `GET /api/v1/integrations/events` autenticado con la clave del cliente (header `x-hospeda-integration-key`). El `apiKeyMiddleware` actual compara contra una sola clave por ruta: no sirve para varios clientes ni para rotar con dos claves vigentes. Hace falta un middleware nuevo que busque el cliente por hash de la clave en `integration_client`, acepte la clave anterior durante la rotación y responda 403 si el cliente está inactivo. Devuelve solo los tipos a los que el cliente está suscripto. Es la fuente para recuperar lo que no llegó por push y para la carga inicial.
+4. **Feed de lectura (pull) y catálogo.** El catálogo se describe más abajo («Catálogo de planes y precios»).
+   **Feed:** `GET /api/v1/integrations/events` autenticado con la clave del cliente (header `x-hospeda-integration-key`). El `apiKeyMiddleware` actual compara contra una sola clave por ruta: no sirve para varios clientes ni para rotar con dos claves vigentes. Hace falta un middleware nuevo que busque el cliente por hash de la clave en `integration_client`, acepte la clave anterior durante la rotación y responda 403 si el cliente está inactivo. Devuelve solo los tipos a los que el cliente está suscripto. Es la fuente para recuperar lo que no llegó por push y para la carga inicial.
 5. **Carga histórica.** Un comando/job idempotente que genera, para todo lo existente, los mismos eventos que se habrían emitido (usuarios, fichas, pruebas, suscripciones, pagos acreditados, devoluciones, cambios de plan) con `historical: true` y su `occurred_at` real, en orden cronológico. Se corre una vez por cliente nuevo y se puede volver a correr sin duplicar (clave natural por hecho de origen).
 6. **Retención.** Los eventos se conservan al menos 400 días. Los eventos de usuarios con cuenta cerrada se emiten pseudonimizados según la política de Hospeda (ver `account.closed`).
 7. **Administración.** Endpoints admin (y la UI mínima que la convención de Hospeda pida) para: ver clientes, rotar secreto y clave, activar/desactivar, ver entregas `failed`/`dead` con el último error y **reencolar** una o todas. Auditado con `auditLog`.
@@ -69,6 +70,34 @@ Respuesta `200`:
 
 - `after` por defecto 0; orden ascendente por `seq`; `limit` por defecto 200.
 - `401` sin clave o clave inválida; `403` cliente inactivo; `400` parámetros inválidos.
+
+### Catálogo de planes y precios (lectura)
+
+El CRM muestra en su simulador y en su guía de ganancias los planes y precios vigentes de Hospeda, en vez de tenerlos fijos. Por eso el feed se complementa con una consulta del catálogo, con la misma autenticación por cliente:
+
+```
+GET /api/v1/integrations/catalog
+x-hospeda-integration-key: <clave del cliente>
+```
+
+Respuesta `200` (solo planes vendibles y vigentes; `ETag` y soporte de `If-None-Match` → `304`):
+
+```ts
+{
+  generatedAt: string;
+  verticals: Array<{
+    vertical: 'accommodation'|'venue'|'experience'|'tourist'|'partner';
+    trialDays: number|null;                 // null si la vertical no tiene prueba
+    plans: Array<{
+      planId; planSlug; planName; planVersionId; rank: number;
+      options: Array<{ billingOptionId; billingCycle: 'monthly'|'quarterly'|'semiannual'|'annual'; cycleMonths: 1|3|6|12; amountMinor: number; currency: 'ARS' }>;
+    }>;
+  }>;
+  addons: Array<{ addonId; slug; name; chargeKind: 'UNA_VEZ'|'PERIODICO'; cycle|null; priceMinor: number; currency: 'ARS'; compatibleVerticals: string[] }>;
+}
+```
+
+Además, un evento **`catalog.changed`** (`subject.userId = null`, `subject.vertical` = la vertical afectada o `null`; `data: { reason: 'price_set'|'plan_published'|'plan_retired'|'addon_published'|'addon_retired' }`) cada vez que cambia algo de lo anterior (hoy existen `billing_option.price_set` y `addon_product.version_published` en `domain_event`), para que el consumidor refresque sin esperar.
 
 ### Sobre de evento
 
@@ -173,6 +202,7 @@ Los eventos `trial.*`, `subscription.*` y `payment.*` siempre traen `subject.ver
 - Carga histórica y emisión en vivo concurrentes: no pueden duplicar eventos de un mismo hecho.
 - Usuario sin ficha publicada, con prueba: válido (`trial.started` igual).
 - Partners: no tienen prueba (`activation_event` nulo) pero sí suscripciones y pagos; se emiten igual.
+- El catálogo incluye planes con precio pero sin prueba, y verticales sin planes vendibles (lista vacía).
 
 ### Configuración para el CRM
 

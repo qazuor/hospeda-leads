@@ -14,11 +14,14 @@ Los vendedores ven en el simulador cuánto *podrían* ganar, pero no cuánto *es
 4. Estado nuevo **«En prueba»** y transiciones automáticas desde Hospeda (primer pago → Cliente; prueba vencida sin pago → Interesado + tarea).
 5. Calcular las ganancias reales de cada vendedor con las reglas de la spec 110 más las del plan anual, y mostrarlas en **Ganancias → Mis ganancias**.
 6. Decisiones del admin por caso: base de comisión (lista o cobrado) y descontar o no una devolución.
+7. **Planes y precios desde Hospeda:** el simulador y la guía de ganancias muestran el catálogo vigente de Hospeda en vez de precios fijos en el CRM.
+8. **Liquidación:** el admin anota los pagos hechos a cada vendedor (fecha, monto, nota) y el vendedor los ve detallados en Mis ganancias, con su saldo.
 
 ## No objetivos
 
 - Comandos CRM → Hospeda (fase siguiente; el contrato los deja previstos).
-- Marcar liquidaciones como pagadas al vendedor o exportarlas (ver Preguntas abiertas).
+- Exportar liquidaciones o integrarlas con un sistema de pagos.
+- Ganancias de partners: se reciben y vinculan, pero no generan renglones hasta que el propietario defina sus reglas (decisión P1).
 - Mostrar ingresos de Hospeda (D6 de la 110): el vendedor ve solo lo suyo; los montos cobrados al cliente se guardan para calcular y no se muestran a vendedores.
 - Vista de equipo para vendedores.
 - Cambiar el simulador ni sus reglas.
@@ -40,6 +43,12 @@ Los vendedores ven en el simulador cuánto *podrían* ganar, pero no cuánto *es
 - **R5. Devoluciones y contracargos:** el admin elige en cada caso si se descuenta al vendedor.
 - **R6.** Meses gratis por cortesía o promo no son pagos: no generan comisión.
 - **R7.** Una baja de plan no quita lo ganado; los pagos siguientes comisionan sobre el plan nuevo. La suba sigue D2 (cuenta solo si el admin la marca como provocada por el vendedor).
+- **P1 (04/12).** Partner: sus reglas se definen después. Mientras tanto, sus eventos se guardan y se pueden vincular, sin generar ganancias.
+- **P2 (04/12). Fecha de corte:** ningún vendedor vendió todavía; cuentan los pagos acreditados desde la activación en producción (`HOSPEDA_EARNINGS_START_DATE`, fecha del deploy que prende la integración). Lo anterior se guarda y se vincula, sin ganancias.
+- **P4 (04/12).** Complemento y suba se pagan en el mes del primer pago del complemento o del plan nuevo.
+- **P5 (04/12).** Las renovaciones de ciclos largos (año 2 del anual, etc.) no generan ganancia.
+- **P6 (04/12). Liquidación:** el admin anota fecha y monto de cada pago al vendedor; queda detallado en la página de ganancias.
+- **P7 (04/12). Catálogo:** el contrato expone planes y precios vigentes; el simulador y la guía los usan en vez de los precios fijos.
 - Vigentes de la 110: D1 (bono por continuidad sobre el precio original del plan), D2, D3 (ficha completa solo con marca del admin), D4 (sin pago 1 no hay nada), D6, D7.
 
 ## Flujo
@@ -97,7 +106,7 @@ Hospeda: user/listing + trial.started ─► sugerencia en «Clientes de Hospeda
 - `seller_earnings`: libro de ganancias **devengadas**. `seller_email`, `account_id`, `user_id`, `vertical`, `concept` (`payment1`, `payment2`, `ficha`, `quantity`, `complement`, `continuity`, `upgrade`, `clawback`), `amount` (pesos enteros, puede ser negativo en `clawback`), `earned_month` (`YYYY-MM`, mes en Argentina), `source_key` (clave determinística del hecho que lo genera: p. ej. `payment1:<user>:<vertical>`, `quantity:<seller>:<batch>:<tier>`, `clawback:<refundId>:<concept>`), `batch_month`, `retroactive` (bool), `created_at`. **Append-only:** nunca se borra ni se anula un renglón; las correcciones son renglones compensatorios. Único por `(seller_email, source_key)` para que reprocesar no duplique.
 - **Datos personales:** `hospeda_events.data` de `user.*` y `listing.*` se vacía a los 400 días (se conservan tipo, sujeto y fechas). Al recibir `account.closed` se seudonimizan `hospeda_users`, `hospeda_listings`, los `candidates` guardados y el `data` crudo de sus eventos. Solo admins leen estas tablas.
 - Estado: migración que agrega `trial` a `crm_accounts_status_check`, ajusta `crm_account_status_sync` (En prueba no es cliente) y agrega el origen `hospeda` a `crm.state_change_origin` y al timeline.
-- `crm_tasks.kind`: agrega `trial_ended`. `crm_notices.kind`: agrega `hospeda_link_decided` (aviso al vendedor cuando se le atribuye una venta).
+- `crm_tasks.kind`: agrega `trial_ended`. `crm_notices.kind`: agrega `hospeda_link_decided` y `payout_recorded` (aviso al vendedor cuando se le atribuye una venta).
 
 ### Sugerencias de vínculo
 
@@ -122,7 +131,7 @@ Hospeda: user/listing + trial.started ─► sugerencia en «Clientes de Hospeda
 
 ### Reglas de cálculo reales
 
-Solo cuentan clientes con vínculo confirmado y atribución `seller`, pagos de la suscripción **PRINCIPAL** (`subscriptionClass`) con `kind = 'period'` y créditos no liberados. Los complementos se tratan aparte (regla `complement`). Tasas, tramos e hitos salen de `earningsPolicy.ts` (`EARNINGS_RATES`, `QUANTITY_TIERS`, `CONTINUITY_PAYMENT`, `QUANTITY_PAYMENT`). La tabla de tarifas del simulador **no** se usa para reales: la mensualidad sale de Hospeda, así partner funciona sin tabla propia.
+Solo cuentan clientes con vínculo confirmado y atribución `seller`, de verticales distintas de partner y tourist (P1), con pagos acreditados desde `HOSPEDA_EARNINGS_START_DATE` (P2), pagos de la suscripción **PRINCIPAL** (`subscriptionClass`) con `kind = 'period'` y créditos no liberados. Los complementos se tratan aparte (regla `complement`). Tasas, tramos e hitos salen de `earningsPolicy.ts` (`EARNINGS_RATES`, `QUANTITY_TIERS`, `CONTINUITY_PAYMENT`, `QUANTITY_PAYMENT`). La tabla de tarifas del simulador **no** se usa para reales: la mensualidad sale de Hospeda, así partner funciona sin tabla propia.
 
 **Mensualidad del cliente** (pesos enteros):
 - Base lista (por defecto): `monthlyListAmountMinor / 100` del plan del período.
@@ -140,12 +149,12 @@ Solo cuentan clientes con vínculo confirmado y atribución `seller`, pagos de l
 - `payment1` en el mes del pago y `payment2` en el mes siguiente.
 - Cuenta para el bono por cantidad de su tanda como si hubiera llegado al pago 3.
 - `continuity` en el mes `pago + 5` (sexto mes cubierto), si el sexto mes queda dentro de lo pagado. Si no (trimestral), en el mes del pago que cubre el sexto mes.
-- Las renovaciones (`sequence ≥ 2` de un ciclo largo) no repiten pago 2 ni continuidad: el motor decide por **mes cubierto equivalente**, nunca por `sequence` crudo. Si la renovación genera algo es la pregunta 5.
+- Las renovaciones (`sequence ≥ 2` de un ciclo largo) no generan nada (P5): el motor decide por **mes cubierto equivalente**, nunca por `sequence` crudo.
 - Cambio de mensual a anual (o al revés) en la misma cadena: los meses cubiertos se cuentan seguidos; cada hito se paga una sola vez.
 
 **Bono por cantidad:** se calcula por `(vendedor, tanda)`, separado del motor por cliente, porque depende de todos los clientes de esa tanda. Tanda según la pregunta 8. Cuenta clientes distintos de la tanda que llegaron al pago 3 (los de ciclo largo cuentan desde su primer pago). Se paga según la pregunta 3. Renglones con `source_key = quantity:<vendedor>:<tanda>:<tramo>`; el total de una tanda es el de su mayor tramo (no acumulativo).
 
-**Complemento y suba:** una mensualidad del complemento o del plan nuevo cuando el admin la marca como provocada por el vendedor (D2, R7). El mes, según la pregunta 4.
+**Complemento y suba:** una mensualidad del complemento o del plan nuevo cuando el admin la marca como provocada por el vendedor (D2, R7), en el mes del primer pago del complemento o del plan nuevo (P4).
 
 **Devoluciones (R5):** al llegar `payment.refunded` de un pago que generó ganancias, el admin decide. Si descuenta, se crean renglones `clawback` negativos en el mes actual por los conceptos de ese pago (alcance según la pregunta 9), proporcionales si la devolución es parcial, con `source_key = clawback:<refundId>:<concept>` (varias devoluciones parciales del mismo pago no chocan). Nada se descuenta solo.
 
@@ -156,6 +165,21 @@ Solo cuentan clientes con vínculo confirmado y atribución `seller`, pagos de l
 - `batchQuantityEarnings`: recibe los clientes de una tanda de un vendedor y devuelve los renglones del bono.
 
 El procesador compara lo que devuelve el motor con lo guardado y agrega solo la diferencia, como renglones nuevos o compensatorios. Así cualquier cliente o tanda se puede recalcular en cualquier momento.
+
+### Catálogo de planes y precios
+
+- El servidor del CRM lee `GET {HOSPEDA_API_URL}/api/v1/integrations/catalog` (con `ETag`) al arrancar, cada 6 h y al recibir `catalog.changed`, y guarda la última versión válida en `hospeda_catalog` (jsonb + `fetched_at`).
+- `GET /_api/earnings/catalog` (todo usuario logueado) devuelve las verticales que el CRM muestra (Alojamiento, Gastronomía/«Comer y salir», Experiencias; partner y tourist no) con sus planes, precio mensual y complementos, más `fetchedAt`.
+- El simulador y la guía usan ese catálogo para las tarifas y el texto de la tabla de planes. Si nunca se pudo leer (integración apagada o caída desde el arranque), usan `earningsPolicy.ts` como respaldo y muestran «Precios de referencia del {FEES_CHECKED_ON}». Si la última lectura tiene más de 24 h, muestran «Precios al {fecha}».
+- El motor del simulador pasa a recibir las tarifas por parámetro (hoy las lee de `EARNINGS_PRICES`). Las pruebas de paridad con el PDF siguen usando las tarifas fijas como fixture: el criterio de la 110 se mantiene contra esos precios.
+- Un plan nuevo en Hospeda aparece en el simulador sin cambiar código. Las celdas del simulador dejan de ser fijas 3 × 3 y se arman desde el catálogo (vertical × plan, ordenadas por `rank`); los presets del PDF se aplican solo si existen los planes `basic`, `professional` y `premium` y se ocultan si no.
+
+### Liquidación
+
+- Tabla `seller_payouts`: `id`, `seller_email`, `paid_on` (fecha), `amount` (pesos enteros > 0), `note`, `created_by_email`, `created_at`, `voided_at`, `voided_by_email`, `void_reason`. Un pago anotado por error se anula con motivo; no se borra.
+- Admin: en «Clientes de Hospeda → Ganancias», por vendedor: ganado por mes, pagos anotados y saldo (ganado − pagado). Botón «Anotar pago» (fecha, monto, nota).
+- Vendedor, en Mis ganancias: lista de pagos recibidos (fecha, monto, nota) y saldo a cobrar. Aviso al vendedor cuando se le anota un pago (`crm_notices.kind` `payout_recorded`).
+- Los pagos no se asignan a meses ni a renglones: el saldo es la diferencia simple.
 
 ### Estado del negocio
 
@@ -184,12 +208,15 @@ El procesador compara lo que devuelve el motor con lo guardado y agrega solo la 
 | GET | `/_api/admin/hospeda/earnings?month=` | admin | Resumen por vendedor |
 | GET | `/_api/earnings/mine?from=&to=` | usuario | Mis ganancias |
 | GET | `/_api/admin/hospeda/diagnostics` | admin | Último seq, atraso, errores |
+| GET | `/_api/earnings/catalog` | usuario | Planes y precios para simulador y guía |
+| GET/POST | `/_api/admin/payouts` | admin | Listar y anotar pagos a vendedores |
+| POST | `/_api/admin/payouts/:id/void` | admin | Anular un pago anotado |
 
 Cada par `.schema.ts`/`.ts` según la convención; Zod en cada entrada; `decide` con `expectedVersion` para evitar dos admins pisándose (409).
 
 ## Configuración
 
-- `HOSPEDA_API_URL`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_INTEGRATION_ENABLED` (apagado por defecto: sin flag, el endpoint responde 503 y el timer no corre).
+- `HOSPEDA_API_URL`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_EARNINGS_START_DATE`, `HOSPEDA_INTEGRATION_ENABLED` (apagado por defecto: sin flag, el endpoint responde 503 y el timer no corre).
 - Documentar en `.env.example` y `docs/`.
 
 ## Pruebas
@@ -217,12 +244,8 @@ Cada par `.schema.ts`/`.ts` según la convención; Zod en cada entrada; `decide`
 
 ## Preguntas abiertas (para el propietario, antes de implementar)
 
-1. **Partner:** ¿mismas tasas (50/50, 30% de continuidad) y mismos tramos de cantidad que el resto? ¿Cuenta junto con las otras verticales para el bono por cantidad?
-2. **Fecha de corte:** ¿desde qué fecha cuentan las ganancias reales? (Clientes que empezaron antes no generan nada aunque se vinculen, salvo que digas otra cosa.)
-3. **Bono por cantidad en la vida real:** propuesta: se paga al cumplir cada tramo, en el mes del pago 3 del cliente que lo hace cumplir; si después se alcanza un tramo mayor, se paga la diferencia.
-4. **Complemento y suba:** propuesta: se pagan en el mes del primer pago del complemento o del plan nuevo.
-5. **Renovaciones de ciclos largos (año 2 del anual):** propuesta: no generan ganancia.
-6. **Liquidación:** ¿hace falta en esta spec marcar cuándo se le pagó al vendedor, o alcanza con el resumen por mes?
-7. **Trimestral y semestral:** el código de Hospeda los tiene (y partner los ofrece) aunque hoy se vendan mensual y anual. Propuesta: misma regla que el anual (una mensualidad en 50/50, cuenta para cantidad en su tanda, continuidad al sexto mes cubierto).
-8. **Tanda del bono por cantidad:** hoy hay tres definiciones distintas (mes de alta en la 110, «mes de la venta» en R3, «mes en que la cerraste» en la 111). Propuesta: el mes en que el vendedor registró «Vendido»; si no lo registró, el mes en que empezó la prueba; sin prueba, el mes del primer pago.
-9. **Alcance del descuento por devolución:** propuesta: se descuenta todo lo que generó ese pago (pago 1: tramo 1 y ficha; pago 2: tramo 2; pago 6: continuidad; anual devuelto entero: tramos 1 y 2 y la continuidad, y la continuidad todavía no devengada ya no se genera). El bono por cantidad ya pagado no se recalcula.
+3. **Bono por cantidad en la vida real:** la regla dice «se cobra en el mes del pago 3» de la tanda; en la vida real no todos los clientes de una tanda hacen el pago 3 el mismo mes. Falta decidir cuándo se cierra el conteo.
+7. **Trimestral y semestral:** propuesta: misma regla que el anual (una mensualidad en 50/50, cuenta para cantidad en su tanda, continuidad al sexto mes cubierto).
+8. **Tanda del bono por cantidad:** propuesta: el mes en que el vendedor registró «Vendido»; si no lo registró, el mes en que empezó la prueba; sin prueba, el mes del primer pago.
+9. **Alcance del descuento por devolución:** propuesta: todo lo que generó ese pago (pago 1: tramo 1 y ficha; pago 2: tramo 2; pago 6: continuidad; anual devuelto entero: tramos 1 y 2 y continuidad). El bono por cantidad ya pagado no se recalcula.
+- Partner (P1): pendiente, fuera de esta spec.
