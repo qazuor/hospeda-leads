@@ -83,6 +83,8 @@ const email='mcp-test-'+Date.now()+'@staff-secret.example';
   const writeCode=new URL(writeApproved.headers.get('location')!).searchParams.get('code')!;
   const writeTokens=await (await exchange({grant_type:'authorization_code',code:writeCode,redirect_uri:redirect,code_verifier:verifier})).json();assert.equal(writeTokens.scope,'crm.read crm.write');
   assert.deepEqual(await access(config()!,writeTokens.access_token),{userId:u.id,scopes:['crm.read','crm.write']});
+  const writeClient=new Client({name:'crm-write-test',version:'1'});await writeClient.connect(new StreamableHTTPClientTransport(new URL(resource),{fetch:fetcher,requestInit:{headers:{authorization:'Bearer '+writeTokens.access_token}}}));
+  try{const names=(await writeClient.listTools()).tools.map(t=>t.name);assert.equal(names.length,16,'a crm.read crm.write token lists the 12 read and 4 write tools with the flag on');assert.ok(['crm_create_business','crm_update_business','crm_reassign_business','crm_save_contact'].every(n=>names.includes(n)));}finally{await writeClient.close();}
   const writeStored=await sql`SELECT scopes FROM crm_mcp_credentials WHERE hash=${hash(writeTokens.refresh_token)}`;assert.equal(writeStored[0]?.scopes,'crm.read crm.write offline_access');
   const keptWrite=await (await exchange({grant_type:'refresh_token',refresh_token:writeTokens.refresh_token})).json();assert.equal(keptWrite.scope,'crm.read crm.write','refresh keeps crm.write while the flag is on');
   // Flag off: the consent POST of a page shown while it was on is rejected, and a refresh strips crm.write for good.

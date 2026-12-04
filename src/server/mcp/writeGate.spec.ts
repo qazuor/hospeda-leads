@@ -64,10 +64,13 @@ describe('MCP route write gating',()=>{
   const reply=await (await post(['crm.read'],batch[1])).json() as Reply;
   expect(reply.result.isError).toBe(true);expect(parse(reply.result as {content:unknown}).code).toBe('MCP_SCOPE_MISSING');expect(reply.result._meta?.['mcp/www_authenticate']).toBeDefined();
  });
- it('lets a crm.write token through to the server when the flag is on',async()=>{
+ it('registers the four write tools and lets a crm.write token reach them when the flag is on',async()=>{
   setup('1');
-  const reply=await (await post(['crm.read','crm.write'],batch[1])).json() as {error?:{message:string};result?:{content?:unknown}};
-  // No write tool is registered yet (Block C), so the SDK answers "not found"; the gate did not intercept.
-  expect(JSON.stringify(reply.result?.content)).toContain('Tool crm_create_business not found');
+  const replies=await (await post(['crm.read','crm.write'],batch)).json() as Reply[];
+  const list=replies.find(r=>r.id===1)!,call=replies.find(r=>r.id===2)!;
+  const names=list.result.tools!.map(t=>t.name);
+  expect(names).toHaveLength(16);expect(names).toEqual(expect.arrayContaining([...writeToolNames]));
+  // The SDK validated the input of the registered tool (rubro is required): the gate did not intercept and the tool exists.
+  expect(call.result.isError).toBe(true);const text=JSON.stringify(call.result.content);expect(text).toContain('Input validation error');expect(text).not.toContain('not found');
  });
 });
