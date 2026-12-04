@@ -33,6 +33,11 @@ describe('crm_create_business schema',()=>{
  ])('rejects %j at %s',(input,path)=>{
   const result=createBusinessArgs.safeParse(input);expect(result.success).toBe(false);expect(paths(result)).toContain(path);
  });
+ it.each(['\u200B','\u200F','\u202A','\u202E','\u2066','\u2069','\uFEFF'])('rejects the invisible or bidi mark U+%s in names, notes and people',mark=>{
+  expect(paths(createBusinessArgs.safeParse({...create,name:`Hotel${mark}Sol`}))).toContain('name');
+  expect(paths(createBusinessArgs.safeParse({...create,notes:`no${mark}ta`}))).toContain('notes');
+  expect(paths(saveContactArgs.safeParse({businessId:'1',name:`An${mark}a`}))).toContain('name');
+ });
  it('allows line breaks in notes only',()=>{
   expect(createBusinessArgs.safeParse({...create,notes:'línea 1\nlínea 2'}).success).toBe(true);
   expect(createBusinessArgs.safeParse({...create,notes:'tab\tno'}).success).toBe(false);

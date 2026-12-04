@@ -4,7 +4,6 @@ import type {ToolAnnotations} from '@modelcontextprotocol/sdk/types.js';
 import {createAccount,editAccount,saveContact} from '../../endpoints/commercial';
 import type {CommercialMutation} from '../../endpoints/commercial.schema';
 import {findNewDncMatches,INSTAGRAM_SHARED} from '../../endpoints/business_duplicate_check';
-import {findContactConflicts} from '../../helpers/businessDuplicates';
 import {DUPLICATE_CANDIDATE_LIMIT,duplicateFieldKey,duplicateRelation,isBlockingDuplicate,type DuplicateCandidate} from '../../helpers/businessDuplicateMatch';
 import {classificationErrors,classificationListErrors,normalizeClassifications,type AccountClassification} from '../../helpers/accountClassification';
 import {changedBusinessDataFields} from '../../helpers/businessDataFields';
@@ -16,12 +15,15 @@ import {WorkflowError} from '../../helpers/workflowHttp';
 import {myBusinessRubros} from '../../helpers/workflowCatalogs';
 import {businessGate,McpWriteError,writeMessage,writeWrap,type Trx,type WriteActor,type WriteOutcome} from './write';
 import type {WriteToolName} from './writeGate';
+import {findMcpDncConflicts} from './dncGuard';
 
 // ---- Schemas (spec 112 §Herramientas). Strings are data: trimmed, length-limited, no control characters (only `\n` in notes). ----
 const id=z.string().regex(/^[1-9][0-9]{0,17}$/);
-const noControl='No puede tener caracteres de control.';
-const line=(max:number,min=0)=>z.string().trim().min(min).max(max).refine(v=>!/[\u0000-\u001F\u007F]/.test(v),noControl);
-const note=(max:number)=>z.string().trim().max(max).refine(v=>!/[\u0000-\u0009\u000B-\u001F\u007F]/.test(v),noControl);
+const noControl='No puede tener caracteres de control ni invisibles.';
+/** Zero-width, bidi embedding/override/isolate marks and BOM: they can hide or reorder text shown to people. */
+const invisible=/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+const line=(max:number,min=0)=>z.string().trim().min(min).max(max).refine(v=>!/[\u0000-\u001F\u007F]/.test(v)&&!invisible.test(v),noControl);
+const note=(max:number)=>z.string().trim().max(max).refine(v=>!/[\u0000-\u0009\u000B-\u001F\u007F]/.test(v)&&!invisible.test(v),noControl);
 const phone=line(50).refine(v=>!v||v.replace(/\D/g,'').length>=6,'Tiene que tener al menos 6 dígitos.');
 const email=z.string().trim().max(320).email();
 const url=line(500).refine(v=>!v||(/^https?:\/\//i.test(v)&&z.string().url().safeParse(v).success),'Tiene que ser una dirección web completa (http:// o https://).');
@@ -57,10 +59,12 @@ export const saveContactArgs=saveContactInput.superRefine((v,ctx)=>{if(!v.contac
 export type Match={id:string;code:string;name:string;city:string|null;matchedChannel:DuplicateCandidate['reason'];via:DuplicateCandidate['via'];relation:DuplicateCandidate['relation'];doNotContact:boolean;ownerName?:string;untrusted:true};
 export const toMatches=(candidates:readonly DuplicateCandidate[]):Match[]=>candidates.slice(0,DUPLICATE_CANDIDATE_LIMIT).map(c=>({id:c.id,code:c.code,name:c.name,city:c.city,matchedChannel:c.reason,via:c.via,relation:c.relation,doNotContact:c.doNotContact,...(c.ownerName?{ownerName:c.ownerName}:{}),untrusted:true}));
 const dncAccountMatch=({account,reasons,byName,actor}:{account:AccountRow;reasons:readonly string[];byName:boolean;actor:WriteActor}):Match=>({id:String(account.id),code:businessCode(account.id),name:account.nombre,city:account.ciudad,
- matchedChannel:byName?'name':reasons.includes('Teléfono compartido')?'phone':reasons.includes('WhatsApp compartido')?'whatsapp':reasons.includes(INSTAGRAM_SHARED)?'instagram':'email',
+ matchedChannel:byName?'name':reasons.includes('Teléfono compartido')?'phone':reasons.includes('WhatsApp compartido')?'whatsapp':reasons.includes(INSTAGRAM_SHARED)?'instagram':'phone',
  via:'business',relation:duplicateRelation({assignedUserEmail:account.assignedUserEmail,archived:!!account.archivedAt,actorEmail:actor.email}),doNotContact:true,untrusted:true});
 const dncError=(matches:readonly Match[])=>new McpWriteError('DUPLICATE_DO_NOT_CONTACT',writeMessage('DUPLICATE_DO_NOT_CONTACT'),{matches,confirmable:false});
-const matchError=(matches:readonly Match[])=>new McpWriteError('DUPLICATE_MATCH','Hay negocios parecidos. No se guardó nada. Mostrale las coincidencias al usuario; si confirma que es otro negocio, reintentá con confirmDuplicate:true y confirmedMatchIds con esos id.',{matches,confirmable:true});
+const matchError=(matches:readonly Match[],confirmable=true)=>new McpWriteError('DUPLICATE_MATCH',confirmable?'Hay negocios parecidos. No se guardó nada. Mostrale las coincidencias al usuario; si confirma que es otro negocio, reintentá con confirmDuplicate:true y confirmedMatchIds con esos id.':'Hay negocios parecidos que no se pueden confirmar desde el asistente. No se guardó nada; revisalo desde el CRM.',{matches,confirmable});
+/** Owner decision 1 / D6: any No contactar business sharing a contact value (15-form phones and persons included) refuses the write; a capped check fails closed. */
+async function assertNoDnc(trx:Trx,query:Parameters<typeof findMcpDncConflicts>[1]){const {candidates,truncated}=await findMcpDncConflicts(trx,query);if(candidates.length||truncated)throw dncError(toMatches(candidates));}
 const isCode=(e:unknown,code:string):e is WorkflowError=>e instanceof WorkflowError&&e.code===code;
 const candidatesOf=(e:WorkflowError)=>(e.extra?.candidates??[]) as DuplicateCandidate[];
 /** D6 + §Confirmación: a confirmation counts only when every current blocker is among the ids the user confirmed. */
@@ -95,6 +99,8 @@ async function createBusiness({trx,actor,args}:{trx:Trx;actor:WriteActor;args:un
  const save:AccountSave={action:'account_save',nombre:input.name,rubro:input.rubro,...columns,...(input.personName?{personName:input.personName}:{}),...(input.personRole?{personRole:input.personRole}:{}),...(input.requestId?{requestKey:input.requestId}:{}),...(responsible?{assignedUserEmail:responsible.email}:{})};
  const after={nombre:input.name,ciudad:columns.ciudad??null,telefono:columns.telefono??null,email:columns.email??null,whatsapp:columns.whatsapp??null,perfilInstagram:columns.perfilInstagram??null};
  const dncMatches=async()=>(await findNewDncMatches(trx,{after})).map(m=>dncAccountMatch({...m,actor}));
+ // Before the first attempt and so before any confirmation: the domain's list is cut at 10 and its DNC check ignores emails and persons.
+ await assertNoDnc(trx,{actor,phones:[columns.telefono,columns.whatsapp],instagram:columns.perfilInstagram??null,email:columns.email??null});
  let result;
  try{
   try{result=await createAccount(trx,actor,save);}
@@ -132,12 +138,15 @@ async function updateBusiness({trx,actor,args}:{trx:Trx;actor:WriteActor;args:un
  const save:AccountSave&{id:string}={action:'account_save',id:input.businessId,nombre:input.name??existing.nombre,...columns,...(otherLinks!==undefined?{verificationUrls:otherLinks}:{}),...(input.rubro?{rubro:input.rubro}:{}),...(input.classifications!==undefined?{classifications:input.classifications}:{})};
  const pick=(k:'ciudad'|'telefono'|'email'|'whatsapp'|'perfilInstagram')=>columns[k]===undefined?existing[k]:columns[k]??null;
  const dncMatches=async(byName:boolean)=>(await findNewDncMatches(trx,{after:{nombre:save.nombre,ciudad:pick('ciudad'),telefono:pick('telefono'),email:pick('email'),whatsapp:pick('whatsapp'),perfilInstagram:pick('perfilInstagram')},before:existing,excludeId:input.businessId})).filter(m=>!byName||m.byName).map(m=>dncAccountMatch({...m,actor}));
+ const changedKey=(k:'telefono'|'whatsapp'|'email'|'perfilInstagram')=>{const v=columns[k];return v&&duplicateFieldKey({key:k,value:v})!==duplicateFieldKey({key:k,value:existing[k]})?v:null;};
+ await assertNoDnc(trx,{actor,excludeId:input.businessId,phones:[changedKey('telefono'),changedKey('whatsapp')],instagram:changedKey('perfilInstagram'),email:changedKey('email')});
  try{await editAccount(trx,actor,save,{dncConfirmable:false});}
  catch(e){
   if(isCode(e,'DO_NOT_CONTACT'))throw dncError(await dncMatches(true));
   if(!isCode(e,'DUPLICATE_BLOCKED'))throw e;
   const candidates=candidatesOf(e);
-  if(e.extra?.confirmable!==true||candidates.some(c=>c.doNotContact))throw dncError(toMatches(candidates.filter(c=>c.doNotContact)));
+  if(candidates.some(c=>c.doNotContact))throw dncError(toMatches(candidates.filter(c=>c.doNotContact)));
+  if(e.extra?.confirmable!==true)throw matchError(toMatches(candidates),false);
   if(!confirmsAll(input,candidates))throw matchError(toMatches(candidates));
   await editAccount(trx,actor,{...save,confirmDuplicate:true},{dncConfirmable:false});
  }
@@ -169,17 +178,21 @@ async function saveBusinessContact({trx,actor,args}:{trx:Trx;actor:WriteActor;ar
  const keep=<T>(next:T|undefined,previous:T)=>next===undefined?previous:next;
  const next={name:input.name??old!.name,position:keep(input.role,old?.position??null),phone:keep(input.phone,old?.phone??null),email:keep(input.email,old?.email??null),preferredChannel:keep(input.preferredChannel,old?.preferredChannel??null),notes:keep(input.notes,old?.notes??null),isPrimary:keep(input.isPrimary,old?.isPrimary??false)};
  if(!old){// MCP-only retry guard: the same person (name + phone or email) already in the business is returned unchanged.
-  const people=await trx.selectFrom('crmContacts').select(['id','name','phone','email','isPrimary']).where('accountId','=',input.businessId).where('deletedAt','is',null).execute();
+  const people=await trx.selectFrom('crmContacts').selectAll().where('accountId','=',input.businessId).where('deletedAt','is',null).execute();
   const phoneKey=duplicateFieldKey({key:'telefono',value:next.phone}),emailKey=duplicateFieldKey({key:'email',value:next.email});
   const twin=people.find(p=>personName(p.name)===personName(next.name)&&(!!phoneKey&&duplicateFieldKey({key:'telefono',value:p.phone})===phoneKey||!!emailKey&&duplicateFieldKey({key:'email',value:p.email})===emailKey));
-  if(twin)return {accountId:input.businessId,body:{created:false,contact:{id:String(twin.id),name:twin.name,isPrimary:twin.isPrimary,untrusted:true},business}};
+  // Spec: «devuelve esa persona con created:false sin escribir». Requested values that differ are reported, never applied silently.
+  if(twin){
+   const requested={role:[input.role,twin.position],phone:[input.phone,twin.phone],email:[input.email,twin.email],preferredChannel:[input.preferredChannel,twin.preferredChannel],notes:[input.notes,twin.notes],isPrimary:[input.isPrimary,twin.isPrimary]} as const;
+   const notApplied=Object.entries(requested).filter(([key,[asked,stored]])=>asked!==undefined&&(key==='phone'?duplicateFieldKey({key:'telefono',value:asked as string|null})!==duplicateFieldKey({key:'telefono',value:stored as string|null}):key==='email'?duplicateFieldKey({key:'email',value:asked as string|null})!==duplicateFieldKey({key:'email',value:stored as string|null}):!same(asked,stored))).map(([key])=>key);
+   return {accountId:input.businessId,body:{created:false,contact:{id:String(twin.id),name:twin.name,isPrimary:twin.isPrimary,untrusted:true},business,...(notApplied.length?{notApplied,warning:`Esa persona ya existía y no se modificó. Para cambiar ${notApplied.join(', ')}, llamá de nuevo con contactId ${twin.id}.`}:{})}};
+  }
  }
  // Owner decision 1: a person whose new phone or email belongs to a No contactar business is always refused here (the app only warns).
  const phoneChanged=!!next.phone&&duplicateFieldKey({key:'telefono',value:next.phone})!==duplicateFieldKey({key:'telefono',value:old?.phone});
  const emailChanged=!!next.email&&duplicateFieldKey({key:'email',value:next.email})!==duplicateFieldKey({key:'email',value:old?.email});
  if(phoneChanged||emailChanged){
-  const {candidates,truncated}=await findContactConflicts(trx,{kind:'dnc',actor,excludeId:input.businessId,phones:phoneChanged?[next.phone]:[],email:emailChanged?next.email:null});
-  if(candidates.length||truncated)throw dncError(toMatches(candidates));
+  await assertNoDnc(trx,{actor,excludeId:input.businessId,phones:phoneChanged?[next.phone]:[],email:emailChanged?next.email:null});
  }
  const saved=await saveContact(trx,actor,{action:'contact_save',accountId:input.businessId,...(old?{id:String(old.id)}:{}),...next});
  return {accountId:input.businessId,body:{created:!old,contact:{id:saved.id,name:next.name,isPrimary:next.isPrimary,untrusted:true},business}};
