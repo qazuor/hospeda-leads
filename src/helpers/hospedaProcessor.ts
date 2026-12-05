@@ -1,15 +1,16 @@
 import {sql,type Kysely,type Transaction,type Updateable} from 'kysely';
 import {db} from './db';
 import type {DB,HospedaClients} from './schema';
+import {hospedaLinkHook} from './hospedaLinking';
 import {HOSPEDA_PERSONAL_DATA_TYPES,hospedaVerticals,isPseudonymisedData,parseHospedaEventData,pseudonymiseEventData,type HospedaEnvelope,type HospedaEvent,type HospedaVertical,type PlanRef} from './hospedaContract';
 
 /**
  * Spec 113 §Recepción de eventos (phase 1a): processes stored Hospeda events into the projections (`hospeda_users`, `hospeda_listings`,
  * `hospeda_clients`, `hospeda_payments`). One processor at a time (`pg_advisory_xact_lock`), one transaction per event, in seq order.
- * A failing event records `process_error`, retries with backoff and blocks only the later events of its subject (user + vertical);
+ * A failing event records `process_error` (a processed one may keep a readable `process_note` of what phase 1b skipped), retries with backoff and blocks only the later events of its subject (user + vertical);
  * after `HOSPEDA_MAX_ATTEMPTS` it stays failed until an admin reprocesses or skips it. Projections follow occurred_at and the natural
  * key of each fact, never the arrival order, so a late or historical event never overwrites newer state.
- * This slice creates no links, tasks, notices or business transitions: phase 1b plugs them into `afterProjection`.
+ * Links, tasks and business transitions (phase 1b) run in `afterProjection`.
  */
 
 type Trx=Transaction<DB>;
@@ -31,10 +32,10 @@ export type ProjectionContext={trx:Trx;row:StoredHospedaEvent};
 
 /**
  * Phase 1b hook, called after the projections of every known event (historical ones included, since link suggestions also cover the
- * backlog). Link suggestions and the automatic business transitions, tasks and notices go here; historical events must never create
- * tasks, notices or transitions. Does nothing in phase 1a.
+ * backlog): link suggestions and, for live events only, the automatic business transitions and tasks (`hospedaLinking.ts`). Returns a
+ * readable note of what it skipped (stored in `process_note` of the processed event).
  */
-export async function afterProjection(_context:ProjectionContext&{event:HospedaEvent}):Promise<void> {}
+export async function afterProjection({trx,row,event}:ProjectionContext&{event:HospedaEvent}):Promise<string|null> {return hospedaLinkHook({trx,row,event});}
 
 const isVertical=(value:string|null):value is HospedaVertical=>value!==null&&(hospedaVerticals as readonly string[]).includes(value);
 
@@ -201,17 +202,17 @@ function personalOwner(row:StoredHospedaEvent):string|null {
  * Projects one stored event and runs the phase 1b hook. Unknown types or versions are a no-op (a personal one of a closed account is
  * pseudonymised). Pseudonymised data that no longer parses is a no-op too, so it never blocks its subject.
  */
-export async function applyHospedaEvent(context:ProjectionContext):Promise<void> {
+export async function applyHospedaEvent(context:ProjectionContext):Promise<string|null> {
  const {row}=context;
  let parsed:ReturnType<typeof parseHospedaEventData>;
  try{parsed=parseHospedaEventData({type:row.type,version:row.version,data:row.data});}
- catch(error){if(isPseudonymisedData(row.data))return;throw error;}
+ catch(error){if(isPseudonymisedData(row.data))return null;throw error;}
  if(!parsed.known){
   if(isPersonalType(row.type)&&!isPseudonymisedData(row.data)&&await isClosedUser(context.trx,personalOwner(row)))await pseudonymiseOwnEvent(context.trx,row);
-  return;
+  return null;
  }
  await project(context,parsed.event);
- await afterProjection({...context,event:parsed.event});
+ return afterProjection({...context,event:parsed.event});
 }
 
 /** Stores one envelope (push or pull); true when it was new. Duplicates (same event id, seq or natural key) are ignored. */
@@ -248,8 +249,8 @@ export async function processHospedaEvents({database=db,maxEvents=5000}:{databas
    await sql`SAVEPOINT hospeda_event`.execute(trx);
    let savepointLive=true;
    try{
-    await applyHospedaEvent({trx,row});
-    await trx.updateTable('hospedaEvents').set({processedAt:sql`now()`,processError:null,nextAttemptAt:null}).where('eventId','=',row.eventId).execute();
+    const note=await applyHospedaEvent({trx,row});
+    await trx.updateTable('hospedaEvents').set({processedAt:sql`now()`,processError:null,processNote:note?.slice(0,1000)??null,nextAttemptAt:null}).where('eventId','=',row.eventId).execute();
     await sql`RELEASE SAVEPOINT hospeda_event`.execute(trx);
     savepointLive=false;
     return 'processed' as const;

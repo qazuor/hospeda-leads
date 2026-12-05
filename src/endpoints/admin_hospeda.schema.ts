@@ -20,6 +20,8 @@ export type SyncOutput={
  state:{lastSeq:string;lastPullAt:Date|null;lastSuccessAt:Date|null;lastError:string|null};
  counts:{pending:number;failing:number;givenUp:number;processed:number;skipped:number};
  failed:HospedaFailedEvent[];
+ /** Latest processed events with a phase 1b note (what the linking hook skipped and why), newest first. */
+ notes:{eventId:string;seq:string;type:string;occurredAt:Date;subjectUserId:string|null;subjectVertical:string|null;note:string}[];
 };
 /** Result of reprocess / skip. */
 export type EventActionOutput={eventId:string};
