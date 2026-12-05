@@ -132,7 +132,7 @@ export async function hospedaLinkDetail(database:Kysely<DB>,{linkId,accountId,vi
  const [hospeda,account,sellers]=await Promise.all([
   clientData(database,{userId:link.userId,vertical:link.vertical}),
   panelId?hospedaAccountPanel(database,{accountId:panelId,viewer}):Promise.resolve(null),
-  database.selectFrom('users').select(['email','displayName','role']).where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').execute(),
+  database.selectFrom('users').select(['email','displayName','role']).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').execute(),
  ]);
  return {link,hospeda,account,sellers};
 }

@@ -11,7 +11,7 @@ import {handle as timelineGET} from '../src/endpoints/business_timeline_GET';
 import type {OutputType as TimelineOutput} from '../src/endpoints/business_timeline_GET.schema';
 import {kickHospedaProcessor,storeHospedaEvent} from '../src/helpers/hospedaProcessor';
 import {hospedaEnvelopeSchema} from '../src/helpers/hospedaContract';
-import {HOSPEDA_CAUSES,HOSPEDA_SALE_REJECTED_OTHER,HOSPEDA_SALE_REJECTED_TRIAL,TRIAL_ENDED_TASK_TITLE,type LinkCandidate} from '../src/helpers/hospedaLinkRules';
+import {HOSPEDA_CAUSES,HOSPEDA_SALE_REJECTED_OTHER,HOSPEDA_SALE_REJECTED_TRIAL,STALE_TRIAL_EXPIRY_CAUSE,TRIAL_ENDED_TASK_TITLE,type LinkCandidate} from '../src/helpers/hospedaLinkRules';
 import {HOSPEDA_SYSTEM_EMAIL} from '../src/helpers/hospedaLinking';
 import {post as qualityPOST} from '../src/endpoints/dataQuality';
 import type {MergePreview} from '../src/endpoints/dataQuality.schema';
@@ -49,6 +49,12 @@ const subscriptionCreated=(userId:string)=>envelope({type:'subscription.created'
 const statusChanged=(userId:string,to:string,occurredAt:string)=>envelope({type:'subscription.status_changed',userId,occurredAt,data:{subscriptionId:`sub-${userId}`,chainId:`chain-${userId}`,from:'PENDING',to,cancellationReason:null,serviceEndsAt:null}});
 const pendingSale=(accountId:string,sellerEmail:string,previousStatus:'contacted'|'interested'='contacted')=>db.insertInto('crmAccountSales').values({accountId,sellerEmail,previousStatus}).returning('id').executeTakeFirstOrThrow();
 const sale=(id:string|number)=>db.selectFrom('crmAccountSales').selectAll().where('id','=',String(id)).executeTakeFirstOrThrow();
+/** A trial that started and expired unpaid long ago (the projection keeps occurred_at order, so both events are old). */
+const oldExpiredTrial=(userId:string)=>[
+ envelope({type:'trial.started',userId,occurredAt:'2026-08-01T12:00:00.000Z',data:{trialId:`t-${userId}`,startedAt:'2026-08-01T12:00:00.000Z',endsAt:'2026-09-01T12:00:00.000Z'}}),
+ envelope({type:'trial.ended',userId,occurredAt:'2026-09-01T12:00:00.000Z',data:{trialId:`t-${userId}`,outcome:'expired',endedAt:'2026-09-01T12:00:00.000Z'}}),
+];
+const decisionSummary=async(accountId:string)=>(await sql<{summary:string}>`SELECT metadata->>'summary' AS summary FROM crm_commercial_journal WHERE account_id=${accountId} AND action='hospeda_link_decided' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.summary??'';
 const eventNote=async(event:Envelope)=>{const row=await db.selectFrom('hospedaEvents').select(['processNote','processError']).where('eventId','=',event.id).executeTakeFirstOrThrow();assert.equal(row.processError,null,'a note is not an error');return row.processNote;};
 const account=(id:string)=>db.selectFrom('crmAccounts').selectAll().where('id','=',id).executeTakeFirstOrThrow();
 const pendingTasks=(id:string,kind:string)=>db.selectFrom('crmTasks').selectAll().where('accountId','=',id).where('kind','=',kind as 'trial_ended').where('status','=','pending').execute();
@@ -367,6 +373,34 @@ try{
  assert.match(await eventNote(h2End)??'',/no hay vendedor ni responsable activo/);
  const sync=expectStatus(await call<SyncOutput&ApiError>(syncGET,{user:admin,path:'/_api/admin/hospeda/sync'}),200,'sync');
  assert.match(sync.notes.find(n=>n.eventId===h2End.id)?.note??'',/no hay vendedor/,'diagnostics list the skipped-with-note events');
+
+
+ // --- Owner decision: a trial that expired unpaid more than 30 days ago changes nothing on confirm (a pending sale is still rejected) ---
+ const oldNi=await makeAccount({nombre:`Vieja prueba ${stamp}`,assignedUserEmail:ana.email,status:'not_interested'}),uo1=uid('u-o1');
+ await deliver(userEvent(uo1),...oldExpiredTrial(uo1));
+ const oldConfirm=expectStatus(await confirm(uo1,{business:{kind:'existing',accountId:oldNi},attribution:'seller'},admin),200,'confirm an old expiry');
+ assert.deepEqual([oldConfirm.account?.status,oldConfirm.task],['not_interested',null],'old expiry: no status change, no task');
+ assert.equal((await pendingTasks(oldNi,'trial_ended')).length,0);
+ assert.ok((await decisionSummary(oldNi)).includes(STALE_TRIAL_EXPIRY_CAUSE),'the decision journal says why');
+ const oldSold=await makeAccount({nombre:`Vieja venta ${stamp}`,assignedUserEmail:ana.email,status:'sold_pending'}),oldSale=await pendingSale(oldSold,ana.email,'contacted'),uo2=uid('u-o2');
+ await deliver(userEvent(uo2),...oldExpiredTrial(uo2));
+ const oldTasks=(await db.selectFrom('crmTasks').select('id').where('accountId','=',oldSold).execute()).length;
+ const oldSoldConfirm=expectStatus(await confirm(uo2,{business:{kind:'existing',accountId:oldSold},attribution:'seller'},admin),200,'confirm an old expiry on Vendido');
+ assert.deepEqual([oldSoldConfirm.sale?.outcome,(await sale(oldSale.id)).rejectReason,oldSoldConfirm.account?.status],['rejected',HOSPEDA_SALE_REJECTED_TRIAL,'contacted'],'the sale does not stay pending');
+ assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',oldSold).where('kind','in',['retake','trial_ended']).where('status','=','pending').execute()).length,0,'no retake and no trial_ended task');
+ assert.ok((await db.selectFrom('crmTasks').select('id').where('accountId','=',oldSold).execute()).length<=oldTasks,'no task created');
+
+ // --- Owner decision: attribution only to active sellers, never admins ---
+ const ua=uid('u-adm');
+ await deliver(userEvent(ua),trialStarted(ua));
+ const toAdmin=expectStatus(await confirm(ua,{business:{kind:'existing',accountId:await makeAccount({assignedUserEmail:ana.email,status:'interested'})},attribution:'seller',sellerEmail:admin.email},admin),400,'an admin cannot be attributed');
+ assert.equal(toAdmin.code,'SELLER_NOT_ALLOWED');
+ const adminOwned=await makeAccount({assignedUserEmail:admin.email,status:'interested'});
+ expectStatus(await confirm(ua,{business:{kind:'existing',accountId:adminOwned},attribution:'seller'},admin),400,'nor by defaulting to an admin responsible');
+ expectStatus(await confirm(ua,{business:{kind:'create'},attribution:'seller',sellerEmail:admin.email},admin),400,'nor when creating the business');
+ expectStatus(await confirm(u1,{attribution:'seller',sellerEmail:admin.email},admin),400,'nor in a correction');
+ const sellersOnly=expectStatus(await call<DetailOutput&ApiError>(detailGET,{user:admin,path:`/_api/admin/hospeda/links/${(await link(ua)).id}`}),200,'detail sellers');
+ assert.ok(!sellersOnly.sellers.some(s=>s.email===admin.email)&&sellersOnly.sellers.every(s=>s.role==='user'),'the picker lists only sellers');
 
  // --- «En prueba» by hand: never a seller; an admin yes (not from Vendido) ---
  const own=await makeAccount({assignedUserEmail:ana.email,status:'interested'});

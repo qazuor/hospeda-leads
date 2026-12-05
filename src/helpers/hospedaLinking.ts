@@ -89,9 +89,9 @@ async function refreshSuggestions(trx:Trx,{userId,vertical}:{userId:string;verti
 }
 
 /** The projection of a client, as the status rules read it. */
-export async function loadClientState(trx:Trx|Kysely<DB>,{userId,vertical}:{userId:string;vertical:string}):Promise<(HospedaClientState&{chainId:string|null;trialEndsAt:Date|null})|null> {
- const row=await trx.selectFrom('hospedaClients').select(['trialStatus','firstPaymentAt','subscriptionStatus','chainId','trialEndsAt']).where('userId','=',userId).where('vertical','=',vertical).executeTakeFirst();
- return row?{trialStatus:row.trialStatus,firstPaymentAt:row.firstPaymentAt,subscriptionStatus:row.subscriptionStatus,chainId:row.chainId,trialEndsAt:row.trialEndsAt}:null;
+export async function loadClientState(trx:Trx|Kysely<DB>,{userId,vertical}:{userId:string;vertical:string}):Promise<(HospedaClientState&{chainId:string|null;trialEndsAt:Date|null;trialEndedAt:Date|null})|null> {
+ const row=await trx.selectFrom('hospedaClients').select(['trialStatus','firstPaymentAt','subscriptionStatus','chainId','trialEndsAt','trialEndedAt']).where('userId','=',userId).where('vertical','=',vertical).executeTakeFirst();
+ return row?{trialStatus:row.trialStatus,firstPaymentAt:row.firstPaymentAt,subscriptionStatus:row.subscriptionStatus,chainId:row.chainId,trialEndsAt:row.trialEndsAt,trialEndedAt:row.trialEndedAt}:null;
 }
 
 /**
@@ -117,10 +117,10 @@ export type AppliedHospedaState={status:BusinessStatus;changed:boolean;task:Crea
  * else the active responsible, else nobody; never to a No contactar business. Both cases are written in the journal cause.
  * `actorEmail` null = a live event: the sale is decided by {@link HOSPEDA_SYSTEM_EMAIL} and the task has no creator.
  */
-export async function applyHospedaState(trx:Trx,{account,link,change,actorEmail,notifySale=false,today=localDay()}:{account:AccountRow;link:Pick<LinkRow,'attribution'|'sellerEmail'>;change:HospedaStatusChange|null;actorEmail:string|null;notifySale?:boolean;today?:string}):Promise<AppliedHospedaState> {
+export async function applyHospedaState(trx:Trx,{account,link,change,actorEmail,notifySale=false,today=localDay(),staleExpiry=false}:{account:AccountRow;link:Pick<LinkRow,'attribution'|'sellerEmail'>;change:HospedaStatusChange|null;actorEmail:string|null;notifySale?:boolean;today?:string;/** A trial that ended long ago (no status, no task): a pending sale is still rejected as an ended trial. */staleExpiry?:boolean}):Promise<AppliedHospedaState> {
  const code=businessCode(account.id);
  if(account.archivedAt)return {status:account.status,changed:false,task:null,sale:null,note:change?`${code} está archivado: no se aplicó «${change.cause}».`:null};
- const sale=await resolveSaleFromHospedaLink(trx,{account,attribution:link.attribution??'none',sellerEmail:link.sellerEmail,target:change?.status??null,actorEmail:actorEmail??HOSPEDA_SYSTEM_EMAIL,notifyConfirm:notifySale});
+ const sale=await resolveSaleFromHospedaLink(trx,{account,attribution:link.attribution??'none',sellerEmail:link.sellerEmail,target:change?.status??(staleExpiry?'interested':null),actorEmail:actorEmail??HOSPEDA_SYSTEM_EMAIL,notifyConfirm:notifySale});
  const saleResolved=sale?.outcome==='confirmed'||sale?.outcome==='rejected';
  let status:BusinessStatus=change?.status??(sale?.outcome==='rejected'?sale.previousStatus:account.status);
  if(account.status==='client'||(account.status==='sold_pending'&&!saleResolved))status=account.status;

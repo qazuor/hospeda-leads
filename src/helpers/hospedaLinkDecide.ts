@@ -9,7 +9,7 @@ import {businessCode,setStateChangeOrigin,type AccountRow} from './businessWorkf
 import {WorkflowError} from './workflowHttp';
 import {lockHospedaProcessor} from './hospedaProcessor';
 import {applyHospedaState,loadClientState,otherLinksTarget,suggestHospedaLink,type AppliedHospedaState,type LinkRow} from './hospedaLinking';
-import {HOSPEDA_VERTICAL_RUBRO,confirmTarget,hospedaVerticalLabel,statusFromProjection} from './hospedaLinkRules';
+import {HOSPEDA_VERTICAL_RUBRO,STALE_TRIAL_EXPIRY_CAUSE,confirmTarget,hospedaVerticalLabel,isStaleTrialExpiry,statusFromProjection} from './hospedaLinkRules';
 import {createAccount} from '../endpoints/commercial';
 import type {myBusinessRubros} from './workflowCatalogs';
 import type {DecideOutput,decideSchema,LinkAccountRef} from '../endpoints/admin_hospeda_links.schema';
@@ -33,9 +33,17 @@ const ref=(account:Pick<AccountRow,'id'|'nombre'|'status'>):LinkAccountRef=>({id
 const json=(value:unknown)=>sql<Json>`${JSON.stringify(value)}::text::jsonb`;
 const validEmail=(value:string|null|undefined)=>value&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())?value.trim():null;
 
-/** An active user who accepted her invitation, by email (case-insensitive), with her stored email. */
-async function activeUser(trx:Trx,email:string):Promise<{email:string;displayName:string}|undefined> {
- return trx.selectFrom('users').select(['email','displayName']).where(sql<boolean>`lower(email)=lower(${email})`).where('deactivatedAt','is',null).where(acceptedInvitation('users')).executeTakeFirst();
+/** 400 when the attributed person is not an active seller. */
+export const SELLER_ONLY_MESSAGE='La venta solo se puede atribuir a un vendedor activo. Los admins no reciben atribución: elegí un vendedor.';
+
+/**
+ * The seller of an attribution: an active user with role `user` (never an admin, owner decision) who accepted her invitation, by email
+ * (case-insensitive), with her stored email. 400 `SELLER_NOT_ALLOWED` otherwise.
+ */
+async function attributedSeller(trx:Trx,email:string):Promise<{email:string;displayName:string}> {
+ const user=await trx.selectFrom('users').select(['email','displayName']).where(sql<boolean>`lower(email)=lower(${email})`).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).executeTakeFirst();
+ if(!user)throw new WorkflowError(SELLER_ONLY_MESSAGE,400,'SELLER_NOT_ALLOWED');
+ return user;
 }
 
 /** A live business by id (404 / 400 when it is trashed or merged). */
@@ -83,8 +91,7 @@ async function confirmLink(trx:Trx,{link,input,actor}:{link:LinkRow;input:Confir
  let created=false,targetId:string;
  if(input.business?.kind==='create'){
   if(input.attribution==='seller'&&!input.sellerEmail)throw new WorkflowError('Elegí el vendedor de la venta.',400,'SELLER_REQUIRED');
-  const responsible=input.attribution==='seller'?(await activeUser(trx,input.sellerEmail!))?.email??null:null;
-  if(input.attribution==='seller'&&!responsible)throw new WorkflowError('Elegí un vendedor activo.',400,'SELLER_NOT_FOUND');
+  const responsible=input.attribution==='seller'?(await attributedSeller(trx,input.sellerEmail!)).email:null;
   targetId=await createFromHospeda(trx,{link,actor,input:input.business,responsible});created=true;
  }else targetId=input.business?.accountId??String(link.accountId);
  const previousId=wasConfirmed&&link.accountId&&String(link.accountId)!==targetId?String(link.accountId):null;
@@ -93,8 +100,7 @@ async function confirmLink(trx:Trx,{link,input,actor}:{link:LinkRow;input:Confir
  const account=await liveAccount(trx,targetId);
  const sellerEmail=input.attribution==='seller'?input.sellerEmail??account.assignedUserEmail:null;
  if(input.attribution==='seller'&&!sellerEmail)throw new WorkflowError('El negocio no tiene responsable: elegí el vendedor de la venta.',400,'SELLER_REQUIRED');
- const seller=sellerEmail?await activeUser(trx,sellerEmail):undefined;
- if(sellerEmail&&!seller)throw new WorkflowError('Elegí un vendedor activo.',400,'SELLER_NOT_FOUND');
+ const seller=sellerEmail?await attributedSeller(trx,sellerEmail):undefined;
  const next={status:'confirmed' as const,accountId:account.id,attribution:input.attribution,sellerEmail:seller?.email??null,commissionBase:input.commissionBase,fichaCompleta:input.fichaCompleta,note:input.note?.trim()||null};
  const updated=await trx.updateTable('hospedaLinks').set({...next,decidedByEmail:actor.email,decidedAt:sql`now()`,version:sql`version+1`,updatedAt:sql`now()`}).where('id','=',link.id).returningAll().executeTakeFirstOrThrow();
  // The business takes the strongest status of its confirmed links when this one is newly linked (first confirmation or a move). A
@@ -102,11 +108,15 @@ async function confirmLink(trx:Trx,{link,input,actor}:{link:LinkRow;input:Confir
  const linkedNow=!wasConfirmed||previousId!==null;
  const sellerChanged=(link.sellerEmail??'').toLowerCase()!==(seller?.email??'').toLowerCase();
  const attributionChanged=wasConfirmed&&(link.attribution!==updated.attribution||sellerChanged);
- let applied:AppliedHospedaState|null=null;
+ let applied:AppliedHospedaState|null=null,staleExpiry=false;
  if(linkedNow||(attributionChanged&&account.status==='sold_pending')){
-  const own=statusFromProjection({client:await loadClientState(trx,{userId:link.userId,vertical:link.vertical})});
+  const client=await loadClientState(trx,{userId:link.userId,vertical:link.vertical});
+  // Owner decision: a trial that ended unpaid more than 30 days ago changes no status and creates no task on confirm (a pending sale is still rejected).
+  staleExpiry=isStaleTrialExpiry({client});
+  const own=staleExpiry?null:statusFromProjection({client});
   const others=await otherLinksTarget(trx,{accountId:String(account.id),exceptLinkId:String(link.id)});
-  applied=await applyHospedaState(trx,{account,link:updated,change:confirmTarget({own,others,accountStatus:account.status}),actorEmail:actor.email});
+  const change=confirmTarget({own,others,accountStatus:account.status});
+  applied=await applyHospedaState(trx,{account,link:updated,change,actorEmail:actor.email,staleExpiry:staleExpiry&&!change});
  }
  let previous:AccountRow|null=null;
  if(previousId){
@@ -126,7 +136,7 @@ async function confirmLink(trx:Trx,{link,input,actor}:{link:LinkRow;input:Confir
  }
  const what=attributionText({attribution:input.attribution,sellerName:seller?.displayName??null,commissionBase:input.commissionBase,fichaCompleta:input.fichaCompleta});
  const head=!wasConfirmed?'Vínculo con Hospeda confirmado':previousId?`Vínculo con Hospeda movido desde ${businessCode(previousId)}`:'Vínculo con Hospeda corregido';
- await journalLink(trx,{accountId:String(account.id),actor,link,decision:!wasConfirmed?'confirmed':previousId?'moved_in':'corrected',summary:`${head} (${hospedaVerticalLabel({vertical:link.vertical})}): ${what}.`,before:linkSnapshot(link),after:linkSnapshot(updated)});
+ await journalLink(trx,{accountId:String(account.id),actor,link,decision:!wasConfirmed?'confirmed':previousId?'moved_in':'corrected',summary:`${head} (${hospedaVerticalLabel({vertical:link.vertical})}): ${what}.${staleExpiry?` ${STALE_TRIAL_EXPIRY_CAUSE}.`:''}`,before:linkSnapshot(link),after:linkSnapshot(updated)});
  // The attributed seller hears about it when the sale becomes hers (new link, a move, or a different seller); the previous seller hears she lost it.
  if(seller&&(linkedNow||sellerChanged)){
   const status:BusinessStatus=applied?.status??account.status;

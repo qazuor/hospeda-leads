@@ -1,9 +1,9 @@
 import {describe,expect,it} from 'vitest';
-import {HOSPEDA_CAUSES,HOSPEDA_SALE_REJECTED_OTHER,HOSPEDA_SALE_REJECTED_TRIAL,LINK_CANDIDATE_LIMIT,confirmTarget,hospedaSaleDecision,liveTransition,strongestHospedaChange,rankLinkCandidates,statusFromProjection,trialUntilText,type CandidateFacts,type CandidateHit,type HospedaClientState,type HospedaStatusChange} from './hospedaLinkRules';
+import {HOSPEDA_CAUSES,HOSPEDA_SALE_REJECTED_OTHER,HOSPEDA_SALE_REJECTED_TRIAL,LINK_CANDIDATE_LIMIT,STALE_TRIAL_EXPIRY_DAYS,confirmTarget,hospedaSaleDecision,isStaleTrialExpiry,liveTransition,strongestHospedaChange,rankLinkCandidates,statusFromProjection,trialUntilText,type CandidateFacts,type CandidateHit,type HospedaClientState,type HospedaStatusChange} from './hospedaLinkRules';
 
 const hit=(id:string,score:number,reason:CandidateHit['reason']='name'):CandidateHit=>({id,code:`H${id}`,name:`Negocio ${id}`,city:'Colón',score,reason});
 const facts=(entries:Record<string,Partial<CandidateFacts>>)=>new Map(Object.entries(entries).map(([id,f])=>[id,{status:'contacted',rubros:[],...f} as CandidateFacts]));
-const client=(values:Partial<HospedaClientState>={}):HospedaClientState=>({trialStatus:null,firstPaymentAt:null,subscriptionStatus:null,...values});
+const client=(values:Partial<HospedaClientState&{trialEndedAt:Date|null;trialEndsAt:Date|null}>={}):HospedaClientState&{trialEndedAt?:Date|null;trialEndsAt?:Date|null}=>({trialStatus:null,firstPaymentAt:null,subscriptionStatus:null,...values});
 
 describe('rankLinkCandidates',()=>{
  it('merges hits per business, keeps the best score and adds a bonus per extra reason',()=>{
@@ -140,5 +140,29 @@ describe('trialUntilText',()=>{
  it('uses the Argentine calendar day',()=>{
   expect(trialUntilText({endsAt:'2027-01-01T02:00:00.000Z'})).toBe('En prueba hasta el 31/12/2026');
   expect(trialUntilText({endsAt:new Date('2027-01-15T15:00:00.000Z')})).toBe('En prueba hasta el 15/1/2027');
+ });
+});
+
+describe('isStaleTrialExpiry',()=>{
+ const now=new Date('2027-03-02T15:00:00.000Z');// 2/3/2027 12:00 in Argentina
+ const endedDaysAgo=(days:number)=>new Date(Date.parse('2027-03-02T15:00:00.000Z')-days*86_400_000);
+ it('is stale only MORE than 30 Argentine calendar days after the trial ended unpaid',()=>{
+  expect(STALE_TRIAL_EXPIRY_DAYS).toBe(30);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndedAt:endedDaysAgo(29)}),now})).toBe(false);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndedAt:endedDaysAgo(30)}),now})).toBe(false);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndedAt:endedDaysAgo(31)}),now})).toBe(true);
+ });
+ it('counts Argentine days, not UTC days',()=>{
+  // 31/1 23:30 in Argentina is already 1/2 in UTC: to 3/3 that is 31 Argentine days (stale) but only 30 UTC days.
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndedAt:new Date('2027-02-01T02:30:00.000Z')}),now:new Date('2027-03-03T12:00:00.000Z')})).toBe(true);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndedAt:new Date('2027-02-01T02:30:00.000Z')}),now:new Date('2027-03-02T12:00:00.000Z')})).toBe(false);
+ });
+ it('falls back to the planned end and never applies to a paid, active or converted trial',()=>{
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndsAt:endedDaysAgo(40)}),now})).toBe(true);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired',trialEndedAt:endedDaysAgo(40),firstPaymentAt:new Date()}),now})).toBe(false);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'active',trialEndsAt:endedDaysAgo(40)}),now})).toBe(false);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'converted',subscriptionStatus:'ACTIVE',trialEndedAt:endedDaysAgo(40)}),now})).toBe(false);
+  expect(isStaleTrialExpiry({client:client({trialStatus:'expired'}),now})).toBe(false);
+  expect(isStaleTrialExpiry({client:null,now})).toBe(false);
  });
 });

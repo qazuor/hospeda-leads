@@ -141,7 +141,7 @@ export function HospedaLinkPanel({ linkId }: { linkId: string }) {
         <label><input type="radio" name={`attr-${link.id}`} checked={form.attribution === 'none'} disabled={busy} onChange={() => update({ attribution: 'none' })}/>No es venta de un vendedor (entró solo)</label>
       </div>
       {form.attribution === 'seller' && <label>Vendedor<CrmNativeSelect value={form.sellerEmail} disabled={busy} onChange={event => { setSellerTouched(true); update({ sellerEmail: event.currentTarget.value }); }}
-        data={[{ value: '', label: 'Elegí el vendedor' }, ...data.sellers.map(s => ({ value: s.email, label: `${s.displayName}${s.role === 'admin' ? ' (admin)' : ''}${s.email === account?.responsible?.email ? ' · responsable' : ''}` }))]}/></label>}
+        data={[{ value: '', label: 'Elegí el vendedor' }, ...data.sellers.map(s => ({ value: s.email, label: `${s.displayName}${s.email === account?.responsible?.email ? ' · responsable' : ''}` }))]}/></label>}
       <div className={styles.inline} role="radiogroup" aria-label="Base de comisión">
         <label><input type="radio" name={`base-${link.id}`} checked={form.commissionBase === 'list'} disabled={busy} onChange={() => update({ commissionBase: 'list' })}/>Base: precio de lista</label>
         <label><input type="radio" name={`base-${link.id}`} checked={form.commissionBase === 'charged'} disabled={busy} onChange={() => update({ commissionBase: 'charged' })}/>Base: lo cobrado</label>

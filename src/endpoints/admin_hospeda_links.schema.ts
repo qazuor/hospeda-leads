@@ -71,7 +71,7 @@ export type HospedaClientData={
  client:{trialStatus:string|null;trialStartedAt:Date|null;trialEndsAt:Date|null;planName:string|null;billingCycle:string|null;subscriptionStatus:string|null;firstPaymentAt:Date|null}|null;
  payments:number;
 };
-/** Detail response. `sellers`: active users who accepted their invitation (the attribution picker). */
+/** Detail response. `sellers`: active sellers (role user, never admins) who accepted their invitation (the attribution picker). */
 export type DetailOutput={link:HospedaLinkRow;hospeda:HospedaClientData;account:AccountPanel|null;sellers:{email:string;displayName:string;role:'admin'|'user'}[]};
 /** Decide response. `previousAccount`: the business the link left (it does not change by itself unless `previousAccountStatus` was sent). */
 export type DecideOutput={

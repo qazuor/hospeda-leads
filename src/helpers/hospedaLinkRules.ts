@@ -93,6 +93,25 @@ export function statusFromProjection({client}:{client:HospedaClientState|null}):
  return null;
 }
 
+/** Days after the trial ended (Argentine calendar days) beyond which confirming a link no longer moves the business (owner decision). */
+export const STALE_TRIAL_EXPIRY_DAYS=30;
+/** Journal text of a confirmation whose trial ended long ago. */
+export const STALE_TRIAL_EXPIRY_CAUSE=`Prueba vencida hace más de ${STALE_TRIAL_EXPIRY_DAYS} días: sin cambio de estado`;
+
+/** Argentine calendar days from `from` to `to` (both instants). */
+const calendarDaysBetween=({from,to}:{from:Date;to:Date}):number=>Math.round((Date.parse(`${localDay(to)}T12:00:00Z`)-Date.parse(`${localDay(from)}T12:00:00Z`))/86_400_000);
+
+/**
+ * True when the projection says the trial ended unpaid (the Interesado case of {@link statusFromProjection}) MORE than
+ * {@link STALE_TRIAL_EXPIRY_DAYS} Argentine calendar days before `now`, by its end date (`trialEndedAt`, else `trialEndsAt`). On confirm,
+ * such a link changes no status and creates no task (a pending sale is still rejected). Live events never use it. Pure.
+ */
+export function isStaleTrialExpiry({client,now=new Date()}:{client:(HospedaClientState&{trialEndedAt?:Date|null;trialEndsAt?:Date|null})|null;now?:Date}):boolean {
+ if(statusFromProjection({client})?.status!=='interested')return false;
+ const end=client?.trialEndedAt??client?.trialEndsAt??null;
+ return !!end&&calendarDaysBetween({from:new Date(end),to:now})>STALE_TRIAL_EXPIRY_DAYS;
+}
+
 /** Precedence of the statuses Hospeda sets when a business has several confirmed links (one per vertical): Cliente > En prueba > Interesado. */
 const HOSPEDA_STATUS_RANK:Readonly<Record<HospedaStatusChange['status'],number>>={client:3,trial:2,interested:1};
 
