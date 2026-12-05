@@ -65,7 +65,7 @@ try{
  assert.equal((await push('x'.repeat(256*1024+1))).status,413,'over 256 KiB');
  assert.equal((await push(first,{contentType:'text/plain'})).status,415,'not JSON content type');
  assert.equal((await push('{not json')).status,415,'unparseable JSON');
- const invalid=await push({...first,id:'nope'} as Envelope);
+ const invalid=await push({...first,id:'nope'} as unknown as Envelope);
  assert.deepEqual([invalid.status,invalid.data.error],[400,'Invalid event envelope']);
  const stored=await push(first);
  assert.deepEqual([stored.status,stored.data],[200,{received:true,duplicate:false}]);
@@ -188,7 +188,9 @@ try{
  const behind=envelope({type:'trial.extended',userId:z,occurredAt:'2027-01-21T00:00:00.000Z'});
  for(const event of [pendingListing,behind])await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'});
  await db.updateTable('hospedaEvents').set({attempts:1,processError:'simulated failure',nextAttemptAt:sql`now()+interval '1 hour'`}).where('eventId','=',pendingListing.id).execute();
- await db.insertInto('hospedaLinks').values({userId:z,vertical:'accommodation',candidates:sql`'[{"accountId":"1","score":90,"reasons":["phone"]}]'::jsonb`}).execute();
+ // trial.started already created the suggested link (phase 1b); give it a stored candidate to pseudonymise.
+ await db.insertInto('hospedaLinks').values({userId:z,vertical:'accommodation',candidates:sql`'[{"accountId":"1","score":90,"reasons":["phone"]}]'::jsonb`})
+  .onConflict(oc=>oc.columns(['userId','vertical']).doUpdateSet({candidates:sql`'[{"accountId":"1","score":90,"reasons":["phone"]}]'::jsonb`})).execute();
  await deliver(envelope({type:'account.closed',userId:z,occurredAt:'2027-02-01T00:00:00.000Z',data:{userId:z}}));
  const closedUser=await db.selectFrom('hospedaUsers').selectAll().where('userId','=',z).executeTakeFirstOrThrow();
  assert.deepEqual([closedUser.closed,closedUser.email,closedUser.displayName,closedUser.mobilePhone,closedUser.city],[true,null,null,null,null]);

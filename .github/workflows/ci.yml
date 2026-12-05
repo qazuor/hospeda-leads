@@ -228,6 +228,11 @@ jobs:
         run: npm run test:hospeda
         env:
           CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda client linking and automatic transitions
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda-linking
+        env:
+          CRM_TEST_DATABASE: "1"
       - name: Business list team defaults and permissions
         if: steps.filter.outputs.code == 'true'
         run: node --import tsx scripts/test-business-list-defaults.ts
