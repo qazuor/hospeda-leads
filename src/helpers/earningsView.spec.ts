@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {batchText,pesos,rowConcept,rowSubject,yearMonthLabel} from './earningsView';
 import type {EarningsRow} from '../endpoints/earnings_mine.schema';
 
-const row=(over:Partial<EarningsRow>={}):EarningsRow=>({concept:'payment1',amount:9000,retroactive:false,account:{id:'7',code:'H7',name:'Cabañas'},vertical:'accommodation',batchMonth:null,...over});
+const row=(over:Partial<EarningsRow>={}):EarningsRow=>({concept:'payment1',amount:9000,retroactive:false,account:{id:'7',code:'H7',name:'Cabañas'},vertical:'accommodation',batchMonth:null,chargebackReversed:false,...over});
 const nb=(text:string)=>text.replace(/ /g,' ');
 
 describe('earningsView',()=>{
@@ -16,6 +16,9 @@ describe('earningsView',()=>{
  });
  it('marks a negative row that is not a clawback as a correction and a positive clawback as a reversal',()=>{
   expect([rowConcept({row:row()}),rowConcept({row:row({amount:-9000})}),rowConcept({row:row({concept:'clawback',amount:-3000})}),rowConcept({row:row({concept:'clawback',amount:3000})})]).toEqual(['Venta inicial · pago 1','Venta inicial · pago 1 (corrección)','Descuento por devolución','Reintegro de descuento por devolución']);
+ });
+ it('labels the refund of a discount whose chargeback Hospeda won (P15)',()=>{
+  expect(rowConcept({row:row({concept:'clawback',amount:3000,chargebackReversed:true})})).toBe('Reintegro por contracargo revertido');
  });
  it('explains the batch progress',()=>{
   expect(nb(batchText({batch:{batchMonth:'2026-12',payMonth:'2027-02',clients:9,tier:null,nextTier:{clients:10,bonus:50000}}}))).toBe('Tanda de dic. 2026: 9 clientes. Te falta 1 para el tramo de $ 50.000, que se cobra en feb. 2027.');

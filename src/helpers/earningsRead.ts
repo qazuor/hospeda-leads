@@ -16,14 +16,22 @@ import type {AdminEarningsOutput} from '../endpoints/admin_hospeda_earnings.sche
 
 /** Longest range of «Mis ganancias», in months. */
 export const MAX_EARNINGS_MONTHS=24;
-type Grouped={sellerEmail:string;earnedMonth:string;concept:EarningConcept;amount:number;retroactive:boolean;accountId:string|null;accountName:string|null;vertical:string|null;batchMonth:string|null};
+type Grouped={sellerEmail:string;earnedMonth:string;concept:EarningConcept;amount:number;retroactive:boolean;accountId:string|null;accountName:string|null;vertical:string|null;batchMonth:string|null;chargebackReversed:boolean};
+
+/**
+ * P15: a positive clawback row written after Hospeda won the chargeback of its key (`clawback:<refund key>:…`). Rows written before the
+ * reversal (the admin changing a discount to «no») keep their own label. `s.created_at>=r.created_at` relies on the compensating ledger rows
+ * and the reversal row being written in the same transaction (the processor's event transaction): both take that transaction's now().
+ */
+const chargebackReversed=sql`(s.concept='clawback' AND s.amount>0 AND EXISTS(SELECT 1 FROM hospeda_chargeback_reversals r JOIN hospeda_events re ON re.event_id=r.refund_event_id
+  WHERE starts_with(s.source_key,'clawback:'||coalesce(re.data->>'refundId',re.event_id::text)||':') AND s.created_at>=r.created_at))`;
 
 const groupedSelect=sql`SELECT e.seller_email,e.earned_month,e.concept,sum(e.amount)::int AS amount,e.retroactive,e.account_id::text AS account_id,a.nombre AS account_name,e.vertical,
-  CASE WHEN e.concept='quantity' THEN e.batch_month END AS batch_month
- FROM seller_earnings e LEFT JOIN crm_accounts a ON a.id=e.account_id`;
-const groupBy=sql`GROUP BY e.seller_email,e.earned_month,e.concept,e.retroactive,e.account_id,a.nombre,e.vertical,CASE WHEN e.concept='quantity' THEN e.batch_month END
+  CASE WHEN e.concept='quantity' THEN e.batch_month END AS batch_month,e.chargeback_reversed
+ FROM (SELECT s.*,${chargebackReversed} AS chargeback_reversed FROM seller_earnings s) e LEFT JOIN crm_accounts a ON a.id=e.account_id`;
+const groupBy=sql`GROUP BY e.seller_email,e.earned_month,e.concept,e.retroactive,e.account_id,a.nombre,e.vertical,CASE WHEN e.concept='quantity' THEN e.batch_month END,e.chargeback_reversed
  HAVING sum(e.amount)<>0`;
-const toRow=(g:Grouped):EarningsRow=>({concept:g.concept,amount:g.amount,retroactive:g.retroactive,account:g.accountId?{id:g.accountId,code:businessCode(g.accountId),name:g.accountName??''}:null,vertical:g.vertical,batchMonth:g.batchMonth});
+const toRow=(g:Grouped):EarningsRow=>({concept:g.concept,amount:g.amount,retroactive:g.retroactive,account:g.accountId?{id:g.accountId,code:businessCode(g.accountId),name:g.accountName??''}:null,vertical:g.vertical,batchMonth:g.batchMonth,chargebackReversed:g.chargebackReversed});
 const ORDER:readonly EarningConcept[]=['payment1','payment2','ficha','continuity','complement','upgrade','quantity','clawback'];
 const byConcept=(a:EarningsRow,b:EarningsRow)=>ORDER.indexOf(a.concept)-ORDER.indexOf(b.concept)||(a.account?.name??'').localeCompare(b.account?.name??'','es')||Number(a.retroactive)-Number(b.retroactive);
 

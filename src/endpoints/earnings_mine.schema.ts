@@ -13,6 +13,7 @@ export type EarningsRow={
  concept:EarningConcept;amount:number;retroactive:boolean;
  account:{id:string;code:string;name:string}|null;vertical:string|null;
  /** Batch of a quantity bonus line. */batchMonth:string|null;
+ /** A positive clawback written because Hospeda won the chargeback it had discounted (P15). */chargebackReversed:boolean;
 };
 /** One month of the ledger. */
 export type EarningsMonth={month:string;total:number;rows:EarningsRow[]};

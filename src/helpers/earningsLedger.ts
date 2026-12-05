@@ -25,7 +25,7 @@ export type ClientFacts=ClientRef&{link:LinkFacts|null;credits:RealCredit[];refu
 const pairKey=({userId,vertical}:ClientRef)=>`${userId}\u0000${vertical}`;
 const pairsSql=(pairs:readonly ClientRef[])=>sql.join(pairs.map(p=>sql`(${p.userId}::text,${p.vertical}::text)`));
 
-/** Facts of many clients in four queries. */
+/** Facts of many clients in four queries. A chargeback Hospeda won (P15) comes with `reversed: true`. */
 export async function loadClientFacts(database:Reader,pairs:readonly ClientRef[]):Promise<Map<string,ClientFacts>> {
  const facts=new Map<string,ClientFacts>(pairs.map(p=>[pairKey(p),{userId:p.userId,vertical:p.vertical,link:null,credits:[],refunds:[],extras:[]}]));
  if(!pairs.length)return facts;
@@ -36,8 +36,9 @@ export async function loadClientFacts(database:Reader,pairs:readonly ClientRef[]
    monthlyListAmountMinor:string|null;chargedAmountMinor:string;releaseReason:RealCredit['releaseReason'];releasedAt:Date|null}>`SELECT p.user_id,p.vertical,p.credit_id,p.chain_id,p.subscription_id,p.subscription_class,p.sequence,p.kind,
    p.credited_at,p.cycle_months,p.monthly_list_amount_minor::text AS monthly_list_amount_minor,p.charged_amount_minor::text AS charged_amount_minor,p.release_reason,p.released_at
    FROM hospeda_payments p WHERE (p.user_id,p.vertical) IN (${pairsSql(pairs)})`.execute(database),
-  sql<ClientRef&{eventId:string;creditId:string;refundId:string|null;amountMinor:string;executedAt:string;discount:boolean|null}>`SELECT p.user_id,p.vertical,e.event_id::text AS event_id,p.credit_id,
-   e.data->>'refundId' AS refund_id,e.data->>'amountMinor' AS amount_minor,e.data->>'executedAt' AS executed_at,d.discount
+  sql<ClientRef&{eventId:string;creditId:string;refundId:string|null;amountMinor:string;executedAt:string;discount:boolean|null;reversed:boolean}>`SELECT p.user_id,p.vertical,e.event_id::text AS event_id,p.credit_id,
+   e.data->>'refundId' AS refund_id,e.data->>'amountMinor' AS amount_minor,e.data->>'executedAt' AS executed_at,d.discount,
+   EXISTS(SELECT 1 FROM hospeda_chargeback_reversals cr WHERE cr.refund_event_id=e.event_id) AS reversed
    FROM hospeda_payments p JOIN hospeda_events e ON e.event_id=ANY(p.refund_event_ids)
    LEFT JOIN hospeda_links l ON l.user_id=p.user_id AND l.vertical=p.vertical
    LEFT JOIN hospeda_refund_decisions d ON d.link_id=l.id AND d.refund_key=coalesce(e.data->>'refundId',e.event_id::text)
@@ -49,7 +50,7 @@ export async function loadClientFacts(database:Reader,pairs:readonly ClientRef[]
  for(const c of credits.rows)facts.get(pairKey(c))?.credits.push({creditId:c.creditId,chainId:c.chainId,subscriptionId:c.subscriptionId,subscriptionClass:c.subscriptionClass,sequence:c.sequence,kind:c.kind,
   creditedAt:c.creditedAt,cycleMonths:c.cycleMonths,monthlyListAmountMinor:c.monthlyListAmountMinor===null?null:Number(c.monthlyListAmountMinor),chargedAmountMinor:Number(c.chargedAmountMinor),
   releaseReason:c.releasedAt?c.releaseReason??'other':null,releasedAt:c.releasedAt});
- for(const r of refunds.rows)facts.get(pairKey(r))?.refunds.push({eventId:r.eventId,refundKey:r.refundId??r.eventId,creditId:r.creditId,amountMinor:Number(r.amountMinor),executedAt:new Date(r.executedAt),discount:r.discount});
+ for(const r of refunds.rows)facts.get(pairKey(r))?.refunds.push({eventId:r.eventId,refundKey:r.refundId??r.eventId,creditId:r.creditId,amountMinor:Number(r.amountMinor),executedAt:new Date(r.executedAt),discount:r.discount,reversed:r.reversed});
  for(const m of marks.rows)facts.get(pairKey(m))?.extras.push({kind:m.kind,subjectKey:m.subjectKey,sellerCaused:m.sellerCaused});
  return facts;
 }
@@ -167,7 +168,7 @@ export async function reconcileBatchEarnings(trx:Trx,{sellerEmail,batchMonth,now
 }
 
 /** Event types whose processing may change a client's earnings. */
-const EARNING_EVENT_TYPES=new Set(['payment.credited','payment.released','payment.refunded']);
+const EARNING_EVENT_TYPES=new Set(['payment.credited','payment.released','payment.refunded','payment.chargeback_reversed']);
 /**
  * Processor hook: reconciles the client of a processed payment event (live or historical) when it has a confirmed link or rows in the
  * ledger. Other events never change earnings by themselves (complements and upgrades wait for the admin decision).
