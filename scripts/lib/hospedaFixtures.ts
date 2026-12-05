@@ -50,3 +50,23 @@ export function envelope({type,data,seq,occurredAt='2027-01-01T12:00:00.000Z',us
 let seqCounter=Math.floor(Date.now()/1000)*1000;
 /** Monotonic seq for synthetic events. */
 export const nextSeq=():number=>++seqCounter;
+
+/**
+ * Catalog response with the shape of Hospeda's production plan catalog (hospeda2 migration 0144_production_plan_catalog.sql): slugs are
+ * per vertical (`owner-basico`, `venue-pro`…), ranks 10/20/30, names include the vertical except accommodation, which uses English names.
+ * Trial/floor plans are not sellable and do not appear. 0144 has no prices: the amounts are the CRM reference prices (test only).
+ */
+export function productionCatalog({prices={accommodation:[18000,35000,65000],venue:[30000,65000,80000],experience:[15000,35000,50000]},addons=[]}:{prices?:Record<'accommodation'|'venue'|'experience',readonly number[]>;addons?:readonly Record<string,unknown>[]}={}) {
+ const names={accommodation:['owner',['Basic','Professional','Premium']],venue:['venue',['Comer y salir Básico','Comer y salir Profesional','Comer y salir Premium']],experience:['experience',['Experiencias Básico','Experiencias Profesional','Experiencias Premium']]} as const;
+ const suffixes=['basico','pro','premium'] as const;
+ const plansOf=(vertical:keyof typeof names)=>suffixes.map((suffix,index)=>{
+  const monthly=prices[vertical][index]!,slug=`${names[vertical][0]}-${suffix}`;
+  return {planId:`plan-${slug}`,planSlug:slug,planName:names[vertical][1][index],planVersionId:`pv-${slug}`,rank:(index+1)*10,
+   options:[{billingOptionId:`bo-${slug}-m`,billingCycle:'monthly',cycleMonths:1,amountMinor:monthly*100,currency:'ARS'},{billingOptionId:`bo-${slug}-a`,billingCycle:'annual',cycleMonths:12,amountMinor:monthly*1000,currency:'ARS'}]};
+ });
+ return {generatedAt:'2026-12-01T12:00:00.000Z',verticals:[
+  {vertical:'accommodation',trialDays:30,plans:plansOf('accommodation')},{vertical:'venue',trialDays:30,plans:plansOf('venue')},{vertical:'experience',trialDays:30,plans:plansOf('experience')},
+  {vertical:'tourist',trialDays:30,plans:[{planId:'plan-tourist-vip',planSlug:'tourist-vip',planName:'VIP',planVersionId:'pv-tourist-vip',rank:10,options:[{billingOptionId:'bo-vip',billingCycle:'monthly',cycleMonths:1,amountMinor:500000,currency:'ARS'}]}]},
+  {vertical:'partner',trialDays:0,plans:[{planId:'plan-partner-silver',planSlug:'partner-silver',planName:'Partner Silver',planVersionId:'pv-partner-silver',rank:10,options:[{billingOptionId:'bo-ps',billingCycle:'monthly',cycleMonths:1,amountMinor:9900000,currency:'ARS'}]}]},
+ ],addons:[...addons]};
+}

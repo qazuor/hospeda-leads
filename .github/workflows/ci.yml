@@ -238,6 +238,11 @@ jobs:
         run: npm run test:hospeda-earnings
         env:
           CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda catalog and seller payouts
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda-catalog-payouts
+        env:
+          CRM_TEST_DATABASE: "1"
       - name: Business list team defaults and permissions
         if: steps.filter.outputs.code == 'true'
         run: node --import tsx scripts/test-business-list-defaults.ts
