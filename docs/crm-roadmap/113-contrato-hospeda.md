@@ -189,10 +189,11 @@ Los eventos `trial.*`, `subscription.*` y `payment.*` siempre traen `subject.ver
 10. **`payment.released`**: un período acreditado se liberó (devolución, reimputación de un pago manual —`manual_payment.reimputed`— u otra causa). `{ creditId; subscriptionId; chainId; sequence; reason: 'refund'|'reimputed'|'other'; releasedAt }`.
 11. **`payment.refunded`**: una devolución ejecutada o un contracargo.
     ```ts
-    { creditId|null; paymentId|null; manualPaymentId|null; refundId|null; subscriptionId; chainId;
-      sequence; kind: 'refund'|'chargeback'; amountMinor; partial: boolean; executedAt; currency: 'ARS' }
+    { creditId|null; paymentId|null; manualPaymentId|null; refundId|null; subscriptionId|null; chainId|null;
+      sequence|null; kind: 'refund'|'chargeback'; amountMinor; partial: boolean; executedAt; currency: 'ARS' }
     ```
     - Un contracargo trae `kind: 'chargeback'`, `refundId: null`, `partial: false`, `amountMinor` = el pago entero y el `creditId` del período acreditado (`covered_period.id`; nulo solo si no hay período acreditado).
+    - Un pago que nunca tuvo período acreditado (addon de pago único, `COBRO_DUPLICADO`, lápida, addon instance sin suscripción) trae `creditId`, `subscriptionId`, `chainId` y `sequence` nulos (agregado el 05/12). El CRM lo guarda y no hace nada: no hay comisión que descontar. Lo mismo vale para `payment.chargeback_reversed`.
 12. **`account.closed`**: `{ userId }`. A partir de acá los eventos de ese usuario no traen datos personales. El consumidor debe borrar o seudonimizar lo que ya guardó.
 13. **`payment.chargeback_reversed`** (agregado el 05/12, decisión P15 de la spec 113): Hospeda ganó un contracargo y recuperó la plata.
     ```ts
