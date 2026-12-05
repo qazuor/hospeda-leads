@@ -8,13 +8,14 @@ const table:Record<BusinessStatus,Record<CommunicationOutcome,BusinessStatus|'='
  interested:{no_answer:'=',talked:'=',interested:'=',not_interested:'not_interested',sold:'sold_pending'},
  not_interested:{no_answer:'=',talked:'=',interested:'interested',not_interested:'=',sold:'sold_pending'},
  sold_pending:{no_answer:'=',talked:'=',interested:null,not_interested:null,sold:null},
+ trial:{no_answer:'=',talked:'=',interested:null,not_interested:null,sold:null},
  client:{no_answer:'=',talked:'=',interested:null,not_interested:null,sold:null},
 };
 
 describe('business status catalog',()=>{
- it('stores exactly the six spec 111 statuses with their screen labels',()=>{
-  expect(businessStatuses).toEqual(['new','contacted','interested','sold_pending','client','not_interested']);
-  expect(businessStatusLabels).toEqual({new:'Nuevo',contacted:'Contactado',interested:'Interesado',sold_pending:'Vendido · por confirmar',client:'Cliente',not_interested:'No le interesa'});
+ it('stores exactly the six spec 111 statuses plus En prueba (spec 113) with their screen labels',()=>{
+  expect(businessStatuses).toEqual(['new','contacted','interested','sold_pending','trial','client','not_interested']);
+  expect(businessStatusLabels).toEqual({new:'Nuevo',contacted:'Contactado',interested:'Interesado',sold_pending:'Vendido · por confirmar',trial:'En prueba',client:'Cliente',not_interested:'No le interesa'});
   expect(businessStatusPluralLabels).toEqual({interested:'Interesados',client:'Clientes',not_interested:'No les interesa'});
  });
  it('rejects the retired statuses',()=>{
@@ -40,8 +41,9 @@ describe('nextStatusForOutcome',()=>{
    if(result.ok)expect(rank[result.status]!).toBeGreaterThanOrEqual(rank[status]!);
   }
  });
- it('offers only No atendió and Hablamos for sold_pending and client',()=>{
+ it('offers only No atendió and Hablamos for sold_pending, trial and client',()=>{
   expect(allowedOutcomes({status:'sold_pending'})).toEqual(['no_answer','talked']);
+  expect(allowedOutcomes({status:'trial'})).toEqual(['no_answer','talked']);
   expect(allowedOutcomes({status:'client'})).toEqual(['no_answer','talked']);
   expect(allowedOutcomes({status:'interested'})).toEqual(communicationOutcomes);
  });
@@ -54,9 +56,10 @@ describe('manual status changes',()=>{
   expect(manualStatusOptions({role:'user',from:'interested'})).toEqual(['new','contacted','sold_pending','not_interested']);
   expect(manualStatusOptions({role:'user',from:'not_interested'})).toEqual(['new','contacted','interested','sold_pending']);
   for(const from of businessStatuses)expect(canSellerSetStatus({from,to:'client'})).toBe(false);
+  for(const from of businessStatuses)expect(canSellerSetStatus({from,to:'trial'})).toBe(false);
  });
- it('locks sold_pending and client for sellers',()=>{
-  for(const from of ['sold_pending','client'] as const){
+ it('locks sold_pending, trial and client for sellers',()=>{
+  for(const from of ['sold_pending','trial','client'] as const){
    expect(isSellerLockedStatus({status:from})).toBe(true);
    expect(manualStatusOptions({role:'user',from})).toEqual([]);
   }
@@ -67,6 +70,12 @@ describe('manual status changes',()=>{
   expect(canSetStatusManually({role:'admin',from:'new',to:'client'})).toBe(true);
   expect(canSetStatusManually({role:'admin',from:'client',to:'client'})).toBe(false);
   expect(canSetStatusManually({role:'user',from:'new',to:'new'})).toBe(false);
+ });
+ it('never offers En prueba by hand (only Hospeda sets it) but lets an admin take a business out of it',()=>{
+  for(const from of businessStatuses)expect(canSetStatusManually({role:'admin',from,to:'trial'})).toBe(false);
+  expect(manualStatusOptions({role:'admin',from:'trial'})).toEqual(['new','contacted','interested','client','not_interested']);
+  expect(canSetStatusManually({role:'admin',from:'trial',to:'sold_pending'})).toBe(false);
+  expect(manualStatusOptions({role:'admin',from:'new'})).not.toContain('trial');
  });
  it('starts a sale only from statuses a rejection can return to',()=>{
   expect(businessStatuses.filter(isSalePreviousStatus)).toEqual(['new','contacted','interested','not_interested']);

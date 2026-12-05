@@ -6,12 +6,12 @@ const options:readonly (readonly [ContactPurpose,string])[]=[['verification','Ve
 export function contactPurposeOptions(businessStatus:string|null|undefined):{value:ContactPurpose;label:string}[]{return options.filter(([value])=>businessStatus==='new'?value==='verification':value!=='verification').map(([value,label])=>({value,label}));}
 /**
  * First purpose offered for an outgoing contact (spec 111 §Integraciones): Nuevo only verifies (the server's purpose rule), Contactado,
- * Interesado and No le interesa resume the conversation, Vendido · por confirmar and Cliente keep the relationship. Unknown: first contact.
+ * Interesado and No le interesa resume the conversation, Vendido · por confirmar, En prueba and Cliente keep the relationship. Unknown: first contact.
  */
 export function defaultContactPurpose(businessStatus:string|null|undefined):ContactPurpose{
  if(businessStatus==='new')return 'verification';
  if(businessStatus==='contacted'||businessStatus==='interested'||businessStatus==='not_interested')return 'resume';
- if(businessStatus==='sold_pending'||businessStatus==='client')return 'relationship';
+ if(businessStatus==='sold_pending'||businessStatus==='trial'||businessStatus==='client')return 'relationship';
  return 'first_contact';
 }
 /** Why the chosen purpose cannot be used yet; empty when it can. */

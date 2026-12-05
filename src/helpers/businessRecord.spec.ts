@@ -109,6 +109,11 @@ describe('statusMenuOptions',()=>{
   expect(statusMenuOptions({status:'sold_pending',admin:false}).options.every(o=>o.disabled)).toBe(true);
   expect(statusMenuOptions({status:'client',admin:false}).locked).toBe(true);
  });
+ it('never offers Vendido to an admin on En prueba (a sale cannot start there)',()=>{
+  const {options}=statusMenuOptions({status:'trial',admin:true});
+  expect(options.map(o=>o.status)).toEqual(['new','contacted','interested','client','not_interested']);
+  expect(statusMenuOptions({status:'trial',admin:false}).locked).toBe(true);
+ });
  it('lets an admin pick anything, Cliente included',()=>{
   const {options,locked}=statusMenuOptions({status:'sold_pending',admin:true});
   expect(locked).toBe(false);

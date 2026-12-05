@@ -15,8 +15,8 @@ export const schema=z.object({
 /** Query as the screen sends it. */
 export type InputType=z.input<typeof schema>;
 
-/** Origin of a status change: «Automático, al registrar la comunicación», «Cambiado a mano por {vendedor}», «Cambiado por el admin», «Confirmado / Rechazado por el admin». */
-export type TimelineStatusOrigin='automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected';
+/** Origin of a status change: «Automático, al registrar la comunicación», «Cambiado a mano por {vendedor}», «Cambiado por el admin», «Confirmado / Rechazado por el admin», «Automático, desde Hospeda» (spec 113). */
+export type TimelineStatusOrigin='automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected'|'hospeda';
 type Base={id:string;at:Date};
 /** One entry of the timeline, discriminated by `kind`. Names of admins are never sent to sellers (`actorName` null, `byAdmin` true). */
 export type TimelineItem=Base&(

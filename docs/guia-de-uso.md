@@ -12,7 +12,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 
 1. Negocio: el comercio o establecimiento (un alojamiento, un restaurante, una excursión). Cada uno tiene un código, por ejemplo H1042, y un responsable.
 2. Persona: alguien del negocio con quien hablás, con su nombre y su rol (dueño, encargado…). Un negocio puede tener varias.
-3. Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».
+3. Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».
 4. Verificado: alguien del equipo confirmó que el negocio existe y que sus datos están bien. No es un estado; los que todavía no lo están muestran «Sin verificar».
 5. No contactar: el negocio pidió que no lo contactemos más. Es una marca aparte del estado y solo un admin la quita.
 6. Tarea: algo que tenés que hacer en un día, con o sin negocio. La mayoría las crea el CRM sola cuando registrás una comunicación.
@@ -285,15 +285,16 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 2. Contactado: ya hablamos.
 3. Interesado: quiere saber más.
 4. Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.
-5. Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.
-6. No le interesa: dijo que no. Puede tener fecha para retomar.
-7. Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa».
+5. En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando llega desde Hospeda, nadie lo elige a mano.
+6. Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.
+7. No le interesa: dijo que no. Puede tener fecha para retomar.
+8. Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa».
 
 **Qué queda al terminar:** Sabés en qué punto está cada negocio y cómo corregirlo si hace falta.
 
 **Tené en cuenta:**
 
-- Con Vendido · por confirmar o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.
+- Con Vendido · por confirmar, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.
 - No contactar y Verificado no son estados: son marcas aparte.
 
 ### Verificado y avisar que no existe

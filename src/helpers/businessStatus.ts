@@ -4,13 +4,13 @@
  */
 
 /** Stored status keys, in the order of the sales path (not_interested last, outside the path). */
-export const businessStatuses=['new','contacted','interested','sold_pending','client','not_interested'] as const;
+export const businessStatuses=['new','contacted','interested','sold_pending','trial','client','not_interested'] as const;
 /** A business status as stored in `crm_accounts.status`. */
 export type BusinessStatus=(typeof businessStatuses)[number];
 
 /** Screen label of each status (glossary of spec 111). */
 export const businessStatusLabels:Readonly<Record<BusinessStatus,string>>={
- new:'Nuevo',contacted:'Contactado',interested:'Interesado',sold_pending:'Vendido · por confirmar',client:'Cliente',not_interested:'No le interesa',
+ new:'Nuevo',contacted:'Contactado',interested:'Interesado',sold_pending:'Vendido · por confirmar',trial:'En prueba',client:'Cliente',not_interested:'No le interesa',
 };
 
 /** Plural labels used by the «Mis negocios» chips where the spec names them. */
@@ -22,13 +22,14 @@ export const manualStatusMenu:Readonly<Record<BusinessStatus,{label:string;hint:
  contacted:{label:'Contactado',hint:'ya hablamos'},
  interested:{label:'Interesado',hint:'quiere saber más'},
  sold_pending:{label:'Vendido',hint:'lo confirma un admin'},
+ trial:{label:'En prueba',hint:'lo cambia Hospeda'},
  client:{label:'Cliente',hint:'venta confirmada'},
  not_interested:{label:'No le interesa',hint:'te preguntamos si retomar'},
 };
 
 /** Help text of the manual status menu. */
 export const MANUAL_STATUS_HELP='Lo normal es que el estado cambie solo al registrar la comunicación. Este menú es para corregirlo.';
-/** Shown to a seller when the status is sold_pending or client. */
+/** Shown to a seller when the status is sold_pending, trial or client. */
 export const SELLER_STATUS_LOCKED='Solo un admin puede cambiarlo';
 
 /** Step 2 of «Registrar comunicación» («¿Qué pasó?»). */
@@ -48,10 +49,10 @@ export const communicationHowLabels:Readonly<Record<CommunicationHow,string>>={i
 /** Narrows an unknown value to a stored business status. */
 export const isBusinessStatus=(value:unknown):value is BusinessStatus=>typeof value==='string'&&(businessStatuses as readonly string[]).includes(value);
 
-/** sold_pending and client: a seller cannot change them by hand, and only «No atendió» / «Hablamos» can be registered. */
-export const isSellerLockedStatus=({status}:{status:BusinessStatus}):boolean=>status==='sold_pending'||status==='client';
+/** sold_pending, trial (spec 113) and client: a seller cannot change them by hand, and only «No atendió» / «Hablamos» can be registered. */
+export const isSellerLockedStatus=({status}:{status:BusinessStatus}):boolean=>status==='sold_pending'||status==='trial'||status==='client';
 
-/** The «¿Qué pasó?» options offered for a business in `status` (sold_pending/client only offer No atendió and Hablamos). */
+/** The «¿Qué pasó?» options offered for a business in `status` (sold_pending/trial/client only offer No atendió and Hablamos). */
 export function allowedOutcomes({status}:{status:BusinessStatus}):readonly CommunicationOutcome[] {
  return isSellerLockedStatus({status})?['no_answer','talked']:communicationOutcomes;
 }
@@ -74,14 +75,17 @@ export function nextStatusForOutcome({status,outcome}:{status:BusinessStatus;out
  return {ok:true,status:next,changed:next!==status};
 }
 
-/** Manual change by a seller (tablero 6 A): any other status except Cliente, and never out of sold_pending or client. */
+/** Manual change by a seller (tablero 6 A): any other status except Cliente and En prueba, and never out of sold_pending, trial or client. */
 export function canSellerSetStatus({from,to}:{from:BusinessStatus;to:BusinessStatus}):boolean {
- return from!==to&&to!=='client'&&!isSellerLockedStatus({status:from});
+ return from!==to&&to!=='client'&&to!=='trial'&&!isSellerLockedStatus({status:from});
 }
 
-/** Manual change by role: an admin may make any transition (including to Cliente); a seller follows `canSellerSetStatus`. */
+/**
+ * Manual change by role: an admin may make any transition (including to Cliente, and out of En prueba) except into En prueba, which only
+ * Hospeda sets (spec 113), and En prueba → Vendido (a sale cannot start from En prueba); a seller follows `canSellerSetStatus`.
+ */
 export function canSetStatusManually({role,from,to}:{role:'admin'|'user';from:BusinessStatus;to:BusinessStatus}):boolean {
- return role==='admin'?from!==to:canSellerSetStatus({from,to});
+ return role==='admin'?from!==to&&to!=='trial'&&!(from==='trial'&&to==='sold_pending'):canSellerSetStatus({from,to});
 }
 
 /** Statuses offered by the manual menu for this role and current status (empty for a seller on sold_pending/client). */
@@ -93,5 +97,5 @@ export function manualStatusOptions({role,from}:{role:'admin'|'user';from:Busine
 export const salePreviousStatuses=['new','contacted','interested','not_interested'] as const;
 /** The status a business had before a sale was marked. */
 export type SalePreviousStatus=(typeof salePreviousStatuses)[number];
-/** Narrows the status before a sale; sold_pending and client cannot start a new sale. */
+/** Narrows the status before a sale; sold_pending, trial and client cannot start a new sale. */
 export const isSalePreviousStatus=(status:BusinessStatus):status is SalePreviousStatus=>(salePreviousStatuses as readonly string[]).includes(status);

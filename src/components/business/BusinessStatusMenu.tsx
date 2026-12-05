@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { CrmDialog, CrmDrawer } from '../ui/CrmDialog';
 import { CrmDateInput } from '../ui/CrmDateInput';
 import { changeBusinessStatus, type InputType as StatusInput } from '../../endpoints/business_status_POST.schema';
-import { businessStatusLabels, MANUAL_STATUS_HELP, manualStatusMenu, SELLER_STATUS_LOCKED, type BusinessStatus } from '../../helpers/businessStatus';
+import { businessStatusLabels, MANUAL_STATUS_HELP, manualStatusMenu, isSalePreviousStatus, SELLER_STATUS_LOCKED, type BusinessStatus } from '../../helpers/businessStatus';
 import { crmSuccess } from '../../helpers/crmFeedback';
 import { useGuardedMutation } from '../../helpers/useGuardedMutation';
 import { localDay } from '../../helpers/workDates';
@@ -139,7 +139,8 @@ export const defaultSaleSeller = ({ sellers, responsibleEmail }: { sellers: read
 function ClientDialog({ target, sellers, responsibleEmail, saving, error, onClose, onSave }: { target: StatusTarget; sellers: readonly SaleUser[]; responsibleEmail: string | null; saving: boolean; error: string | null; onClose: () => void; onSave: (input: { status: 'client'; sale?: { sellerEmail: string } }) => void }) {
   const [record, setRecord] = React.useState(false);
   const [seller, setSeller] = React.useState(() => defaultSaleSeller({ sellers, responsibleEmail }));
-  const canRecord = target.status !== 'sold_pending';
+  // A sale is recorded only from a status that can start one (not Vendido · por confirmar, nor En prueba: Hospeda attributes it).
+  const canRecord = isSalePreviousStatus(target.status);
   const missing = record && !seller;
   return <CrmDialog opened busy={saving} onClose={onClose} title="Marcar como Cliente" description={`${target.name} ${target.code}`}>
     <form className={styles.register} onSubmit={event => { event.preventDefault(); if (!missing) onSave({ status: 'client', ...(record && canRecord ? { sale: { sellerEmail: seller } } : {}) }); }}>
@@ -150,7 +151,7 @@ function ClientDialog({ target, sellers, responsibleEmail, saving, error, onClos
           <option value="">Elegí una vendedora</option>
           {sellers.map(s => <option key={s.email} value={s.email}>{s.displayName}</option>)}
         </select></label>}
-      </> : <p>Se confirma la venta que está por confirmar.</p>}
+      </> : <p>{target.status === 'sold_pending' ? 'Se confirma la venta que está por confirmar.' : 'Pasa a Cliente sin registrar venta: la venta se atribuye al vincularlo con Hospeda.'}</p>}
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       <div className={styles.dialogFoot}>
         <Button variant="outline" onClick={onClose} disabled={saving} disabledReason="Estamos guardando el estado.">Cancelar</Button>
