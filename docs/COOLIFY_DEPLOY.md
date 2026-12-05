@@ -69,7 +69,7 @@ HOSPEDA_INTEGRATION_ENABLED=<optional: 1 turns the Hospeda integration on (spec 
 HOSPEDA_WEBHOOK_SECRET=<signing secret of the Hospeda integration client `crm`; push to https://crm.hospeda.com.ar/_api/integrations/hospeda/events>
 HOSPEDA_API_URL=<base URL of the Hospeda API, e.g. https://api.example.com; the pull reads /api/v1/integrations/events every 5 minutes>
 HOSPEDA_INTEGRATION_KEY=<API key of the Hospeda integration client `crm`, sent as x-hospeda-integration-key>
-HOSPEDA_EARNINGS_START_DATE=<YYYY-MM-DD: first day whose credited payments generate seller earnings (phase 2)>
+HOSPEDA_EARNINGS_START_DATE=<YYYY-MM-DD (Argentina): first day whose credited payments generate seller earnings (spec 113 P2); unset = no earnings are generated or corrected>
 ```
 
 No versionar valores reales.
