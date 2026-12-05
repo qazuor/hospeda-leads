@@ -1,3 +1,44 @@
+## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
+
+Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P14) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
+
+- **#407:** specs.
+- **#408, recepción:**
+  - Migración 079: bandeja `hospeda_events`, proyecciones de usuarios, fichas, clientes, pagos y vínculos, y el estado «En prueba».
+  - Webhook firmado `POST /_api/integrations/hospeda/events` y pull de recuperación cada 5 min.
+  - Procesador ordenado por sujeto, con guardas por `occurred_at`.
+  - Diagnóstico del admin, con reprocesar y saltear.
+- **#409, vínculos:**
+  - Sugerencias de vínculo y la pantalla `/admin/hospeda` («Clientes de Hospeda»).
+  - Confirmar el vínculo con atribución (solo vendedores activos, P11), base y ficha completa.
+  - Estado del negocio derivado de todos sus vínculos: cliente > en prueba > interesado; nunca baja de Cliente.
+  - Transiciones en vivo con origen `hospeda` y tarea `trial_ended`.
+  - Pruebas vencidas hace más de 30 días: sin cambio de estado (P10).
+  - `resolveSaleFromHospedaLink` para la venta pendiente.
+  - Migración 080: `process_note`.
+- **#410, ganancias:**
+  - Migración 081: libro `seller_earnings` append-only.
+  - Motor puro `earningsReal.ts`, con un reconciliador que solo escribe diferencias.
+  - Pestañas «Para decidir» (devoluciones, complementos, subas y vueltas) y «Ganancias» con «Recalcular».
+  - «Mis ganancias» en `/earnings/mine`.
+  - Simulador alineado con las reglas reales: redondeo y bono por cantidad según P3.
+- **#411, catálogo y pagos:**
+  - Migración 082: catálogo de Hospeda con ETag (cada 6 h y ante `catalog.changed`), usado por el simulador y la guía, con respaldo de precios fijos.
+  - `seller_payouts`: el admin anota y anula pagos; el saldo cuenta lo ganado hasta el mes actual menos los pagos no anulados.
+  - Arreglo de la prueba inestable `test:hospeda-linking`: colisión de `seq` entre suites.
+
+**Validación:**
+- Typecheck, build y Vitest de los archivos tocados.
+- Suites nuevas `test:hospeda`, `test:hospeda-linking`, `test:hospeda-earnings` y `test:hospeda-catalog-payouts` en CI, más las suites afectadas (`test:commercial`, `test:analytics`, `test-mcp`, `test:notices`) en PostgreSQL descartable.
+- CI verde en el head exacto de cada PR.
+- Revisión independiente en cada entrega, y dos con sondas numéricas sobre el motor de ganancias.
+
+**No se corrió:** suite unitaria completa local, navegador local y smoke manual de las pantallas nuevas.
+
+**Apagado por defecto:**
+- sin `HOSPEDA_INTEGRATION_ENABLED=1` y sus credenciales no se recibe nada;
+- sin `HOSPEDA_EARNINGS_START_DATE` no se generan ganancias.
+
 ## Spec 112 — MCP de escritura para administradores — 03/12/2026
 
 Ramificada en cinco PR a `staging`. Mergeados: #400 (spec), #401 (bloque A, dominio: `editAccount` y `saveContact` exportados, `via` en el journal), #402 (bloque B, scope `crm.write`, flag `CRM_MCP_WRITE_ENABLED`, el refresh con flag apagado quita `crm.write`, el consentimiento rechaza `crm.write` si el flag se apagó, línea «Escritura» en Configuración → ChatGPT) y #403 (bloque D, Historia «vía asistente»). En revisión: #404 (bloque C, las cuatro herramientas de escritura). Este PR (bloque E) documenta todo en `docs/crm-mcp.md`, `.env.example` y `docs/decisiones.md`; describe el comportamiento del #404, que todavía no está mergeado.
