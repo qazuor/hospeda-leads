@@ -2,6 +2,8 @@ import {sql,type Kysely,type Transaction,type Updateable} from 'kysely';
 import {db} from './db';
 import type {DB,HospedaClients} from './schema';
 import {hospedaLinkHook} from './hospedaLinking';
+import {reconcileAfterHospedaEvent,sweepReimputationGrace} from './earningsLedger';
+import {localDay} from './workDates';
 import {HOSPEDA_PERSONAL_DATA_TYPES,hospedaVerticals,isPseudonymisedData,parseHospedaEventData,pseudonymiseEventData,type HospedaEnvelope,type HospedaEvent,type HospedaVertical,type PlanRef} from './hospedaContract';
 
 /**
@@ -32,10 +34,15 @@ export type ProjectionContext={trx:Trx;row:StoredHospedaEvent};
 
 /**
  * Phase 1b hook, called after the projections of every known event (historical ones included, since link suggestions also cover the
- * backlog): link suggestions and, for live events only, the automatic business transitions and tasks (`hospedaLinking.ts`). Returns a
- * readable note of what it skipped (stored in `process_note` of the processed event).
+ * backlog): link suggestions and, for live events only, the automatic business transitions and tasks (`hospedaLinking.ts`). Then the
+ * phase 2a earnings reconciliation of payment events (live and historical: earnings are bookkeeping, not a business side effect).
+ * Returns a readable note of what it skipped (stored in `process_note` of the processed event).
  */
-export async function afterProjection({trx,row,event}:ProjectionContext&{event:HospedaEvent}):Promise<string|null> {return hospedaLinkHook({trx,row,event});}
+export async function afterProjection({trx,row,event}:ProjectionContext&{event:HospedaEvent}):Promise<string|null> {
+ const note=await hospedaLinkHook({trx,row,event});
+ await reconcileAfterHospedaEvent(trx,{type:event.type,subjectUserId:row.subjectUserId,subjectVertical:row.subjectVertical});
+ return note;
+}
 
 const isVertical=(value:string|null):value is HospedaVertical=>value!==null&&(hospedaVerticals as readonly string[]).includes(value);
 
@@ -282,4 +289,18 @@ export function kickHospedaProcessor():Promise<void> {
   finally{running=null;}
  })();
  return running;
+}
+
+let lastEarningsSweepDay:string|null=null;
+/**
+ * Once per Argentina day (called from the Hospeda timer): the reimputation grace sweep under the processor lock. Never rejects; a failure
+ * is retried on the next tick.
+ */
+export async function runDailyEarningsSweep({now=new Date()}:{now?:Date}={}):Promise<void> {
+ const today=localDay(now);
+ if(lastEarningsSweepDay===today)return;
+ try{
+  await db.transaction().execute(async trx=>{await lockHospedaProcessor(trx);await sweepReimputationGrace(trx,{now});});
+  lastEarningsSweepDay=today;
+ }catch(error){console.error('[hospeda] earnings sweep failed:',error instanceof Error?error.message:'unknown error');}
 }
