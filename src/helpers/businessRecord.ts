@@ -2,7 +2,7 @@ import {businessStatusLabels,communicationHowLabels,communicationOutcomeLabels,i
 import {BUSINESS_DATA_FIELD_LABELS} from './businessDataFields';
 import {postponeReasonLabels} from './workflowCatalogs';
 import {CRM_TIME_ZONE,localDay} from './workDates';
-import type {TimelineItem} from '../endpoints/business_timeline_GET.schema';
+import type {TimelineItem,TimelineStatusOrigin} from '../endpoints/business_timeline_GET.schema';
 
 /**
  * Spec 111 §Ficha: pure view rules of the business record (header, channels, «Próxima tarea», timeline lines, manual status menu and
@@ -138,13 +138,14 @@ const channelTone=(channel:string):TimelineTone=>channel==='whatsapp'?'whatsapp'
 const howTone:Readonly<Record<CommunicationHow,TimelineTone>>={in_person:'visit',call:'call',whatsapp:'whatsapp',instagram:'instagram',other:'other'};
 
 /** Origin line of a status change (spec 111 §Ficha, Historia). */
-export function statusOriginLabel({origin,actorName,reason}:{origin:'automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected';actorName?:string|null;reason?:string|null}):string {
+export function statusOriginLabel({origin,actorName,reason}:{origin:TimelineStatusOrigin;actorName?:string|null;reason?:string|null}):string {
  switch(origin){
   case 'automatic':return 'Automático, al registrar la comunicación';
   case 'seller':return `Cambiado a mano por ${actorName?.trim()||'el vendedor'}`;
   case 'admin':return 'Cambiado por el admin';
   case 'sale_confirmed':return 'Confirmado por el admin';
   case 'sale_rejected':return `Rechazado por el admin${reason?.trim()?`: ${reason.trim()}`:''}`;
+  case 'hospeda':return 'Automático, desde Hospeda';
  }
 }
 
@@ -191,7 +192,8 @@ export type StatusMenuOption={status:BusinessStatus;disabled:boolean};
 export function statusMenuOptions({status,admin}:{status:BusinessStatus;admin:boolean}):{options:StatusMenuOption[];locked:boolean} {
  const locked=!admin&&isSellerLockedStatus({status});
  const order:BusinessStatus[]=admin?['new','contacted','interested','sold_pending','client','not_interested']:['new','contacted','interested','sold_pending','not_interested'];
- return {locked,options:order.map(s=>({status:s,disabled:locked||s===status}))};
+ // Spec 113: from En prueba a sale cannot start (Vendido), so it is not offered.
+ return {locked,options:order.filter(s=>!(status==='trial'&&s==='sold_pending')).map(s=>({status:s,disabled:locked||s===status}))};
 }
 
 /** Day of an instant in words for the banners: «el viernes 27/11». */

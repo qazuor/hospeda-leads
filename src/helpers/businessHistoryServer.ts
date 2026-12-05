@@ -19,7 +19,7 @@ const filterKinds:Readonly<Record<Exclude<TimelineFilter,'all'>,readonly string[
 /** Journal origin + actor role → the origin shown on screen. `system` changes by an admin read as the admin's. */
 export function statusOrigin({origin,actorRole}:{origin:string|null|undefined;actorRole:string|null|undefined}):TimelineStatusOrigin {
  if(origin==='communication')return 'automatic';
- if(origin==='sale_confirmed'||origin==='sale_rejected')return origin;
+ if(origin==='sale_confirmed'||origin==='sale_rejected'||origin==='hospeda')return origin;
  if(origin==='manual')return actorRole==='admin'?'admin':'seller';
  return actorRole==='admin'?'admin':'automatic';
 }

@@ -223,6 +223,11 @@ jobs:
         run: npm run test:register-communication && npm run test:business-status && npm run test:business-similar && npm run test:business-requests && npm run test:admin-review && npm run test:notices
         env:
           CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda event reception and projections
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda
+        env:
+          CRM_TEST_DATABASE: "1"
       - name: Business list team defaults and permissions
         if: steps.filter.outputs.code == 'true'
         run: node --import tsx scripts/test-business-list-defaults.ts

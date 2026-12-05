@@ -25,7 +25,7 @@ export async function makeUser({role,tag,displayName,invited=false}:{role:'admin
 }
 
 /** Inserts a business (verified by default). */
-export async function makeAccount(values:{nombre?:string;assignedUserEmail?:string|null;status?:'new'|'contacted'|'interested'|'sold_pending'|'client'|'not_interested';verified?:boolean;ciudad?:string;telefono?:string;whatsapp?:string;doNotContact?:boolean;archived?:boolean}={}):Promise<string> {
+export async function makeAccount(values:{nombre?:string;assignedUserEmail?:string|null;status?:'new'|'contacted'|'interested'|'sold_pending'|'trial'|'client'|'not_interested';verified?:boolean;ciudad?:string;telefono?:string;whatsapp?:string;doNotContact?:boolean;archived?:boolean}={}):Promise<string> {
  const row=await db.insertInto('crmAccounts').values({nombre:values.nombre??`Negocio ${stamp} ${randomUUID().slice(0,4)}`,assignedUserEmail:values.assignedUserEmail??null,status:values.status??'new',
   verifiedAt:values.verified===false?null:new Date(),ciudad:values.ciudad??null,telefono:values.telefono??null,whatsapp:values.whatsapp??null,doNotContact:values.doNotContact??false,archivedAt:values.archived?new Date():null}).returning('id').executeTakeFirstOrThrow();
  return String(row.id);

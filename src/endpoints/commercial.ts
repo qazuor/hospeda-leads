@@ -276,7 +276,7 @@ export async function post(request:Request){
           if(account.deletedAt||account.mergedIntoId)throw new WorkflowError('Restaurá el negocio antes de archivarlo.',409);
           if(Boolean(account.archivedAt)===input.archived)return {id:input.accountId};
           // An archived business is not worked: its pending automatic contact tasks stop (the sale follow-up and manual tasks stay).
-          if(input.archived)await cancelTasksOfKinds(trx,{accountId:input.accountId,kinds:['next_contact','retake'],result:ARCHIVED_TASK_RESULT});
+          if(input.archived)await cancelTasksOfKinds(trx,{accountId:input.accountId,kinds:['next_contact','retake','trial_ended'],result:ARCHIVED_TASK_RESULT});
           const after=await trx.updateTable("crmAccounts").set({archivedAt:input.archived?new Date():null,updatedAt:new Date()}).where("id","=",input.accountId).returningAll().executeTakeFirstOrThrow();
           await journal(trx,user,{accountId:input.accountId,action:input.archived?"account_archived":"account_unarchived",before:account,after:{...after,reason:input.reason}});
           return {id:input.accountId};

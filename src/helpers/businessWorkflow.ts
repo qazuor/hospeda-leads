@@ -17,8 +17,8 @@ import {WorkflowError} from './workflowHttp';
 type Trx=Transaction<DB>;
 /** A business row as read with `selectAll()`. */
 export type AccountRow=Selectable<CrmAccounts>;
-/** Origin stored in the journal metadata by `crm_audit_business_state` (migration 068). */
-export type StateChangeOrigin='communication'|'manual'|'sale_confirmed'|'sale_rejected'|'system';
+/** Origin stored in the journal metadata by `crm_audit_business_state` (migration 068); `hospeda` = automatic change from Hospeda (spec 113). */
+export type StateChangeOrigin='communication'|'manual'|'sale_confirmed'|'sale_rejected'|'hospeda'|'system';
 
 /** Sets `crm.state_change_origin` (and optionally `crm.state_change_cause`) for the rest of the transaction. */
 export async function setStateChangeOrigin(trx:Trx,{origin,cause=null}:{origin:StateChangeOrigin;cause?:string|null}):Promise<void> {
@@ -36,7 +36,7 @@ export const effectiveOwnerEmail=(account:Pick<AccountRow,'assignedUserEmail'>):
 
 /** A free text as one sentence ending in a single period (a reason typed with its own «.» never reads «todavía.. Volvió»). */
 export const sentence=({text}:{text:string}):string=>`${text.trim().replace(/[.\s]+$/,'')}.`;
-export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup'] as const;
+export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup','trial_ended'] as const;
 /** Task type used for automatic tasks. */
 const AUTOMATIC_TASK_TYPE='followup';
 
@@ -45,7 +45,7 @@ const AUTOMATIC_TASK_TYPE='followup';
 export type CreatedTask={id:string;title:string;dueDate:string;forActor?:boolean};
 
 /** Inserts an automatic task (`origin='automatic'`). `requestKey` ties it to the request that created it (replays find it). */
-export async function createAutomaticTask(trx:Trx,{accountId,title,kind,dueDate,assigneeEmail,actorEmail,requestKey=null}:{accountId:string;title:string;kind:'next_contact'|'retake'|'sold_followup';dueDate:string;assigneeEmail:string;actorEmail:string;requestKey?:string|null}):Promise<CreatedTask> {
+export async function createAutomaticTask(trx:Trx,{accountId,title,kind,dueDate,assigneeEmail,actorEmail,requestKey=null}:{accountId:string;title:string;kind:'next_contact'|'retake'|'sold_followup'|'trial_ended';dueDate:string;assigneeEmail:string;actorEmail:string;requestKey?:string|null}):Promise<CreatedTask> {
  const row=await trx.insertInto('crmTasks').values({accountId,title,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:assigneeEmail,dueDate,kind,origin:'automatic',createdByEmail:actorEmail,requestKey}).returning(['id','title','dueDate']).executeTakeFirstOrThrow();
  return {id:String(row.id),title:row.title,dueDate:dayText(row.dueDate),forActor:assigneeEmail.toLowerCase()===actorEmail.toLowerCase()};
 }
@@ -54,7 +54,7 @@ export async function createAutomaticTask(trx:Trx,{accountId,title,kind,dueDate,
 export const dayText=(value:unknown):string=>value instanceof Date?value.toISOString().slice(0,10):String(value??'').slice(0,10);
 
 /** Closes as done the pending tasks of these kinds of the business (optionally only those assigned to one user). Returns their ids. */
-export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmail,result}:{accountId:string;kinds:readonly ('next_contact'|'retake'|'sold_followup'|'manual')[];assigneeEmail?:string|null;result:string}):Promise<string[]> {
+export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmail,result}:{accountId:string;kinds:readonly ('next_contact'|'retake'|'sold_followup'|'trial_ended'|'manual')[];assigneeEmail?:string|null;result:string}):Promise<string[]> {
  if(!kinds.length)return [];
  let query=trx.updateTable('crmTasks').set({status:'completed',result,completedAt:sql`now()`,updatedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').where('deletedAt','is',null).where('kind','in',[...kinds]);
  if(assigneeEmail!==undefined)query=assigneeEmail===null?query.where('assignedUserEmail','is',null):query.where('assignedUserEmail','=',assigneeEmail);
@@ -62,7 +62,7 @@ export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmai
 }
 
 /** Cancels the pending tasks of these kinds of the business with a factual reason. Returns their ids. */
-export async function cancelTasksOfKinds(trx:Trx,{accountId,kinds,result}:{accountId:string;kinds:readonly ('manual'|'next_contact'|'retake'|'sold_followup')[];result:string}):Promise<string[]> {
+export async function cancelTasksOfKinds(trx:Trx,{accountId,kinds,result}:{accountId:string;kinds:readonly ('manual'|'next_contact'|'retake'|'sold_followup'|'trial_ended')[];result:string}):Promise<string[]> {
  return (await trx.updateTable('crmTasks').set({status:'cancelled',result,completedAt:null,updatedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').where('deletedAt','is',null).where('kind','in',[...kinds]).returning('id').execute()).map(row=>String(row.id));
 }
 
@@ -76,7 +76,7 @@ export const TRASHED_TASK_RESULT='Se canceló porque el negocio se mandó a la P
  * stay resolved.
  */
 export async function trashBusinessCleanup(trx:Trx,{accountId,actorEmail}:{accountId:string;actorEmail:string}):Promise<{cancelledTasks:string[]}> {
- const cancelledTasks=await cancelTasksOfKinds(trx,{accountId,kinds:['manual','next_contact','retake','sold_followup'],result:TRASHED_TASK_RESULT});
+ const cancelledTasks=await cancelTasksOfKinds(trx,{accountId,kinds:['manual','next_contact','retake','sold_followup','trial_ended'],result:TRASHED_TASK_RESULT});
  await trx.updateTable('crmAccountReports').set({status:'trashed',decidedByEmail:actorEmail,decidedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').execute();
  return {cancelledTasks};
 }

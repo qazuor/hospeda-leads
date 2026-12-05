@@ -11,7 +11,7 @@
         "steps": [
           "Negocio: el comercio o establecimiento (un alojamiento, un restaurante, una excursión). Cada uno tiene un código, por ejemplo H1042, y un responsable.",
           "Persona: alguien del negocio con quien hablás, con su nombre y su rol (dueño, encargado…). Un negocio puede tener varias.",
-          "Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».",
+          "Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».",
           "Verificado: alguien del equipo confirmó que el negocio existe y que sus datos están bien. No es un estado; los que todavía no lo están muestran «Sin verificar».",
           "No contactar: el negocio pidió que no lo contactemos más. Es una marca aparte del estado y solo un admin la quita.",
           "Tarea: algo que tenés que hacer en un día, con o sin negocio. La mayoría las crea el CRM sola cuando registrás una comunicación.",
@@ -509,6 +509,7 @@
           "Contactado: ya hablamos.",
           "Interesado: quiere saber más.",
           "Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.",
+          "En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando llega desde Hospeda, nadie lo elige a mano.",
           "Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.",
           "No le interesa: dijo que no. Puede tener fecha para retomar.",
           "Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa»."
@@ -516,7 +517,7 @@
         "result": "Sabés en qué punto está cada negocio y cómo corregirlo si hace falta.",
         "example": [],
         "notes": [
-          "Con Vendido · por confirmar o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.",
+          "Con Vendido · por confirmar, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.",
           "No contactar y Verificado no son estados: son marcas aparte."
         ],
         "url": "",

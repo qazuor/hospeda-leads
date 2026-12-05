@@ -4,7 +4,7 @@ import {businessStatusLabels,businessStatuses} from '../helpers/businessStatus';
 
 describe('badgeTone',()=>{
  it('gives each business status its fixed semantic tone',()=>{
-  expect(businessStatuses.map(key=>badgeTone('status',businessStatusLabels[key]))).toEqual(['slate','sky','blue','violet','green','orange']);
+  expect(businessStatuses.map(key=>badgeTone('status',businessStatusLabels[key]))).toEqual(['slate','sky','blue','violet','green','green','orange']);
  });
  it('gives retired management labels no semantic tone (spec 111)',()=>{
   expect(['Cerrada perdida','Revisado','Sin tarea agendada'].map(value=>badgeTone('status',value))).toEqual(['slate','slate','slate']);
