@@ -6,6 +6,7 @@ import {assertAccountContactAllowed} from './communicationService';
 import {communicationJournal,lockCommunication,CommunicationConflict,CommunicationForbidden} from './communicationService';
 import {randomUUID} from 'node:crypto';
 import {setWorkActor} from './workAudit';
+import {voidMessageMedia} from './messageMediaRegister';
 import type {Kysely} from 'kysely';
 import type {DB} from './schema';
 
@@ -89,6 +90,8 @@ export async function voidAutoRegistration(database:Kysely<DB>,input:{id:string;
    }else if(row?.externalId===registration.externalId){await sql`UPDATE crm_messages SET external_id=NULL,updated_at=now() WHERE id=${registration.messageId}::uuid AND account_id=${registration.accountId}::bigint`.execute(e);skipped.push('El mensaje no se restauró porque fue modificado después.');}
    else skipped.push('El mensaje no se modificó porque cambió después del registro.');
   }
+  // Spec 114: once the WhatsApp id is released, the media row this registration wrote goes too (a later completion writes its own).
+  if(registration.effects.media){const target=registration.inboundId?sql`SELECT external_id AS "externalId" FROM crm_inbound_messages WHERE id=${registration.inboundId}::uuid`:sql`SELECT external_id AS "externalId" FROM crm_messages WHERE id=${registration.messageId}::uuid`;const row=(await target.execute(e)).rows[0] as {externalId:string|null}|undefined;if(!row||row.externalId!==registration.externalId)await voidMessageMedia(e,{media:registration.effects.media});else skipped.push('El archivo del mensaje se conserva porque el mensaje no se liberó.');}
   await sql`UPDATE crm_auto_registrations SET voided_at=now(),voided_by_email=${user.email},void_reason=${input.reason} WHERE id=${input.id}::uuid`.execute(e);
   await communicationJournal(e,{accountId:registration.accountId,entityType:'auto_registration',entityId:registration.id,action:'auto_registration_voided',actor:user,before:{effects:registration.effects,before},after:{reason:input.reason,effects:after,skipped}});
   return {voided:true,skipped};

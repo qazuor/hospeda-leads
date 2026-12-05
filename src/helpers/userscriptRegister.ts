@@ -10,10 +10,12 @@ import type {Executor} from './communicationService';
 import type {User} from './User';
 import {autoRegisterEligibility} from './autoRegistration';
 import {notifyBusinessReplied} from './inboundNotice';
+import {readMessageMedia,writeMessageMedia} from './messageMediaRegister';
+import type {MediaBatchContext,UserscriptMediaInfo,UserscriptMediaResult} from './messageMediaRegister';
 
-export type UserscriptMessage={externalId:string;direction:'in'|'out';text:string;sentAt:string|null;author:string|null;media?:'document'|'image'|'video'|'audio'|null};
+export type UserscriptMessage={externalId:string;direction:'in'|'out';text:string;sentAt:string|null;author:string|null;media?:'document'|'image'|'video'|'audio'|null;mediaInfo?:UserscriptMediaInfo};
 export type UserscriptBatch={accountId:string;chat:{title:string;phone?:string|null};messages:UserscriptMessage[];automatic?:boolean};
-export type UserscriptResult={externalId:string;status:'created'|'duplicate'|'rejected';kind?:'inbound'|'message';id?:string;reason?:string};
+export type UserscriptResult={externalId:string;status:'created'|'duplicate'|'rejected';kind?:'inbound'|'message';id?:string;reason?:string;media?:UserscriptMediaResult|null};
 
 const MAX_FUTURE_MS=10*60_000,MAX_PAST_MS=2*365.25*24*60*60_000;
 /** A WhatsApp opened from "Contactar" matches a sent message prepared at most this long before it (and at most a few minutes after). */
@@ -84,7 +86,7 @@ async function registerOutbound(e:Executor,b:UserscriptBatch,m:UserscriptMessage
  return {externalId:m.externalId,status:'created',kind:'message',id};
 }
 
-async function registerOne(e:Executor,b:UserscriptBatch,m:UserscriptMessage,user:User):Promise<UserscriptResult>{
+async function registerOne(e:Executor,b:UserscriptBatch,m:UserscriptMessage,user:User,ctx:MediaBatchContext):Promise<UserscriptResult>{
  if(!m.text.trim())return {externalId:m.externalId,status:'rejected',reason:'El mensaje no puede estar vacío.'};
  if(b.automatic&&!m.sentAt)return {externalId:m.externalId,status:'rejected',reason:'Sin hora; registralo a mano si corresponde.'};
  const sentAt=m.sentAt?new Date(m.sentAt):new Date();
@@ -95,10 +97,13 @@ async function registerOne(e:Executor,b:UserscriptBatch,m:UserscriptMessage,user
   const eligibility=await autoRegisterEligibility(e,b.accountId,user);
   if(sentAt.getTime()<new Date(eligibility.since).getTime())return {externalId:m.externalId,status:'rejected',reason:'El mensaje es anterior al inicio del registro automático.'};
  }
- const old=await existing(e,b,m);if(old)return old;
+ const old=await existing(e,b,m);if(old)return {...old,media:old.id&&m.media?await readMessageMedia(e,{direction:m.direction,targetId:old.id}):null};
  const pending=m.direction==='out'?await matchingPending(e,b,sentAt,m.text,user):null;
  const before=pending?(await sql<{id:string;status:string;body:string|null;textBody:string|null;summary:string|null;completedAt:Date|null;completedByEmail:string|null;lastInteractionAt:Date|null;revision:number;activityId:string|null;taskId:string|null;purpose:string|null;taskStatus:string|null;taskResult:string|null;taskCompletedAt:Date|null;activityResult:string|null;activityOccurredAt:Date|null;isClient:boolean}>`SELECT m.id::text,m.status,m.body,m.text_body AS "textBody",m.summary,m.completed_at AS "completedAt",m.completed_by_email AS "completedByEmail",m.last_interaction_at AS "lastInteractionAt",m.revision,m.activity_id::text AS "activityId",m.task_id::text AS "taskId",m.purpose,t.status AS "taskStatus",t.result AS "taskResult",t.completed_at AS "taskCompletedAt",a.result AS "activityResult",a.occurred_at AS "activityOccurredAt",b.is_client AS "isClient" FROM crm_messages m JOIN crm_accounts b ON b.id=m.account_id LEFT JOIN crm_tasks t ON t.id=m.task_id LEFT JOIN crm_activities a ON a.id=m.activity_id WHERE m.id=${pending.id}::uuid`.execute(e)).rows[0]:undefined;
  const result=m.direction==='in'?await registerInbound(e,b,m,sentAt,user):await registerOutbound(e,b,m,sentAt,user);
+ // Spec 114 §7.1: the media row of a message this call recorded (created, or a hand-confirmed send now linked to its WhatsApp id).
+ // Written before the automatic-registration row so its effects record it and a void can undo it.
+ const media=m.media&&result.id&&(result.status==='created'||m.direction==='out'&&pending?.kind==='opened')?await writeMessageMedia(e,{accountId:b.accountId,direction:m.direction,externalId:m.externalId,kind:m.media,info:m.mediaInfo,targetId:result.id,user,ctx}):null;
  if(b.automatic&&result.id&&(result.status==='created'||pending?.kind==='opened'&&before?.status==='manual_sent')){
   const created=m.direction==='out'?(await sql<{id:string|null;revision:number}>`SELECT activity_id::text AS id,revision FROM crm_messages WHERE id=${result.id}::uuid`.execute(e)).rows[0]:undefined,activityId=created?.id??null;
   const client=m.direction==='out'&&before?.purpose==='care'&&!before.isClient?(await sql<{isClient:boolean;clientSince:string|null}>`SELECT is_client AS "isClient",client_since::text AS "clientSince" FROM crm_accounts WHERE id=${b.accountId}::bigint`.execute(e)).rows[0]:undefined;
@@ -107,9 +112,11 @@ async function registerOne(e:Executor,b:UserscriptBatch,m:UserscriptMessage,user
   else if(pending?.kind==='opened'&&before?.status==='manual_sent')effects={messageId:result.id,linkedOnly:true};
   else if(before){const activity=before.activityId?{id:activityId,previousResult:before.activityResult,previousOccurredAt:before.activityOccurredAt}:{id:activityId,created:true};effects={messageId:result.id,before:{status:before.status,body:before.body,textBody:before.textBody,summary:before.summary,completedAt:before.completedAt,completedByEmail:before.completedByEmail,lastInteractionAt:before.lastInteractionAt,revision:before.revision},activity,...(before.taskId&&before.taskStatus==='pending'?{taskId:before.taskId}:{}),...(client?.isClient?{clientMarked:true,clientSince:client.clientSince}:{})};}
   else effects={messageId:result.id,created:true,activityId,revision:created?.revision};
+  if(media)effects.media=media;
   await sql`INSERT INTO crm_auto_registrations(id,account_id,user_email,channel,direction,external_id,message_id,inbound_id,effects) VALUES(${randomUUID()}::uuid,${b.accountId}::bigint,${user.email},'whatsapp',${m.direction},${m.externalId},${m.direction==='out'?result.id:null}::uuid,${m.direction==='in'?result.id:null}::uuid,${JSON.stringify(effects)}::text::jsonb)`.execute(e);
  }
- return result;
+ if(!m.media||!result.id)return {...result,media:null};
+ return {...result,media:await readMessageMedia(e,{direction:m.direction,targetId:result.id})};
 }
 
 /**
@@ -121,21 +128,21 @@ export async function registerUserscriptBatch(e:Executor,b:UserscriptBatch,user:
  if(account.mergedIntoId)throw new CrmForbidden('Este negocio se fusionó con otro. Registrá los mensajes en el negocio resultante.');
  if(b.automatic){const eligibility=await autoRegisterEligibility(e,b.accountId,user);if(!eligibility.enabled)throw Object.assign(new Error('El registro automático no está disponible para este negocio.'),{name:'AutoRegisterConflict',reason:eligibility.reason});}
  await lockCommunication(e,async()=>({accountIds:[b.accountId]}));
- const results:UserscriptResult[]=[],seen=new Set<string>();
+ const results:UserscriptResult[]=[],seen=new Set<string>(),ctx:MediaBatchContext={};
  for(const m of b.messages){
-  if(seen.has(m.externalId)){results.push({externalId:m.externalId,status:'rejected',reason:'Repetido en el lote'});continue;}
+  if(seen.has(m.externalId)){results.push({externalId:m.externalId,status:'rejected',reason:'Repetido en el lote',media:null});continue;}
   seen.add(m.externalId);
   await sql`SAVEPOINT userscript_message`.execute(e);
   try{
-   results.push(await registerOne(e,b,m,user));
+   const result=await registerOne(e,b,m,user,ctx);results.push({...result,media:result.media??null});
    await sql`RELEASE SAVEPOINT userscript_message`.execute(e);
   }catch(error){
    await sql`ROLLBACK TO SAVEPOINT userscript_message`.execute(e);
    const duplicate=isUniqueViolation(error)?await existing(e,b,m):null;
-   if(duplicate){results.push(duplicate);continue;}
+   if(duplicate){results.push({...duplicate,media:duplicate.id&&m.media?await readMessageMedia(e,{direction:m.direction,targetId:duplicate.id}):null});continue;}
    const known=error instanceof Error&&!('code' in error);
    if(!known)console.error('userscript register failed',{externalId:m.externalId,error:error instanceof Error?error.message:String(error)});
-   results.push({externalId:m.externalId,status:'rejected',reason:known?(error as Error).message:'No se pudo registrar este mensaje.'});
+   results.push({externalId:m.externalId,status:'rejected',reason:known?(error as Error).message:'No se pudo registrar este mensaje.',media:null});
   }
  }
  return results;
