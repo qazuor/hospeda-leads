@@ -80,8 +80,8 @@ export type DecideOutput={
 };
 /** Query key of the pending counter (Administración and «Clientes de Hospeda» share it). */
 export const HOSPEDA_PENDING_QUERY_KEY=['hospeda-pending'] as const;
-/** GET /_api/admin/hospeda/pending: suggestions waiting for the admin (navigation counter). */
-export type PendingOutput={count:number};
+/** GET /_api/admin/hospeda/pending: what waits for the admin (navigation counter): `links` to link plus `decisions` «Para decidir». */
+export type PendingOutput={count:number;links:number;decisions:number};
 
 /** Loads one tab of «Clientes de Hospeda». */
 export const getHospedaLinks=(input:z.input<typeof listQuery>,init:RequestInit={}):Promise<ListOutput>=>{
