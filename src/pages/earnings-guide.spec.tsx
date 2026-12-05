@@ -10,12 +10,13 @@ afterEach(cleanup);
 const mount=()=>render(<MantineProvider><MemoryRouter initialEntries={['/earnings/guide']}><EarningsGuidePage/></MemoryRouter></MantineProvider>);
 
 describe('Ganancias · Cómo funciona (spec 111 D19)',()=>{
- it('shows the two tabs, with «Cómo funciona» active and no «Mis ganancias»',()=>{
+ it('shows the three tabs, with «Cómo funciona» active and «Mis ganancias» third (spec 113)',()=>{
   mount();
   const nav=screen.getByRole('navigation',{name:'Ganancias'});
   expect(screen.getByRole('link',{name:'Simulador'}).getAttribute('href')).toBe('/earnings/simulator');
   expect(screen.getByRole('link',{name:'Cómo funciona'}).getAttribute('aria-current')).toBe('page');
-  expect(nav.textContent).not.toContain('Mis ganancias');
+  expect(screen.getByRole('link',{name:'Mis ganancias'}).getAttribute('href')).toBe('/earnings/mine');
+  expect([...nav.querySelectorAll('a')].map(a=>a.textContent)).toEqual(['Simulador','Cómo funciona','Mis ganancias']);
  });
  it('explains that each sale counts once, in the month it was closed',()=>{
   mount();
