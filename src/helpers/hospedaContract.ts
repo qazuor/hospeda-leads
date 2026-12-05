@@ -79,7 +79,9 @@ export const hospedaEventDataSchemas={
   paymentMethod:z.enum(['CARD','MANUAL']),status:z.string().min(1).max(50),
  }),
  'subscription.status_changed':z.object({subscriptionId:hid,chainId:hid,from:opt(z.string().max(50)),to:z.string().min(1).max(50),cancellationReason:opt(text),serviceEndsAt:opt(iso)}),
- 'subscription.plan_changed':z.object({chainId:hid,direction:z.enum(['upgrade','downgrade']),fromSubscriptionId:hid,toSubscriptionId:hid,from:planRefSchema,to:planRefSchema,effectiveAt:iso}),
+ /** `direction` is an open string like billingCycle: 'upgrade' | 'downgrade' | 'cycle_change' (same plan, new billing cycle) today. Only
+  * 'upgrade' opens the «¿Lo provocó el vendedor?» decision, so an unknown future value is stored and never blocks the client. */
+ 'subscription.plan_changed':z.object({chainId:hid,direction:z.string().trim().min(1).max(50),fromSubscriptionId:hid,toSubscriptionId:hid,from:planRefSchema,to:planRefSchema,effectiveAt:iso}),
  'payment.credited':z.object({
   creditId:hid,paymentId:opt(hid),manualPaymentId:opt(hid),source:z.enum(['card','manual']),subscriptionId:hid,chainId:hid,subscriptionClass,
   sequence:z.number().int().positive(),kind:z.enum(['period','proration']),periodStart:iso,periodEnd:iso,creditedAt:iso,
