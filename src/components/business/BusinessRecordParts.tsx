@@ -5,6 +5,7 @@ import { CrmTag } from '../BusinessStatusChip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../DropdownMenu';
 import type { BusinessTask, CommercialDetail } from '../../endpoints/commercial.schema';
 import { RECORD_CHANNEL_LABELS, dncBanner, nextTaskBanner, soldPendingBanner, type RecordChannel } from '../../helpers/businessRecord';
+import { trialUntilText } from '../../helpers/hospedaLinkRules';
 import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
 
@@ -76,6 +77,7 @@ export function RecordBanners({ detail, dncSince, mergedFromCode = null }: { det
   const dnc = detail.account.doNotContact ? dncBanner({ since: dncSince }) : null;
   return <>
     {sold && <div className={`${styles.banner} ${styles.bannerWarn}`} role="status"><div>{sold.title}<small>{sold.detail}</small></div></div>}
+    {detail.account.status === 'trial' && detail.trialEndsAt && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>{trialUntilText({ endsAt: detail.trialEndsAt })}</div></div>}
     {dnc && <div className={`${styles.banner} ${styles.bannerDnc}`} role="status"><div>{dnc.title}<small>{dnc.detail}</small></div></div>}
     {mergedFromCode && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>{`El negocio ${mergedFromCode} se fusionó con ${detail.account.code}. Su historial ahora está acá.`}</div></div>}
     {detail.account.archivedAt && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>{archivedBanner({ canModify: detail.canModify })}</div></div>}

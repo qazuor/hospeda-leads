@@ -26,7 +26,8 @@ describe('app navigation (spec 111 §Navegación)',()=>{
  });
  it('lists the admin tools with Ajustes del CRM at /admin/settings',()=>{
   expect(adminNavigation[0]).toBe(adminEntry);
-  expect(pairs(adminNavigation.slice(1))).toEqual([['Ajustes del CRM','/admin/settings'],['Negocios archivados','/archived'],['Importar negocios','/accounts?adminTool=import'],['Duplicados','/accounts?adminTool=duplicates'],['Estadísticas del equipo','/analytics'],['Historial del equipo','/history'],['Plantillas de mensajes','/templates'],['Papelera','/trash'],['Mensajes sin asociar','/inbound']]);
+  expect(pairs(adminNavigation.slice(1))).toEqual([['Ajustes del CRM','/admin/settings'],['Negocios archivados','/archived'],['Importar negocios','/accounts?adminTool=import'],['Duplicados','/accounts?adminTool=duplicates'],['Estadísticas del equipo','/analytics'],['Historial del equipo','/history'],['Plantillas de mensajes','/templates'],['Papelera','/trash'],['Mensajes sin asociar','/inbound'],['Clientes de Hospeda','/admin/hospeda']]);
+  expect(adminNavigation.filter(item=>'badge' in item).map(item=>[item.url,'badge' in item?item.badge:null])).toEqual([['/admin','review'],['/admin/hospeda','hospeda']]);
  });
  it('marks the active destination without matching / everywhere',()=>{
   expect(isNavigationActive({url:'/',pathname:'/',search:''})).toBe(true);
