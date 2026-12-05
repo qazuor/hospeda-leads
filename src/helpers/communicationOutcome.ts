@@ -113,7 +113,7 @@ export type CommunicationPlan={
  task:{title:string;kind:Exclude<CrmTaskKind,'manual'|'trial_ended'>;dueDate:string}|null;
  createSale:boolean;
  /** Pending automatic task kinds of the business, assigned to the responsible, that close as done with `RESOLVED_ON_REGISTER`. */
- closeKinds:readonly ('next_contact'|'retake')[];
+ closeKinds:readonly ('next_contact'|'retake'|'trial_ended')[];
 };
 
 /**
@@ -130,7 +130,7 @@ export function planCommunication({status,outcome,how,next,verified,noAnswerStre
   previousStatus:status,status:transition.status,statusChanged:transition.changed,
   verify:!verified&&outcomeVerifies({outcome}),noAnswerStreak:nextNoAnswerStreak({streak:noAnswerStreak,outcome}),
   // Owner decision N6: «Vendido» keeps the pending tasks while the sale waits for the admin; confirming it cancels them (`decideSale`).
-  task,createSale:outcome==='sold',closeKinds:outcome==='sold'?[]:['next_contact','retake'],
+  task,createSale:outcome==='sold',closeKinds:outcome==='sold'?[]:['next_contact','retake','trial_ended'],
  }};
 }
 

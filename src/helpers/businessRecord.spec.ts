@@ -111,13 +111,19 @@ describe('statusMenuOptions',()=>{
  });
  it('never offers Vendido to an admin on En prueba (a sale cannot start there)',()=>{
   const {options}=statusMenuOptions({status:'trial',admin:true});
-  expect(options.map(o=>o.status)).toEqual(['new','contacted','interested','client','not_interested']);
+  expect(options.map(o=>o.status)).toEqual(['new','contacted','interested','trial','client','not_interested']);
+  expect(options.find(o=>o.status==='trial')?.disabled).toBe(true);
   expect(statusMenuOptions({status:'trial',admin:false}).locked).toBe(true);
  });
  it('lets an admin pick anything, Cliente included',()=>{
   const {options,locked}=statusMenuOptions({status:'sold_pending',admin:true});
   expect(locked).toBe(false);
   expect(options.filter(o=>!o.disabled).map(o=>o.status)).toContain('client');
+  expect(options.map(o=>o.status)).not.toContain('trial');
+ });
+ it('offers En prueba to an admin only (spec 113)',()=>{
+  expect(statusMenuOptions({status:'interested',admin:true}).options.map(o=>o.status)).toEqual(['new','contacted','interested','sold_pending','trial','client','not_interested']);
+  expect(statusMenuOptions({status:'interested',admin:false}).options.map(o=>o.status)).not.toContain('trial');
  });
 });
 

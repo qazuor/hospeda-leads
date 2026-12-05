@@ -96,6 +96,10 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
   FROM crm_tasks t WHERE ${inFamily('t.account_id',family)} AND t.status='cancelled' AND t.deleted_at IS NULL
    ${viewer.role==='admin'?sql``:sql`AND (t.origin='automatic' OR lower(t.assigned_user_email)=lower(${viewer.email}))`}
   UNION ALL
+  -- Spec 113: Hospeda link decisions (who the sale counts for) are admin-only.
+  SELECT 'journal:'||j.id::text,'hospeda_link',j.created_at,j.actor_email,jsonb_build_object('summary',j.metadata->>'summary')
+  FROM crm_commercial_journal j WHERE ${inFamily('j.account_id',family)} AND j.action='hospeda_link_decided' AND ${viewer.role==='admin'?sql`true`:sql`false`}
+  UNION ALL
   SELECT 'postponed:'||p.id::text,'task_postponed',p.created_at,p.actor_email,jsonb_build_object('taskId',p.task_id::text,'title',t.title,'fromDate',p.from_date::text,'toDate',p.to_date::text,'reasonCode',p.reason_code,'reasonText',p.reason_text)
   FROM crm_task_postponements p JOIN crm_tasks t ON t.id=p.task_id WHERE ${inFamily('p.account_id',family)}
  )`;
@@ -132,6 +136,7 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    case 'task_cancelled':return {...base,kind:'task_cancelled',taskId:text(d.taskId)??'',title:text(d.title)??'',reason:text(d.reason)};
    case 'channel_opened':return {...base,kind:'channel_opened',channel:text(d.channel)??'whatsapp',actorName:visibleName(row.actorEmail)};
    case 'task_created':return {...base,kind:'task_created',taskId:text(d.taskId)??'',title:text(d.title)??'',dueDate:text(d.dueDate)??'',taskKind:text(d.taskKind)??'manual'};
+   case 'hospeda_link':return viewer.role==='admin'?{...base,kind:'hospeda_link',summary:text(d.summary)??'',actorName:visibleName(row.actorEmail)}:null;
    case 'task_postponed':return {...base,kind:'task_postponed',taskId:text(d.taskId)??'',title:text(d.title)??'',fromDate:text(d.fromDate)??'',toDate:text(d.toDate)??'',reasonCode:text(d.reasonCode)??'other',reasonText:text(d.reasonText)};
    default:return null;
   }

@@ -71,11 +71,14 @@ describe('manual status changes',()=>{
   expect(canSetStatusManually({role:'admin',from:'client',to:'client'})).toBe(false);
   expect(canSetStatusManually({role:'user',from:'new',to:'new'})).toBe(false);
  });
- it('never offers En prueba by hand (only Hospeda sets it) but lets an admin take a business out of it',()=>{
-  for(const from of businessStatuses)expect(canSetStatusManually({role:'admin',from,to:'trial'})).toBe(false);
+ it('lets only an admin set or remove En prueba by hand (spec 113 §Estado del negocio), never from or to Vendido',()=>{
+  for(const from of businessStatuses)expect(canSetStatusManually({role:'user',from,to:'trial'})).toBe(false);
+  for(const from of ['new','contacted','interested','client','not_interested'] as const)expect(canSetStatusManually({role:'admin',from,to:'trial'})).toBe(true);
+  expect(canSetStatusManually({role:'admin',from:'sold_pending',to:'trial'})).toBe(false);
   expect(manualStatusOptions({role:'admin',from:'trial'})).toEqual(['new','contacted','interested','client','not_interested']);
   expect(canSetStatusManually({role:'admin',from:'trial',to:'sold_pending'})).toBe(false);
-  expect(manualStatusOptions({role:'admin',from:'new'})).not.toContain('trial');
+  expect(manualStatusOptions({role:'admin',from:'new'})).toContain('trial');
+  expect(manualStatusOptions({role:'user',from:'new'})).not.toContain('trial');
  });
  it('starts a sale only from statuses a rejection can return to',()=>{
   expect(businessStatuses.filter(isSalePreviousStatus)).toEqual(['new','contacted','interested','not_interested']);

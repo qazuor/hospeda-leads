@@ -83,6 +83,9 @@ export async function get(request:Request){
     const nameOf=(email:string|null|undefined)=>{const u=email?people.get(email):undefined;return u&&(user.role==='admin'||u.email===user.email)?u.displayName:null;};
     const [group]=groups;
     const dncPhones=await findDncPhoneBusinessesForPeople(db,contacts.map(c=>({id:c.id,phone:c.phone})),accountId);
+    // Spec 113: «En prueba hasta el …» reads the trial of the confirmed Hospeda links (the latest end when there are several).
+    const trial=account.status==='trial'?await db.selectFrom('hospedaLinks as l').innerJoin('hospedaClients as c',join=>join.onRef('c.userId','=','l.userId').onRef('c.vertical','=','l.vertical'))
+      .select('c.trialEndsAt').where('l.accountId','=',accountId).where('l.status','=','confirmed').where('c.trialStatus','=','active').where('c.trialEndsAt','is not',null).orderBy('c.trialEndsAt','desc').executeTakeFirst():undefined;
     const nextTasks:BusinessTask[]=tasks.map(t=>{const due=dayText(t.dueDate);return {id:String(t.id),title:t.title,dueDate:due,dueAt:t.dueAt,kind:t.kind,origin:t.origin,assigneeName:nameOf(t.assignedUserEmail),mine:t.assignedUserEmail===user.email,overdue:due<today};});
     const writable=can(()=>assertAccountWritable(user,account));
     const detail:CommercialDetail={
@@ -94,6 +97,7 @@ export async function get(request:Request){
       pendingSale:pendingSale?{id:String(pendingSale.id),soldAt:pendingSale.soldAt,sellerName:nameOf(pendingSale.sellerEmail),previousStatus:pendingSale.previousStatus,mine:(pendingSale.sellerEmail??'').toLowerCase()===user.email.toLowerCase(),markedByMe:!pendingSale.markedByEmail||pendingSale.markedByEmail.toLowerCase()===user.email.toLowerCase()}:null,
       pendingReport:pendingReport?{id:String(pendingReport.id),createdAt:pendingReport.createdAt,reporterName:nameOf(pendingReport.reporterEmail)}:null,
       canEditContactData:writable,canModify:writable,canAddNote:can(()=>assertAccountNoteWritable(user,account)),
+      trialEndsAt:trial?.trialEndsAt??null,
     };
     return jsonResponse(detail);
   }catch(e){return errorJson(e);}

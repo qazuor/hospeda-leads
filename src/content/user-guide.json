@@ -509,7 +509,7 @@
           "Contactado: ya hablamos.",
           "Interesado: quiere saber más.",
           "Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.",
-          "En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando llega desde Hospeda, nadie lo elige a mano.",
+          "En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.",
           "Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.",
           "No le interesa: dijo que no. Puede tener fecha para retomar.",
           "Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa»."

@@ -18,6 +18,7 @@ import type {User} from './User';
 import {loadSellerGroups,effectiveSellerEmail,isGroupSellerMember} from './accountSellerGroups';
 import {parseClassificationImport} from './classificationImport';
 import {mergeSelectionsWithDefaults} from './mergeSelections';
+import {lockHospedaProcessor} from './hospedaProcessor';
 export class QualityForbidden extends Error{}
 export class QualityConflict extends Error{}
 export class QualityValidation extends Error{}
@@ -172,6 +173,9 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    return result;
   }
   if(input.action==='merge_confirm'){
+   // Spec 113: the Hospeda processor and link decisions lock businesses after its advisory lock; taking it first keeps one lock order
+   // (no deadlock) and no live event lands on the source while its links move.
+   await lockHospedaProcessor(trx);
    // Freeze all affected relationships, including legacy writers and JSON contact references.
    await sql`LOCK TABLE crm_accounts,crm_contacts,crm_tasks,crm_activities,crm_data_evidence,crm_commercial_journal,crm_work_journal,crm_account_notes,crm_account_sales,crm_account_reports,crm_business_requests,crm_task_postponements,crm_notices,crm_communication_reads,crm_inbound_messages,crm_messages,crm_contact_restrictions,crm_communication_responses,crm_communication_response_corrections,crm_communication_interaction_corrections,crm_communication_journal,crm_documents,crm_document_links,crm_document_versions,crm_sales_material_shares IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
    // Merges keep the table lock (it excludes communication/resource writers, which take ROW EXCLUSIVE first) and also take both business rows, like every per-account writer.
@@ -223,6 +227,8 @@ export async function mutateQuality(database:Kysely<DB>,raw:QualityMutation,user
    await sql`UPDATE crm_account_reports r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT (r.status='pending' AND EXISTS(SELECT 1 FROM crm_account_reports d WHERE d.account_id=${input.destinationId}::bigint AND d.reporter_email=r.reporter_email AND d.status='pending'))`.execute(trx);
    await sql`UPDATE crm_communication_reads r SET account_id=${input.destinationId}::bigint WHERE r.account_id=${input.sourceId}::bigint AND NOT EXISTS(SELECT 1 FROM crm_communication_reads d WHERE d.account_id=${input.destinationId}::bigint AND d.user_id=r.user_id)`.execute(trx);
    for(const table of ['crm_messages','crm_inbound_messages','crm_contact_restrictions','crm_communication_responses','crm_communication_response_corrections','crm_communication_interaction_corrections','crm_communication_journal','crm_documents','crm_document_links','crm_auto_registrations','crm_sales_material_shares'])await sql`UPDATE ${sql.table(table)} SET account_id=${input.destinationId}::bigint WHERE account_id=${input.sourceId}::bigint`.execute(trx);
+   // Spec 113: Hospeda links (unique per user + vertical, never per business) follow the business that remains, so live events never land on a merged one.
+   await trx.updateTable('hospedaLinks').set({accountId:input.destinationId,version:sql`version+1`,updatedAt:sql`now()`}).where('accountId','=',input.sourceId).execute();
    if(p.policy.doNotContact)await cancelRecontactTaskFor(trx,{accountId:input.destinationId,cause:'dnc'});
    try{await setAccountClassifications({trx,accountId:input.destinationId,pairs:p.classificationPairs as AccountClassification[],trustedPairs:(p.snapshot.relations.classifications as Array<{accountId:string;tipo:string;subtipo:string|null}>).filter(r=>r.accountId===input.sourceId).map(({tipo,subtipo})=>({tipo,subtipo})),actor:user,reason:'merge'});}catch(error){throw new QualityValidation(error instanceof Error?error.message:'Clasificación inválida.');}
    const after=await trx.updateTable('crmAccounts').set({...fields,doNotContact:p.policy.doNotContact,status:p.policy.status,clientSince:p.policy.clientSince,updatedAt:new Date()}).where('id','=',input.destinationId).returningAll().executeTakeFirstOrThrow();
