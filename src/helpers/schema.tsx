@@ -399,7 +399,24 @@ export interface SellerPayouts {
  id:Generated<Int8>; sellerEmail:string; paidOn:Timestamp; amount:number; note:string|null; createdByEmail:string|null; createdAt:Generated<Timestamp>;
  voidedAt:Timestamp|null; voidedByEmail:string|null; voidReason:string|null;
 }
+/** Spec 114: one row per WhatsApp message that carried a file (exactly one of inboundMessageId / messageId). */
+export interface CrmMessageMedia {
+ id:string; inboundMessageId:string|null; messageId:string|null; accountId:Int8; kind:"image"|"document"|"video"|"audio"; fileName:string|null;
+ durationSeconds:number|null; transcribed:Generated<boolean>; dhash:string|null; materialId:string|null; materialVersion:number|null;
+ matchSource:"share"|"file_name"|"dhash"|"manual"|null; matchedByEmail:string|null; matchedAt:Timestamp|null;
+ copyObjectKey:string|null; copyMime:string|null; copyBytes:number|null; createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
+}
+/** Spec 114: pending image copies uploaded by the script, confirmed by /register. */
+export interface CrmMessageMediaUploads {
+ id:string; objectKey:string; accountId:Int8; externalId:string; actorEmail:string; mime:"image/jpeg"; bytes:number;
+ status:Generated<"pending"|"completed"|"discarded">; createdAt:Generated<Timestamp>; expiresAt:Timestamp;
+}
+/** Spec 114: one row per successful transcription (rate limit, cost, proof of origin). Never the text or the audio. */
+export interface CrmMessageTranscriptions { id:string; userEmail:string; accountId:Int8; externalId:string; durationSeconds:number|null; createdAt:Generated<Timestamp>; }
 export interface DB {
+ crmMessageMedia:CrmMessageMedia;
+ crmMessageMediaUploads:CrmMessageMediaUploads;
+ crmMessageTranscriptions:CrmMessageTranscriptions;
  hospedaEvents:HospedaEvents;
  hospedaCatalog:HospedaCatalog;
  sellerPayouts:SellerPayouts;
