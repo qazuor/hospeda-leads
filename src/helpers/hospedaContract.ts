@@ -143,3 +143,41 @@ export function parseHospedaEventData({type,version,data}:{type:string;version:n
  if(version!==HOSPEDA_CONTRACT_VERSION||!isKnownType(type))return {known:false};
  return {known:true,event:{type,data:hospedaEventDataSchemas[type].parse(data)} as HospedaEvent};
 }
+
+/**
+ * Spec 113 phase 2b: plans and prices catalog, `GET /api/v1/integrations/catalog` (same key header as the feed, `ETag` /
+ * `If-None-Match` → 304). Unknown fields are stripped; `billingCycle` and the vertical are open strings (the CRM shows only the verticals
+ * it sells and decides by `cycleMonths`). `monthlyListAmountMinor` on a plan is optional: when Hospeda sends it, it is the monthly price.
+ */
+const catalogOptionSchema=z.object({billingOptionId:hid,billingCycle:z.string().min(1).max(50),cycleMonths:z.number().int().positive().max(120),amountMinor:minor.nonnegative(),currency:z.string().min(1).max(10)});
+const catalogPlanSchema=z.object({
+ planId:hid,planSlug:z.string().trim().min(1).max(200),planName:z.string().trim().min(1).max(300),planVersionId:hid,rank:z.number().int(),
+ monthlyListAmountMinor:minor.nonnegative().nullish(),options:z.array(catalogOptionSchema).max(50),
+});
+/** The catalog response. */
+export const hospedaCatalogSchema=z.object({
+ generatedAt:iso,
+ verticals:z.array(z.object({vertical:z.string().trim().min(1).max(40),trialDays:opt(z.number().int().nonnegative().max(3650)),plans:z.array(catalogPlanSchema).max(100)})).max(20),
+ addons:z.array(z.object({addonId:hid,slug:z.string().trim().min(1).max(200),name:z.string().trim().min(1).max(300),chargeKind:z.enum(['UNA_VEZ','PERIODICO']),cycle:opt(z.string().max(50)),
+  priceMinor:minor.nonnegative(),currency:z.string().min(1).max(10),compatibleVerticals:z.array(z.string().max(40)).max(20).default([])})).max(200).default([]),
+});
+/** A parsed catalog. */
+export type HospedaCatalog=z.output<typeof hospedaCatalogSchema>;
+/** One plan of the catalog. */
+export type HospedaCatalogPlan=HospedaCatalog['verticals'][number]['plans'][number];
+
+/** Hospeda verticals the CRM sells and shows in the simulator and the guide, in display order (spec 113 R1; partner and tourist are not shown). */
+export const HOSPEDA_CATALOG_VERTICALS=['accommodation','experience','venue'] as const;
+
+/**
+ * Monthly price of a catalog plan in minor units: the monthly option (`cycleMonths = 1`), else the plan's `monthlyListAmountMinor`, else
+ * the shortest cycle option divided by its months (rounded half up). Only ARS options count; null for a plan without one (not shown).
+ */
+export function catalogPlanMonthlyMinor({plan}:{plan:HospedaCatalogPlan}):number|null {
+ const options=plan.options.filter(option=>option.currency==='ARS');
+ const monthly=options.find(option=>option.cycleMonths===1);
+ if(monthly)return monthly.amountMinor;
+ if(plan.monthlyListAmountMinor!=null&&options.length)return plan.monthlyListAmountMinor;
+ const shortest=[...options].sort((a,b)=>a.cycleMonths-b.cycleMonths)[0];
+ return shortest?Math.floor((2*shortest.amountMinor+shortest.cycleMonths)/(2*shortest.cycleMonths)):null;
+}
