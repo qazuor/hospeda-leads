@@ -11,6 +11,7 @@ import { SectionTab, SectionTabList, SectionTabPanel, SectionTabs } from '../com
 import { HOSPEDA_LINKS_QUERY_KEY, HospedaLinkPanel } from '../components/admin/hospeda/HospedaLinkPanel';
 import { HospedaDecisions } from '../components/admin/hospeda/HospedaDecisions';
 import { HospedaEarnings } from '../components/admin/hospeda/HospedaEarnings';
+import { HospedaPayouts } from '../components/admin/hospeda/HospedaPayouts';
 import { HOSPEDA_PENDING_QUERY_KEY, getHospedaLinks, getHospedaPending, type HospedaLinkRow, type HospedaLinkStatus } from '../endpoints/admin_hospeda_links.schema';
 import { hospedaVerticalLabel } from '../helpers/hospedaLinkRules';
 import { attributionText, clientStateText, planText } from '../helpers/hospedaLinkView';
@@ -87,7 +88,7 @@ export default function AdminHospedaPage() {
       </SectionTabPanel>
       <SectionTabPanel value="decide">{tab === 'decide' && <HospedaDecisions/>}</SectionTabPanel>
       <SectionTabPanel value="linked">{list('confirmed')}</SectionTabPanel>
-      <SectionTabPanel value="earnings">{tab === 'earnings' && <HospedaEarnings/>}</SectionTabPanel>
+      <SectionTabPanel value="earnings">{tab === 'earnings' && <><HospedaEarnings/><HospedaPayouts/></>}</SectionTabPanel>
     </SectionTabs>
   </main>;
 }

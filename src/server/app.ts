@@ -35,6 +35,8 @@ import {listGET as adminHospedaLinksGET,detailGET as adminHospedaLinkGET,decideP
 import {listGET as adminHospedaDecisionsGET,decidePOST as adminHospedaDecisionPOST} from '../endpoints/admin_hospeda_decisions';
 import {handle as adminHospedaEarningsGET,recalculatePOST as adminHospedaEarningsRecalculatePOST} from '../endpoints/admin_hospeda_earnings';
 import {handle as earningsMineGET} from '../endpoints/earnings_mine';
+import {handle as earningsCatalogGET} from '../endpoints/earnings_catalog';
+import {listGET as adminPayoutsGET,createPOST as adminPayoutsPOST,voidPOST as adminPayoutVoidPOST} from '../endpoints/admin_payouts';
 import {get as businessImportGET,post as businessImportPOST} from '../endpoints/businessImport';
 import {request as passwordRecoveryRequest,reset as passwordRecoveryReset} from "../endpoints/auth/password_recovery";
 import { Hono, type Context } from "hono";
@@ -200,6 +202,10 @@ app.post('/_api/admin/hospeda/decisions/:id',c=>adminHospedaDecisionPOST(c.req.r
 app.get('/_api/admin/hospeda/earnings',c=>adminHospedaEarningsGET(c.req.raw));
 app.post('/_api/admin/hospeda/earnings/recalculate',c=>adminHospedaEarningsRecalculatePOST(c.req.raw));
 app.get('/_api/earnings/mine',c=>earningsMineGET(c.req.raw));
+app.get('/_api/earnings/catalog',c=>earningsCatalogGET(c.req.raw));
+app.get('/_api/admin/payouts',c=>adminPayoutsGET(c.req.raw));
+app.post('/_api/admin/payouts',c=>adminPayoutsPOST(c.req.raw));
+app.post('/_api/admin/payouts/:id/void',c=>adminPayoutVoidPOST(c.req.raw));
 app.get('/_api/notices',c=>noticesGET(c.req.raw));
 app.post('/_api/notices',c=>noticesPOST(c.req.raw));
 app.post('/_api/business_system_view_convert',c=>businessSystemViewConvert(c.req.raw));

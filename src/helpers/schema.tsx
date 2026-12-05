@@ -390,8 +390,17 @@ export interface SellerEarnings {
 export interface HospedaRefundDecisions {
  id:Generated<Int8>; linkId:Int8; refundKey:string; eventId:string; discount:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
 }
+/** Spec 113 phase 2b: latest valid Hospeda catalog (one row). */
+export interface HospedaCatalog { id:Generated<boolean>; catalog:Json; etag:string|null; fetchedAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>; }
+/** Spec 113 phase 2b: payouts to sellers; never deleted, voided with a reason. */
+export interface SellerPayouts {
+ id:Generated<Int8>; sellerEmail:string; paidOn:Timestamp; amount:number; note:string|null; createdByEmail:string|null; createdAt:Generated<Timestamp>;
+ voidedAt:Timestamp|null; voidedByEmail:string|null; voidReason:string|null;
+}
 export interface DB {
  hospedaEvents:HospedaEvents;
+ hospedaCatalog:HospedaCatalog;
+ sellerPayouts:SellerPayouts;
  hospedaSyncState:HospedaSyncState;
  hospedaUsers:HospedaUsers;
  hospedaListings:HospedaListings;

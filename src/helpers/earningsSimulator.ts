@@ -1,15 +1,22 @@
 import {CONTINUITY_PAYMENT,EARNINGS_PLANS,EARNINGS_PRICES,EARNINGS_RATES,EARNINGS_VERTICALS,MAX_SALES_MONTHS,PLAN_LABELS,QUANTITY_PAYMENT,QUANTITY_TIERS,VERTICAL_LABELS,type EarningsPlan,type EarningsVertical} from './earningsPolicy';
 
-/** Identifier of a vertical x plan cell, e.g. `lodging:basic`. */
-export type CellId=`${EarningsVertical}:${EarningsPlan}`;
-/** All nine cells in display order. */
+/** Identifier of a vertical x plan cell, e.g. `lodging:basic`. The plan is any catalog slug (spec 113 P7: a new Hospeda plan needs no code). */
+export type CellId=`${EarningsVertical}:${string}`;
+/** The nine reference cells of the PDF (spec 110), in display order. */
 export const CELL_IDS:readonly CellId[]=EARNINGS_VERTICALS.flatMap(v=>EARNINGS_PLANS.map(p=>`${v}:${p}` as CellId));
-/** Splits a cell id into its vertical and plan. */
-export const parseCellId=({id}:{id:CellId}):{vertical:EarningsVertical;plan:EarningsPlan}=>{const [vertical,plan]=id.split(':') as [EarningsVertical,EarningsPlan];return {vertical,plan};};
-/** Monthly price of a cell. */
-export const cellPrice=({id}:{id:CellId}):number=>{const {vertical,plan}=parseCellId({id});return EARNINGS_PRICES[vertical][plan];};
-/** Human label of a cell. */
-export const cellLabel=({id}:{id:CellId}):string=>{const {vertical,plan}=parseCellId({id});return `${VERTICAL_LABELS[vertical]} ${PLAN_LABELS[plan]}`;};
+/** Splits a cell id into its vertical and plan slug. */
+export const parseCellId=({id}:{id:CellId}):{vertical:EarningsVertical;plan:string}=>{const index=id.indexOf(':');return {vertical:id.slice(0,index) as EarningsVertical,plan:id.slice(index+1)};};
+/** Human label of a reference cell (`Alojamiento Básico`); an unknown plan shows its slug. Catalog cells carry their own labels. */
+export const cellLabel=({id}:{id:CellId}):string=>{const {vertical,plan}=parseCellId({id});return `${VERTICAL_LABELS[vertical]} ${PLAN_LABELS[plan as EarningsPlan]??plan}`;};
+/**
+ * Monthly fee in whole pesos of every cell the scenario can use, in display order (spec 113: the engine receives the fees, it never reads
+ * fixed prices). Built from the Hospeda catalog, or from {@link REFERENCE_FEES} when there is none.
+ */
+export type SimulatorFees=Readonly<Partial<Record<CellId,number>>>;
+/** The fixed reference fees of `earningsPolicy.ts` (spec 110 PDF): the fallback catalog and the fixture of the PDF parity tests. */
+export const REFERENCE_FEES:SimulatorFees=Object.fromEntries(CELL_IDS.map(id=>{const {vertical,plan}=parseCellId({id});return [id,EARNINGS_PRICES[vertical][plan as EarningsPlan]];}));
+/** Cells of a fee table, in its order. */
+export const feeCells=({fees}:{fees:SimulatorFees}):CellId[]=>Object.keys(fees) as CellId[];
 
 /** Per-cell scenario input. `p1`,`p2`,`p3`,`p6` empty (null/undefined) inherit the previous milestone; `p1` inherits `altas`. */
 export type CellInput={readonly altas:number;readonly p1?:number|null;readonly p2?:number|null;readonly p3?:number|null;readonly p6?:number|null;readonly fichas:number};
@@ -75,13 +82,14 @@ function resolveCell({id,input,errors}:{id:CellId;input:CellInput|undefined;erro
 }
 
 /** Validates the whole input and returns the resolved cells (or errors). */
-function validate({input}:{input:SimulatorInput}):{errors:Record<string,string>;cells:Record<CellId,ResolvedCell>}{
- const errors:Record<string,string>={},cells={} as Record<CellId,ResolvedCell>;
+function validate({input,fees}:{input:SimulatorInput;fees:SimulatorFees}):{errors:Record<string,string>;cells:Record<CellId,ResolvedCell>}{
+ const errors:Record<string,string>={},cells={} as Record<CellId,ResolvedCell>,ids=feeCells({fees});
+ if(!ids.length||ids.some(id=>!isCount(fees[id])))errors.fees='No hay tarifas válidas para calcular.';
  if(!Number.isInteger(input.startYear)||input.startYear<2000||input.startYear>2100)errors.startYear='Elegí un año válido.';
  if(!Number.isInteger(input.startMonth)||input.startMonth<1||input.startMonth>12)errors.startMonth='Elegí un mes válido.';
  if(!Number.isInteger(input.salesMonths)||input.salesMonths<1||input.salesMonths>MAX_SALES_MONTHS)errors.salesMonths=`Elegí entre 1 y ${MAX_SALES_MONTHS} meses.`;
- for(const id of CELL_IDS)cells[id]=resolveCell({id,input:input.cells[id],errors});
- const sum=(payment:number)=>CELL_IDS.reduce((acc,id)=>acc+aliveAt({cell:cells[id],payment}),0);
+ for(const id of ids)cells[id]=resolveCell({id,input:input.cells[id],errors});
+ const sum=(payment:number)=>ids.reduce((acc,id)=>acc+aliveAt({cell:cells[id],payment}),0);
  const extra=(key:'complement'|'upgrade',qty:number,payment:number,what:string)=>{
   if(!isCount(qty))errors[`${key}.qty`]='Ingresá un número entero, 0 o más.';
   if(!Number.isInteger(payment)||payment<1||payment>12)errors[`${key}.paymentNumber`]='El número de pago va de 1 a 12.';
@@ -90,17 +98,17 @@ function validate({input}:{input:SimulatorInput}):{errors:Record<string,string>;
  extra('complement',input.complement.qty,input.complement.paymentNumber,'clientes');
  if(!isCount(input.complement.monthlyAmount))errors['complement.monthlyAmount']='Ingresá un importe entero, 0 o más.';
  extra('upgrade',input.upgrade.qty,input.upgrade.paymentNumber,'clientes');
- if(!CELL_IDS.includes(input.upgrade.target))errors['upgrade.target']='Elegí el plan al que suben.';
+ if(fees[input.upgrade.target]===undefined)errors['upgrade.target']='Elegí el plan al que suben.';
  return {errors,cells};
 }
 
 /**
  * Computes the earnings calendar for a scenario. Payment n of a batch sold in month M falls in month M+n;
  * every sales month repeats the same batch, batches are computed independently and summed by calendar month.
- * Only the seller's own commissions are computed. Integer pesos only.
+ * Only the seller's own commissions are computed. Integer pesos only. The cells are the keys of `fees` (other input cells are ignored).
  */
-export function simulateEarnings({input}:{input:SimulatorInput}):SimulatorResult{
- const {errors,cells}=validate({input});
+export function simulateEarnings({input,fees}:{input:SimulatorInput;fees:SimulatorFees}):SimulatorResult{
+ const {errors,cells}=validate({input,fees});
  if(Object.keys(errors).length)return {errors,calendar:[],totals:emptyTotals(),total:0,batches:[]};
  const start=monthIndex({year:input.startYear,month:input.startMonth}),months=new Map<number,{items:CalendarItem[]}>(),batches:BatchInfo[]=[];
  for(let offset=0;offset<input.salesMonths;offset+=1){
@@ -108,8 +116,8 @@ export function simulateEarnings({input}:{input:SimulatorInput}):SimulatorResult
    if(amount<=0)return;const index=batchIndex+payment,entry=months.get(index)??{items:[]};entry.items.push({concept,batch,amount});months.set(index,entry);
   };
   let batchClients=0,p1Amount=0,p2Amount=0,fichaAmount=0,continuityAmount=0;
-  for(const id of CELL_IDS){
-   const cell=cells[id],price=cellPrice({id});
+  for(const id of feeCells({fees})){
+   const cell=cells[id],price=fees[id]??0;
    p1Amount+=cell.p1*percent(price,EARNINGS_RATES.payment1Percent);p2Amount+=cell.p2*secondHalf(price);
    fichaAmount+=cell.fichas*price;continuityAmount+=cell.p6*percent(price,EARNINGS_RATES.continuityPercent);batchClients+=cell.p1;
   }
@@ -119,7 +127,7 @@ export function simulateEarnings({input}:{input:SimulatorInput}):SimulatorResult
   push(QUANTITY_PAYMENT,'quantity',tier?.bonus??0);
   push(CONTINUITY_PAYMENT,'continuity',continuityAmount);
   push(input.complement.paymentNumber,'complement',input.complement.qty*input.complement.monthlyAmount);
-  push(input.upgrade.paymentNumber,'upgrade',input.upgrade.qty*cellPrice({id:input.upgrade.target}));
+  push(input.upgrade.paymentNumber,'upgrade',input.upgrade.qty*(fees[input.upgrade.target]??0));
   batches.push({key:batch,label:monthLabel({index:batchIndex}),clients:batchClients,tierClients:tier?.clients??null,bonus:tier?.bonus??0,nextTier:next?{clients:next.clients,missing:next.clients-batchClients}:null});
  }
  const totals=emptyTotals(),calendar:CalendarMonth[]=[...months.entries()].sort(([a],[b])=>a-b).map(([index,{items}])=>{

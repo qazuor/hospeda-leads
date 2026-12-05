@@ -4,6 +4,7 @@ import type {DB,HospedaClients} from './schema';
 import {hospedaLinkHook} from './hospedaLinking';
 import {reconcileAfterHospedaEvent,sweepReimputationGrace} from './earningsLedger';
 import {localDay} from './workDates';
+import {requestHospedaCatalogRefresh,runRequestedCatalogRefresh} from './hospedaCatalog';
 import {HOSPEDA_PERSONAL_DATA_TYPES,hospedaVerticals,isPseudonymisedData,parseHospedaEventData,pseudonymiseEventData,type HospedaEnvelope,type HospedaEvent,type HospedaVertical,type PlanRef} from './hospedaContract';
 
 /**
@@ -192,7 +193,10 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<v
    await pseudonymiseEvents(trx,own.rows);
    return;
   }
-  case 'catalog.changed':return;// Phase 2 (catalog refresh).
+  case 'catalog.changed':
+   // Phase 2b: a live change asks for one catalog read after the processor run (historical ones are old news).
+   if(!row.historical)requestHospedaCatalogRefresh();
+   return;
  }
 }
 
@@ -284,9 +288,16 @@ let running:Promise<void>|null=null,again=false;
 export function kickHospedaProcessor():Promise<void> {
  if(running){again=true;return running;}
  running=(async()=>{
-  try{do{again=false;await processHospedaEvents();}while(again);}
-  catch(error){console.error('[hospeda] processor failed:',error instanceof Error?error.message:'unknown error');}
-  finally{running=null;}
+  try{
+   do{
+    again=false;
+    try{await processHospedaEvents();}
+    catch(error){console.error('[hospeda] processor failed:',error instanceof Error?error.message:'unknown error');}
+    // Live `catalog.changed` events of this pass (any number) coalesce into one catalog read, after their transactions committed. A kick
+    // that arrives while the read is slow sets `again`, so the loop processes its events too (no kick is dropped).
+    await runRequestedCatalogRefresh();
+   }while(again);
+  }finally{running=null;}
  })();
  return running;
 }

@@ -9,6 +9,7 @@ import {refreshInstagramToken} from '../endpoints/inboundInstagram';
 import {hospedaIntegrationEnabled} from '../helpers/hospedaConfig';
 import {HOSPEDA_PULL_INTERVAL_MS,pullHospedaEvents} from '../helpers/hospedaPull';
 import {kickHospedaProcessor,runDailyEarningsSweep} from '../helpers/hospedaProcessor';
+import {HOSPEDA_CATALOG_INTERVAL_MS,refreshHospedaCatalog} from '../helpers/hospedaCatalog';
 
 const port=Number(process.env.PORT||3001);
 const server=serve({fetch:app.fetch,port},(info)=>{
@@ -24,7 +25,12 @@ const hospedaTick=async()=>{if(!hospedaIntegrationEnabled())return;await pullHos
 const hospedaTimer=setInterval(()=>void hospedaTick(),HOSPEDA_PULL_INTERVAL_MS);
 hospedaTimer.unref();
 void hospedaTick();
+// Spec 113 P7: Hospeda's plans and prices on start and every 6 hours (also after a live catalog.changed, from the processor).
+const catalogTick=()=>{if(hospedaIntegrationEnabled())void refreshHospedaCatalog();};
+const catalogTimer=setInterval(catalogTick,HOSPEDA_CATALOG_INTERVAL_MS);
+catalogTimer.unref();
+catalogTick();
 // Abandoned sales material uploads (spec 89 §6.4): every 6 hours, a no-op without R2 configuration.
 const stopUploadSweep=scheduleSalesMaterialUploadSweep({db});
-const shutdown=createShutdown({server,closeResources:async()=>{stopUploadSweep();clearInterval(hospedaTimer);await db.destroy();await closeData();},exit:(code)=>process.exit(code),log:(message)=>console.log(message)});
+const shutdown=createShutdown({server,closeResources:async()=>{stopUploadSweep();clearInterval(hospedaTimer);clearInterval(catalogTimer);await db.destroy();await closeData();},exit:(code)=>process.exit(code),log:(message)=>console.log(message)});
 for(const signal of ["SIGTERM","SIGINT"] as const)process.on(signal,()=>void shutdown(signal));

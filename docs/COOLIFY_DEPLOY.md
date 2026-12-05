@@ -67,7 +67,7 @@ BUSINESS_IMPORT_TOKEN_SHA256=<optional: SHA-256 of the business import API token
 BUSINESS_IMPORT_ACTOR_EMAIL=<optional, defaults to ADMIN_EMAIL>
 HOSPEDA_INTEGRATION_ENABLED=<optional: 1 turns the Hospeda integration on (spec 113); otherwise the webhook answers 503 and no pull runs>
 HOSPEDA_WEBHOOK_SECRET=<signing secret of the Hospeda integration client `crm`; push to https://crm.hospeda.com.ar/_api/integrations/hospeda/events>
-HOSPEDA_API_URL=<base URL of the Hospeda API, e.g. https://api.example.com; the pull reads /api/v1/integrations/events every 5 minutes>
+HOSPEDA_API_URL=<base URL of the Hospeda API, e.g. https://api.example.com; the pull reads /api/v1/integrations/events every 5 minutes and /api/v1/integrations/catalog (plans and prices) on start, every 6 hours and after catalog.changed>
 HOSPEDA_INTEGRATION_KEY=<API key of the Hospeda integration client `crm`, sent as x-hospeda-integration-key>
 HOSPEDA_EARNINGS_START_DATE=<YYYY-MM-DD (Argentina): first day whose credited payments generate seller earnings (spec 113 P2); unset = no earnings are generated or corrected>
 ```
