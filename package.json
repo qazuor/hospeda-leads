@@ -41,6 +41,7 @@
     "test:notices": "node --env-file-if-exists=.env.test --import tsx scripts/test-notices.ts",
     "test:hospeda": "node --env-file-if-exists=.env.test --import tsx scripts/test-hospeda-integration.ts",
     "test:hospeda-linking": "node --env-file-if-exists=.env.test --import tsx scripts/test-hospeda-linking.ts",
+    "test:hospeda-earnings": "node --env-file-if-exists=.env.test --import tsx scripts/test-hospeda-earnings.ts",
     "test:business-similar": "node --env-file-if-exists=.env.test --import tsx scripts/test-business-similar.ts",
     "test:auth": "node --env-file-if-exists=.env.test --import tsx scripts/test-password-recovery.ts",
     "test:user-admin": "node --env-file-if-exists=.env.test --import tsx scripts/test-user-admin.ts",

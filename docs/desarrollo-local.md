@@ -20,7 +20,7 @@ The production callback is `https://crm.hospeda.com.ar/_api/inbound/instagram`; 
 
 ### Hospeda platform integration (optional, spec 113)
 
-Off unless `HOSPEDA_INTEGRATION_ENABLED=1`. The push webhook `POST /_api/integrations/hospeda/events` needs `HOSPEDA_WEBHOOK_SECRET` (503 without it); the 5-minute pull needs `HOSPEDA_API_URL` and `HOSPEDA_INTEGRATION_KEY`. `HOSPEDA_EARNINGS_START_DATE` is read by the earnings phase. Migration `079_hospeda_integration.sql` is required. Locally, test with synthetic events only (`scripts/lib/hospedaFixtures.ts`, `npm run test:hospeda` against a disposable database); admins see the pull state and failing events in `GET /_api/admin/hospeda/sync`.
+Off unless `HOSPEDA_INTEGRATION_ENABLED=1`. The push webhook `POST /_api/integrations/hospeda/events` needs `HOSPEDA_WEBHOOK_SECRET` (503 without it); the 5-minute pull needs `HOSPEDA_API_URL` and `HOSPEDA_INTEGRATION_KEY`. `HOSPEDA_EARNINGS_START_DATE` (`YYYY-MM-DD`, Argentina day) turns real seller earnings on: only credits from that day count, and while it is unset or invalid nothing is written to or corrected in `seller_earnings` (migration `081_seller_earnings.sql`); `npm run test:hospeda-earnings` sets its own date. Migration `079_hospeda_integration.sql` is required. Locally, test with synthetic events only (`scripts/lib/hospedaFixtures.ts`, `npm run test:hospeda` against a disposable database); admins see the pull state and failing events in `GET /_api/admin/hospeda/sync`.
 
 ## Arranque con un solo comando
 

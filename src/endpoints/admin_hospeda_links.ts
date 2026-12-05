@@ -5,6 +5,7 @@ import {setWorkActor} from '../helpers/workAudit';
 import {WorkflowError,assertAdmin,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 import {hospedaLinkDetail,listHospedaLinks,pendingHospedaLinks} from '../helpers/hospedaLinkRead';
 import {decideHospedaLink} from '../helpers/hospedaLinkDecide';
+import {pendingHospedaDecisions} from '../helpers/hospedaDecisions';
 import {decideSchema,detailQuery,listQuery,type PendingOutput} from './admin_hospeda_links.schema';
 
 const ADMIN_ONLY='Solo un administrador puede ver y vincular los clientes de Hospeda.';
@@ -56,11 +57,12 @@ export async function decidePOST(request:Request):Promise<Response> {
  }catch(error){return errorJson(error);}
 }
 
-/** GET /_api/admin/hospeda/pending. Admin only. Suggestions waiting for a decision (navigation counter). */
+/** GET /_api/admin/hospeda/pending. Admin only. Suggestions and «Para decidir» items waiting for the admin (navigation counter). */
 export async function pendingGET(request:Request):Promise<Response> {
  try{
   const {user}=await getServerUserSession(request);
   assertAdmin({user,message:ADMIN_ONLY});
-  return jsonResponse({count:await pendingHospedaLinks(db)} satisfies PendingOutput);
+  const [links,decisions]=await Promise.all([pendingHospedaLinks(db),pendingHospedaDecisions(db)]);
+  return jsonResponse({count:links+decisions,links,decisions} satisfies PendingOutput);
  }catch(error){return errorJson(error);}
 }

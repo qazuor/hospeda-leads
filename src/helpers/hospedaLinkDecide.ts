@@ -8,6 +8,7 @@ import {businessStatusLabels,type BusinessStatus} from './businessStatus';
 import {businessCode,setStateChangeOrigin,type AccountRow} from './businessWorkflow';
 import {WorkflowError} from './workflowHttp';
 import {lockHospedaProcessor} from './hospedaProcessor';
+import {reconcileClientEarnings} from './earningsLedger';
 import {applyHospedaState,loadClientState,otherLinksTarget,suggestHospedaLink,type AppliedHospedaState,type LinkRow} from './hospedaLinking';
 import {HOSPEDA_VERTICAL_RUBRO,STALE_TRIAL_EXPIRY_CAUSE,confirmTarget,hospedaVerticalLabel,isStaleTrialExpiry,statusFromProjection} from './hospedaLinkRules';
 import {createAccount} from '../endpoints/commercial';
@@ -159,7 +160,13 @@ export async function decideHospedaLink(trx:Trx,{linkId,input,actor}:{linkId:str
  const link=await trx.selectFrom('hospedaLinks').selectAll().where('id','=',linkId).forUpdate().executeTakeFirst();
  if(!link)throw new WorkflowError('No encontramos ese cliente de Hospeda.',404);
  if(link.version!==input.expectedVersion)throw new WorkflowError(LINK_CHANGED_MESSAGE,409,'LINK_CHANGED');
- if(input.action==='confirm')return confirmLink(trx,{link,input,actor});
+ if(input.action==='confirm'){
+  const output=await confirmLink(trx,{link,input,actor});
+  // Spec 113 phase 2a: a confirmation or correction (attribution, seller, base, ficha) recomputes the client's earnings and the quantity
+  // batches of the previous and the current seller, with compensating rows (never edits).
+  await reconcileClientEarnings(trx,{userId:link.userId,vertical:link.vertical,previousSellerEmail:link.attribution==='seller'?link.sellerEmail:null});
+  return output;
+ }
  const empty={account:null,previousAccount:null,created:false,task:null,sale:null};
  if(input.action==='dismiss'){
   if(link.status!=='suggested')throw new WorkflowError(link.status==='confirmed'?'Un cliente vinculado no se descarta: corregí su vínculo.':'Este cliente ya está descartado.',409,'LINK_NOT_SUGGESTED');

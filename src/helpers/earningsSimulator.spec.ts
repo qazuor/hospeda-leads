@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {describe,expect,it} from 'vitest';
 import {EARNINGS_PRESETS} from './earningsPresets';
-import {CELL_IDS,simulateEarnings,type CellId,type CellInput,type SimulatorInput} from './earningsSimulator';
+import {CELL_IDS,percent,secondHalf,simulateEarnings,type CellId,type CellInput,type SimulatorInput} from './earningsSimulator';
 
 const noExtras={complement:{qty:0,monthlyAmount:10000,paymentNumber:5},upgrade:{qty:0,target:'lodging:professional' as CellId,paymentNumber:9}};
 const make=(cells:Partial<Record<CellId,CellInput>>,over:Partial<SimulatorInput>={}):SimulatorInput=>({startYear:2026,startMonth:12,salesMonths:1,cells,...noExtras,...over});
@@ -42,7 +42,7 @@ describe('earnings simulator: PDF parity (start December 2026)',()=>{
  });
  it('reports tier info per batch',()=>{
   const {batches,totals}=simulateEarnings({input:preset('full',2)});
-  expect(batches.map(b=>[b.key,b.clientsAtPayment3,b.tierClients,b.bonus,b.nextTier])).toEqual([['2026-12',32,25,100000,{clients:40,missing:8}],['2027-01',32,25,100000,{clients:40,missing:8}]]);
+  expect(batches.map(b=>[b.key,b.clients,b.tierClients,b.bonus,b.nextTier])).toEqual([['2026-12',35,25,100000,{clients:40,missing:5}],['2027-01',35,25,100000,{clients:40,missing:5}]]);
   expect(totals.quantity).toBe(200000);
  });
 });
@@ -57,9 +57,16 @@ describe('earnings simulator: edge cases',()=>{
  it('dropout before payment 3 pays both halves and no bonuses',()=>{expect(calendar(make(basic(2,{p3:0})))).toEqual({'2027-01':18000,'2027-02':18000});});
  it('dropout before payment 6 pays no continuity bonus',()=>{expect(calendar(make(basic(10,{p6:0})))).toEqual({'2027-01':90000,'2027-02':90000,'2027-03':50000});});
  it('continuity is 30% of the plan price per client reaching payment 6',()=>{expect(calendar(make(basic(1)))).toEqual({'2027-01':9000,'2027-02':9000,'2027-06':5400});});
- it.each([[9,0],[10,50000],[24,50000],[25,100000],[39,100000],[40,180000],[59,180000],[60,300000]])('%i clients at payment 3 give a %i bonus',(clients,bonus)=>{
+ it.each([[9,0],[10,50000],[24,50000],[25,100000],[39,100000],[40,180000],[59,180000],[60,300000]])('%i clients with payment 1 in the batch give a %i bonus',(clients,bonus)=>{
   const r=simulateEarnings({input:make(basic(clients,{p6:0}))});expect(r.totals.quantity).toBe(bonus);
   expect(r.calendar.find(m=>m.key==='2027-03')?.byConcept.quantity??0).toBe(bonus);
+ });
+ it('counts the batch by payment 1 (spec 113 P3): later dropouts do not lower the bonus, paid with payment 3',()=>{
+  const r=simulateEarnings({input:make(basic(10,{p2:4,p3:2,p6:0}))});
+  expect([r.batches[0]?.clients,r.totals.quantity,r.calendar.find(m=>m.key==='2027-03')?.byConcept.quantity]).toEqual([10,50000,50000]);
+ });
+ it('rounds like the real engine: payment 1 half up, payment 2 the remainder, continuity half up',()=>{
+  expect([percent(15001,50),secondHalf(15001),percent(15001,30),percent(18000,50)]).toEqual([7501,7500,4500,9000]);
  });
  it('reports how many clients are missing for the next tier',()=>{
   expect(simulateEarnings({input:make(basic(9))}).batches[0]).toMatchObject({tierClients:null,nextTier:{clients:10,missing:1}});
@@ -95,7 +102,7 @@ describe('earnings simulator: validation',()=>{
   expect(errorsOf(make(basic(5,{p1:6})))['cells.lodging:basic.p1']).toBeDefined();
  });
  it('lets empty milestones inherit the previous one',()=>{
-  const r=simulateEarnings({input:make(basic(5,{p2:3}))});expect(r.errors).toEqual({});expect(r.batches[0].clientsAtPayment3).toBe(3);
+  const r=simulateEarnings({input:make(basic(5,{p2:3}))});expect(r.errors).toEqual({});expect(r.batches[0].clients).toBe(5);
  });
  it('caps complements and upgrades by the clients alive at that payment',()=>{
   const cells=basic(10,{p3:6,p6:2});

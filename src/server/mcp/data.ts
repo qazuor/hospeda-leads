@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import type {Config} from './config';
 import {REQUIRED_MCP_TABLES} from './requiredTables.mjs';
 import {businessState,businessStatusContract,registeredCommunicationContract,saleContract,page} from './contracts';
-import {redactJournalMetadata} from './privacy';
+import {MCP_HIDDEN_JOURNAL_ACTIONS,redactJournalMetadata} from './privacy';
 import {normalizedTextMatchSql,normalizedWordMatchSql} from './searchSql';
 import {phoneNationalKeys,phoneSignificantKeys} from '../../helpers/dataNormalization';
 import {instagramProfilePattern,normalizeInstagramUsername} from '../../helpers/instagramChat';
@@ -99,6 +99,6 @@ export async function history(c:Config,id:string,cursor:string,limit:number){ret
  const [business]=await tx`SELECT do_not_contact,merged_into_id FROM public.crm_accounts WHERE id=${id} AND deleted_at IS NULL`;
  if(!business)return {found:false};
  if(business.merged_into_id)return {found:false,reason:'merged',mergedIntoId:String(business.merged_into_id)};
- const rows=await tx`SELECT j.id::text AS id,j.action,j.actor_name,j.metadata,j.created_at FROM public.crm_commercial_journal j WHERE j.account_id=${id} AND j.id>${cursor} ORDER BY j.id LIMIT ${limit+1}`;
+ const rows=await tx`SELECT j.id::text AS id,j.action,j.actor_name,j.metadata,j.created_at FROM public.crm_commercial_journal j WHERE j.account_id=${id} AND j.id>${cursor} AND NOT (j.action=ANY(${tx.array([...MCP_HIDDEN_JOURNAL_ACTIONS])})) ORDER BY j.id LIMIT ${limit+1}`;
  const items=rows.slice(0,limit).map((row:Record<string,unknown>)=>({...row,metadata:redactJournalMetadata(row.metadata)}));return {found:true,doNotContact:Boolean(business.do_not_contact),events:items,nextCursor:rows.length>limit?(rows[limit-1]?.id as string|undefined)??null:null,notice:'Este historial es el journal comercial del negocio; no implica entrega de mensajes. Los emails del equipo en los metadatos se omiten.'};
 });}

@@ -57,3 +57,10 @@ export function redactJournalMetadata(value:unknown):Record<string,unknown>{
  const out=walk(typeof value==='string'?(()=>{try{return JSON.parse(value) as unknown;}catch{return value;}})():value);
  return out&&typeof out==='object'&&!Array.isArray(out)?out as Record<string,unknown>:{};
 }
+
+/**
+ * Spec 113: commercial journal actions the MCP never returns. Hospeda link and «Para decidir» decisions (who a sale counts for, refund
+ * discounts, complements, upgrades) are admin-only on the web (businessHistoryServer.ts) and carry money summaries, so the MCP history
+ * hides them for every caller (fail closed: the token does not prove the caller is still an admin).
+ */
+export const MCP_HIDDEN_JOURNAL_ACTIONS:readonly string[]=['hospeda_link_decided'];

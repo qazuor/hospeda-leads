@@ -31,7 +31,8 @@ export type CalendarItem={readonly concept:Concept;readonly batch:string;readonl
 /** One calendar month with income. */
 export type CalendarMonth={readonly key:string;readonly label:string;readonly total:number;readonly byConcept:Readonly<Record<Concept,number>>;readonly items:readonly CalendarItem[]};
 /** Quantity info of one batch (sales month). */
-export type BatchInfo={readonly key:string;readonly label:string;readonly clientsAtPayment3:number;readonly tierClients:number|null;readonly bonus:number;readonly nextTier:{readonly clients:number;readonly missing:number}|null};
+/** Quantity info of one batch: `clients` = clients of the batch that made payment 1 (spec 113 P3). */
+export type BatchInfo={readonly key:string;readonly label:string;readonly clients:number;readonly tierClients:number|null;readonly bonus:number;readonly nextTier:{readonly clients:number;readonly missing:number}|null};
 /** Simulator output. When `errors` is not empty everything else is empty. */
 export type SimulatorResult={readonly errors:Readonly<Record<string,string>>;readonly calendar:readonly CalendarMonth[];readonly totals:Readonly<Record<Concept,number>>;readonly total:number;readonly batches:readonly BatchInfo[]};
 
@@ -41,7 +42,10 @@ const monthIndex=({year,month}:{year:number;month:number})=>year*12+(month-1);
 const monthKey=({index}:{index:number})=>`${Math.floor(index/12)}-${String(index%12+1).padStart(2,'0')}`;
 /** Short Spanish label (`dic. 2026`) for a month index (year*12+month-1). */
 export const monthLabel=({index}:{index:number}):string=>`${MONTH_NAMES[index%12]} ${Math.floor(index/12)}`;
-const percent=(amount:number,rate:number)=>Math.trunc(amount*rate/100);
+/** `amount * rate / 100` rounded to the peso half up, like the real earnings engine (spec 113). */
+export const percent=(amount:number,rate:number)=>Math.floor((2*amount*rate+100)/200);
+/** Payment 2 of one client: the remainder of the monthly fee after payment 1, so both halves add up exactly (spec 113). */
+export const secondHalf=(price:number)=>EARNINGS_RATES.payment1Percent+EARNINGS_RATES.payment2Percent===100?price-percent(price,EARNINGS_RATES.payment1Percent):percent(price,EARNINGS_RATES.payment2Percent);
 const emptyTotals=():Record<Concept,number>=>({payment1:0,payment2:0,ficha:0,quantity:0,complement:0,continuity:0,upgrade:0});
 
 /** Clients of the cell that reach each milestone, after inheritance. */
@@ -103,19 +107,20 @@ export function simulateEarnings({input}:{input:SimulatorInput}):SimulatorResult
   const batchIndex=start+offset,batch=monthKey({index:batchIndex}),push=(payment:number,concept:Concept,amount:number)=>{
    if(amount<=0)return;const index=batchIndex+payment,entry=months.get(index)??{items:[]};entry.items.push({concept,batch,amount});months.set(index,entry);
   };
-  let p3=0,p1Amount=0,p2Amount=0,fichaAmount=0,continuityAmount=0;
+  let batchClients=0,p1Amount=0,p2Amount=0,fichaAmount=0,continuityAmount=0;
   for(const id of CELL_IDS){
    const cell=cells[id],price=cellPrice({id});
-   p1Amount+=cell.p1*percent(price,EARNINGS_RATES.payment1Percent);p2Amount+=cell.p2*percent(price,EARNINGS_RATES.payment2Percent);
-   fichaAmount+=cell.fichas*price;continuityAmount+=cell.p6*percent(price,EARNINGS_RATES.continuityPercent);p3+=cell.p3;
+   p1Amount+=cell.p1*percent(price,EARNINGS_RATES.payment1Percent);p2Amount+=cell.p2*secondHalf(price);
+   fichaAmount+=cell.fichas*price;continuityAmount+=cell.p6*percent(price,EARNINGS_RATES.continuityPercent);batchClients+=cell.p1;
   }
   push(1,'payment1',p1Amount);push(1,'ficha',fichaAmount);push(2,'payment2',p2Amount);
-  const tier=[...QUANTITY_TIERS].reverse().find(t=>p3>=t.clients),next=QUANTITY_TIERS.find(t=>p3<t.clients);
+  // Spec 113 P3: the batch counts the clients that made payment 1 (they contract that month), whatever they pay later; paid with payment 3.
+  const tier=[...QUANTITY_TIERS].reverse().find(t=>batchClients>=t.clients),next=QUANTITY_TIERS.find(t=>batchClients<t.clients);
   push(QUANTITY_PAYMENT,'quantity',tier?.bonus??0);
   push(CONTINUITY_PAYMENT,'continuity',continuityAmount);
   push(input.complement.paymentNumber,'complement',input.complement.qty*input.complement.monthlyAmount);
   push(input.upgrade.paymentNumber,'upgrade',input.upgrade.qty*cellPrice({id:input.upgrade.target}));
-  batches.push({key:batch,label:monthLabel({index:batchIndex}),clientsAtPayment3:p3,tierClients:tier?.clients??null,bonus:tier?.bonus??0,nextTier:next?{clients:next.clients,missing:next.clients-p3}:null});
+  batches.push({key:batch,label:monthLabel({index:batchIndex}),clients:batchClients,tierClients:tier?.clients??null,bonus:tier?.bonus??0,nextTier:next?{clients:next.clients,missing:next.clients-batchClients}:null});
  }
  const totals=emptyTotals(),calendar:CalendarMonth[]=[...months.entries()].sort(([a],[b])=>a-b).map(([index,{items}])=>{
   const byConcept=emptyTotals();for(const item of items)byConcept[item.concept]+=item.amount;

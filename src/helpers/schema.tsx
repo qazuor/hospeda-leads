@@ -380,7 +380,15 @@ export interface HospedaLinks {
  decidedByEmail:string|null; decidedAt:Timestamp|null; note:string|null; version:Generated<number>; createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
 }
 export interface HospedaLinkMarks {
- id:Generated<Int8>; linkId:Int8; kind:"complement"|"upgrade"; subjectKey:string; sellerCaused:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
+ id:Generated<Int8>; linkId:Int8; kind:"complement"|"upgrade"|"return"; subjectKey:string; sellerCaused:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
+}
+export interface SellerEarnings {
+ id:Generated<Int8>; sellerEmail:string; accountId:Int8|null; userId:string|null; vertical:string|null;
+ concept:"payment1"|"payment2"|"ficha"|"quantity"|"complement"|"continuity"|"upgrade"|"clawback"; amount:number; earnedMonth:string; sourceKey:string;
+ batchMonth:string|null; retroactive:Generated<boolean>; createdAt:Generated<Timestamp>;
+}
+export interface HospedaRefundDecisions {
+ id:Generated<Int8>; linkId:Int8; refundKey:string; eventId:string; discount:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
 }
 export interface DB {
  hospedaEvents:HospedaEvents;
@@ -391,6 +399,8 @@ export interface DB {
  hospedaPayments:HospedaPayments;
  hospedaLinks:HospedaLinks;
  hospedaLinkMarks:HospedaLinkMarks;
+ sellerEarnings:SellerEarnings;
+ hospedaRefundDecisions:HospedaRefundDecisions;
  crmAccountSales:CrmAccountSales;
  crmAccountNotes:CrmAccountNotes;
  crmBusinessRequests:CrmBusinessRequests;
