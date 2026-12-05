@@ -49,6 +49,7 @@ Los vendedores ven en el simulador cuánto *podrían* ganar, pero no cuánto *es
 - **P5 (04/12).** Las renovaciones de ciclos largos (año 2 del anual, etc.) no generan ganancia.
 - **P6 (04/12). Liquidación:** el admin anota fecha y monto de cada pago al vendedor; queda detallado en la página de ganancias.
 - **P7 (04/12). Catálogo:** el contrato expone planes y precios vigentes; el simulador y la guía los usan en vez de los precios fijos.
+- **P3 (04/12). Bono por cantidad:** la tanda se cuenta en el mes en que los clientes contratan (primer pago) y se paga en el tercer mes, aunque después algún cliente deje de pagar.
 - Vigentes de la 110: D1 (bono por continuidad sobre el precio original del plan), D2, D3 (ficha completa solo con marca del admin), D4 (sin pago 1 no hay nada), D6, D7.
 
 ## Flujo
@@ -147,12 +148,12 @@ Solo cuentan clientes con vínculo confirmado y atribución `seller`, de vertica
 
 **Ciclos de más de un mes** (anual, R3; trimestral y semestral según la pregunta 7): el primer pago cuenta como pagos 1 a `cycleMonths`:
 - `payment1` en el mes del pago y `payment2` en el mes siguiente.
-- Cuenta para el bono por cantidad de su tanda como si hubiera llegado al pago 3.
+- Cuenta para el bono por cantidad en la tanda del mes de su primer pago, igual que un mensual (Q3).
 - `continuity` en el mes `pago + 5` (sexto mes cubierto), si el sexto mes queda dentro de lo pagado. Si no (trimestral), en el mes del pago que cubre el sexto mes.
 - Las renovaciones (`sequence ≥ 2` de un ciclo largo) no generan nada (P5): el motor decide por **mes cubierto equivalente**, nunca por `sequence` crudo.
 - Cambio de mensual a anual (o al revés) en la misma cadena: los meses cubiertos se cuentan seguidos; cada hito se paga una sola vez.
 
-**Bono por cantidad:** se calcula por `(vendedor, tanda)`, separado del motor por cliente, porque depende de todos los clientes de esa tanda. Tanda según la pregunta 8. Cuenta clientes distintos de la tanda que llegaron al pago 3 (los de ciclo largo cuentan desde su primer pago). Se paga según la pregunta 3. Renglones con `source_key = quantity:<vendedor>:<tanda>:<tramo>`; el total de una tanda es el de su mayor tramo (no acumulativo).
+**Bono por cantidad (Q3, Q8):** se calcula por `(vendedor, tanda)`, separado del motor por cliente, porque depende de todos los clientes de esa tanda. La **tanda** es el mes (Argentina) del primer pago acreditado del cliente, es decir, el mes en que contrata. El **conteo** se hace en ese mes: cuenta los clientes distintos de la tanda que hicieron su pago 1, sin importar si después siguen pagando. El bono se **paga** en el mes `tanda + 2` (el mes del pago 3 de un cliente mensual), haya o no pago 3 de cada cliente. Un cliente cuyo vínculo se confirma tarde suma a su tanda y genera la diferencia de tramo con `retroactive = true`, según la regla de correcciones. Renglones con `source_key = quantity:<vendedor>:<tanda>:<tramo>`; el total de una tanda es el de su mayor tramo (no acumulativo).
 
 **Complemento y suba:** una mensualidad del complemento o del plan nuevo cuando el admin la marca como provocada por el vendedor (D2, R7), en el mes del primer pago del complemento o del plan nuevo (P4).
 
@@ -244,8 +245,6 @@ Cada par `.schema.ts`/`.ts` según la convención; Zod en cada entrada; `decide`
 
 ## Preguntas abiertas (para el propietario, antes de implementar)
 
-3. **Bono por cantidad en la vida real:** la regla dice «se cobra en el mes del pago 3» de la tanda; en la vida real no todos los clientes de una tanda hacen el pago 3 el mismo mes. Falta decidir cuándo se cierra el conteo.
 7. **Trimestral y semestral:** propuesta: misma regla que el anual (una mensualidad en 50/50, cuenta para cantidad en su tanda, continuidad al sexto mes cubierto).
-8. **Tanda del bono por cantidad:** propuesta: el mes en que el vendedor registró «Vendido»; si no lo registró, el mes en que empezó la prueba; sin prueba, el mes del primer pago.
 9. **Alcance del descuento por devolución:** propuesta: todo lo que generó ese pago (pago 1: tramo 1 y ficha; pago 2: tramo 2; pago 6: continuidad; anual devuelto entero: tramos 1 y 2 y continuidad). El bono por cantidad ya pagado no se recalcula.
 - Partner (P1): pendiente, fuera de esta spec.
