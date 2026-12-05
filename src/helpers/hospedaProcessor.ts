@@ -1,0 +1,284 @@
+import {sql,type Kysely,type Transaction,type Updateable} from 'kysely';
+import {db} from './db';
+import type {DB,HospedaClients} from './schema';
+import {HOSPEDA_PERSONAL_DATA_TYPES,hospedaVerticals,isPseudonymisedData,parseHospedaEventData,pseudonymiseEventData,type HospedaEnvelope,type HospedaEvent,type HospedaVertical,type PlanRef} from './hospedaContract';
+
+/**
+ * Spec 113 §Recepción de eventos (phase 1a): processes stored Hospeda events into the projections (`hospeda_users`, `hospeda_listings`,
+ * `hospeda_clients`, `hospeda_payments`). One processor at a time (`pg_advisory_xact_lock`), one transaction per event, in seq order.
+ * A failing event records `process_error`, retries with backoff and blocks only the later events of its subject (user + vertical);
+ * after `HOSPEDA_MAX_ATTEMPTS` it stays failed until an admin reprocesses or skips it. Projections follow occurred_at and the natural
+ * key of each fact, never the arrival order, so a late or historical event never overwrites newer state.
+ * This slice creates no links, tasks, notices or business transitions: phase 1b plugs them into `afterProjection`.
+ */
+
+type Trx=Transaction<DB>;
+/** Attempts after which an event stays failed (visible in admin diagnostics). */
+export const HOSPEDA_MAX_ATTEMPTS=10;
+/** Key of the processor's transaction-level advisory lock. */
+const PROCESSOR_LOCK_KEY=113_000_001;
+/** Takes the processor lock for the rest of the transaction (the processor and the admin reprocess / skip actions). */
+export const lockHospedaProcessor=async(trx:Trx):Promise<void>=>{await sql`SELECT pg_advisory_xact_lock(${PROCESSOR_LOCK_KEY}::bigint)`.execute(trx);};
+
+/** Minutes to wait before retry number `attempts` (1, 2, 4 … capped at 60). */
+export const retryDelayMinutes=({attempts}:{attempts:number}):number=>Math.min(2**Math.max(attempts-1,0),60);
+
+/** A stored event as the processor reads it. */
+export type StoredHospedaEvent={eventId:string;seq:string;type:string;version:number;occurredAt:Date;historical:boolean;subjectUserId:string|null;subjectVertical:string|null;data:unknown;attempts:number};
+
+/** Context handed to each projection and to the phase 1b hook. */
+export type ProjectionContext={trx:Trx;row:StoredHospedaEvent};
+
+/**
+ * Phase 1b hook, called after the projections of every known event (historical ones included, since link suggestions also cover the
+ * backlog). Link suggestions and the automatic business transitions, tasks and notices go here; historical events must never create
+ * tasks, notices or transitions. Does nothing in phase 1a.
+ */
+export async function afterProjection(_context:ProjectionContext&{event:HospedaEvent}):Promise<void> {}
+
+const isVertical=(value:string|null):value is HospedaVertical=>value!==null&&(hospedaVerticals as readonly string[]).includes(value);
+
+/** The client (user + vertical) of a trial/subscription/payment event: both come from the envelope subject. */
+function clientOf(row:StoredHospedaEvent):{userId:string;vertical:HospedaVertical} {
+ if(!row.subjectUserId||!isVertical(row.subjectVertical))throw new Error(`${row.type}: el sujeto necesita userId y una vertical conocida`);
+ return {userId:row.subjectUserId,vertical:row.subjectVertical};
+}
+
+const planColumns=(plan:PlanRef)=>({planId:plan.planId,planSlug:plan.planSlug,planName:plan.planName,planVersionId:plan.planVersionId,billingCycle:plan.billingCycle,
+ cycleMonths:plan.cycleMonths,listAmountMinor:plan.listAmountMinor,monthlyListAmountMinor:plan.monthlyListAmountMinor,currency:plan.currency});
+
+type ClientGuard='trialOccurredAt'|'subscriptionOccurredAt'|'planOccurredAt';
+const guardColumn:Readonly<Record<ClientGuard,string>>={trialOccurredAt:'trial_occurred_at',subscriptionOccurredAt:'subscription_occurred_at',planOccurredAt:'plan_occurred_at'};
+type ClientValues=Omit<Updateable<HospedaClients>,'userId'|'vertical'|ClientGuard|'createdAt'|'updatedAt'>;
+
+/** Creates or updates one group of client columns, unless that group was already written by a newer event (`guard`). */
+async function upsertClient(trx:Trx,{userId,vertical,values,guard,occurredAt}:{userId:string;vertical:string;values:ClientValues;guard:ClientGuard;occurredAt:Date}):Promise<void> {
+ const stamped={...values,[guard]:occurredAt};
+ await trx.insertInto('hospedaClients').values({userId,vertical,...stamped}).onConflict(oc=>oc.columns(['userId','vertical'])
+  .doUpdateSet({...stamped,updatedAt:sql`now()`})
+  .where(sql<boolean>`hospeda_clients.${sql.raw(guardColumn[guard])} IS NULL OR hospeda_clients.${sql.raw(guardColumn[guard])}<=${occurredAt}`)).execute();
+}
+
+/** first_payment_at = earliest non-released PRINCIPAL period credit (recomputed, so order and releases never leave it stale). */
+async function refreshFirstPayment(trx:Trx,{userId,vertical}:{userId:string;vertical:string}):Promise<void> {
+ await trx.insertInto('hospedaClients').values({userId,vertical}).onConflict(oc=>oc.columns(['userId','vertical']).doNothing()).execute();
+ await sql`UPDATE hospeda_clients c SET first_payment_at=(SELECT min(p.credited_at) FROM hospeda_payments p WHERE p.user_id=c.user_id AND p.vertical=c.vertical
+   AND p.subscription_class='PRINCIPAL' AND p.kind='period' AND p.released_at IS NULL),updated_at=now() WHERE c.user_id=${userId} AND c.vertical=${vertical}`.execute(trx);
+}
+
+const isClosedUser=async(trx:Trx,userId:string|null):Promise<boolean>=>!!userId&&!!(await trx.selectFrom('hospedaUsers').select('closed').where('userId','=',userId).executeTakeFirst())?.closed;
+/**
+ * Rewrites the stored data of the given events with `pseudonymiseEventData` (personal events keep ids, dates and statuses; free-text
+ * fields are removed). Personal data of a closed account is never stored again.
+ */
+async function pseudonymiseEvents(trx:Trx,rows:readonly {eventId:string;type:string;version:number;data:unknown}[]):Promise<void> {
+ for(const row of rows){
+  const data=pseudonymiseEventData({type:row.type,version:row.version,data:row.data&&typeof row.data==='object'?row.data as Record<string,unknown>:{}});
+  await sql`UPDATE hospeda_events SET data=${JSON.stringify(data)}::text::jsonb WHERE event_id=${row.eventId}`.execute(trx);
+ }
+}
+const pseudonymiseOwnEvent=(trx:Trx,row:StoredHospedaEvent)=>pseudonymiseEvents(trx,[row]);
+
+/** Applies one known event to the projections. */
+async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<void> {
+ const occurredAt=row.occurredAt;
+ switch(event.type){
+  case 'user.created':case 'user.updated':{
+   const d=event.data;
+   if(await isClosedUser(trx,d.userId)){await pseudonymiseOwnEvent(trx,row);return;}
+   const values={email:d.email,displayName:d.displayName,firstName:d.firstName,lastName:d.lastName,mobilePhone:d.phones.mobile,whatsapp:d.phones.whatsapp,
+    workPhone:d.phones.work,homePhone:d.phones.home,city:d.city,region:d.region,hospedaCreatedAt:d.createdAt,sourceOccurredAt:occurredAt};
+   await trx.insertInto('hospedaUsers').values({userId:d.userId,...values}).onConflict(oc=>oc.column('userId').doUpdateSet({...values,updatedAt:sql`now()`})
+    .where('hospedaUsers.sourceOccurredAt','<=',occurredAt).where('hospedaUsers.closed','=',false)).execute();
+   return;
+  }
+  case 'listing.created':case 'listing.updated':case 'listing.status_changed':{
+   const d=event.data;
+   if(await isClosedUser(trx,d.ownerUserId)){
+    // Closed account: only the non-personal columns (vertical, owner, status) still follow the events.
+    const values={vertical:d.vertical,ownerUserId:d.ownerUserId,status:d.status,previousStatus:d.previousStatus,sourceOccurredAt:occurredAt};
+    await trx.insertInto('hospedaListings').values({listingId:d.listingId,...values}).onConflict(oc=>oc.column('listingId').doUpdateSet({...values,updatedAt:sql`now()`})
+     .where('hospedaListings.sourceOccurredAt','<=',occurredAt)).execute();
+    await pseudonymiseOwnEvent(trx,row);
+    return;
+   }
+   const values={vertical:d.vertical,ownerUserId:d.ownerUserId,name:d.name,slug:d.slug,publicUrl:d.publicUrl,city:d.city,destinationName:d.destinationName,
+    email:d.email,phone:d.phone,whatsapp:d.whatsapp,status:d.status,previousStatus:d.previousStatus,sourceOccurredAt:occurredAt};
+   await trx.insertInto('hospedaListings').values({listingId:d.listingId,...values}).onConflict(oc=>oc.column('listingId').doUpdateSet({...values,updatedAt:sql`now()`})
+    .where('hospedaListings.sourceOccurredAt','<=',occurredAt)).execute();
+   return;
+  }
+  case 'trial.started':
+   await upsertClient(trx,{...clientOf(row),guard:'trialOccurredAt',occurredAt,values:{trialId:event.data.trialId,trialStatus:'active',trialStartedAt:event.data.startedAt,trialEndsAt:event.data.endsAt,trialEndedAt:null}});
+   return;
+  case 'trial.extended':
+   await upsertClient(trx,{...clientOf(row),guard:'trialOccurredAt',occurredAt,values:{trialId:event.data.trialId,trialStatus:'active',trialEndsAt:event.data.endsAt,trialEndedAt:null}});
+   return;
+  case 'trial.ended':
+   await upsertClient(trx,{...clientOf(row),guard:'trialOccurredAt',occurredAt,values:{trialId:event.data.trialId,trialStatus:event.data.outcome,trialEndedAt:event.data.endedAt}});
+   return;
+  case 'subscription.created':{
+   const d=event.data;
+   if(d.class!=='PRINCIPAL')return;// Complements are decided in phase 2 («¿Lo provocó el vendedor?»); the event stays stored.
+   const client=clientOf(row);
+   await upsertClient(trx,{...client,guard:'subscriptionOccurredAt',occurredAt,values:{subscriptionId:d.subscriptionId,chainId:d.chainId,subscriptionStatus:d.status,paymentMethod:d.paymentMethod,cancellationReason:null,serviceEndsAt:null}});
+   if(d.plan)await upsertClient(trx,{...client,guard:'planOccurredAt',occurredAt,values:planColumns(d.plan)});
+   return;
+  }
+  case 'subscription.status_changed':{
+   // Only the client's current PRINCIPAL chain: a complement chain never touches the client's subscription status.
+   const d=event.data,{userId,vertical}=clientOf(row),closed=await isClosedUser(trx,userId);
+   if(closed)await pseudonymiseOwnEvent(trx,row);// The cancellation reason is free text.
+   await sql`UPDATE hospeda_clients SET subscription_id=${d.subscriptionId},subscription_status=${d.to},cancellation_reason=${closed?null:d.cancellationReason},service_ends_at=${d.serviceEndsAt},
+     subscription_occurred_at=${occurredAt},updated_at=now()
+     WHERE user_id=${userId} AND vertical=${vertical} AND chain_id=${d.chainId} AND (subscription_occurred_at IS NULL OR subscription_occurred_at<=${occurredAt})`.execute(trx);
+   return;
+  }
+  case 'subscription.plan_changed':{
+   const d=event.data,{userId,vertical}=clientOf(row);
+   await trx.updateTable('hospedaClients').set({...planColumns(d.to),subscriptionId:d.toSubscriptionId,planOccurredAt:occurredAt,updatedAt:sql`now()`})
+    .where('userId','=',userId).where('vertical','=',vertical).where('chainId','=',d.chainId)
+    .where(eb=>eb.or([eb('planOccurredAt','is',null),eb('planOccurredAt','<=',occurredAt)])).execute();
+   return;
+  }
+  case 'payment.credited':{
+   const d=event.data,client=clientOf(row);
+   await trx.insertInto('hospedaPayments').values({creditId:d.creditId,...client,paymentId:d.paymentId,manualPaymentId:d.manualPaymentId,source:d.source,subscriptionId:d.subscriptionId,
+    chainId:d.chainId,subscriptionClass:d.subscriptionClass,sequence:d.sequence,kind:d.kind,periodStart:d.periodStart,periodEnd:d.periodEnd,creditedAt:d.creditedAt,
+    ...(d.plan?planColumns(d.plan):{}),addonInstanceId:d.addonInstanceId,chargedAmountMinor:d.chargedAmountMinor,currency:d.currency,historical:row.historical})
+    .onConflict(oc=>oc.column('creditId').doNothing()).execute();
+   await refreshFirstPayment(trx,client);
+   return;
+  }
+  case 'payment.released':{
+   const d=event.data,client=clientOf(row);
+   const found=await trx.selectFrom('hospedaPayments').select('creditId').where('creditId','=',d.creditId).executeTakeFirst();
+   // The credit has a lower seq of the same subject: when it is missing it was not received yet (pull recovers it), so retry.
+   if(!found)throw new Error('payment.released de un crédito que todavía no llegó');
+   await trx.updateTable('hospedaPayments').set({releasedAt:d.releasedAt,releaseReason:d.reason,updatedAt:sql`now()`}).where('creditId','=',d.creditId).where('releasedAt','is',null).execute();
+   await refreshFirstPayment(trx,client);
+   return;
+  }
+  case 'payment.refunded':{
+   const d=event.data;
+   if(!d.creditId)return;// Without a credit there is nothing to attach it to; phase 2 decisions read the stored event.
+   const found=await trx.selectFrom('hospedaPayments').select('creditId').where('creditId','=',d.creditId).executeTakeFirst();
+   if(!found)throw new Error('payment.refunded de un crédito que todavía no llegó');
+   await sql`UPDATE hospeda_payments SET refunded_amount_minor=refunded_amount_minor+${d.amountMinor},refund_event_ids=array_append(refund_event_ids,${row.eventId}::uuid),updated_at=now()
+     WHERE credit_id=${d.creditId} AND NOT (${row.eventId}::uuid=ANY(refund_event_ids))`.execute(trx);
+   return;
+  }
+  case 'account.closed':{
+   const userId=event.data.userId;
+   await trx.insertInto('hospedaUsers').values({userId,closed:true,closedAt:occurredAt,sourceOccurredAt:occurredAt}).onConflict(oc=>oc.column('userId').doUpdateSet({
+    email:null,displayName:null,firstName:null,lastName:null,mobilePhone:null,whatsapp:null,workPhone:null,homePhone:null,city:null,region:null,
+    closed:true,closedAt:sql`coalesce(hospeda_users.closed_at,${occurredAt})`,updatedAt:sql`now()`})).execute();
+   await trx.updateTable('hospedaListings').set({name:null,slug:null,publicUrl:null,city:null,destinationName:null,email:null,phone:null,whatsapp:null,updatedAt:sql`now()`})
+    .where('ownerUserId','=',userId).execute();
+   await trx.updateTable('hospedaLinks').set({candidates:sql`'[]'::jsonb`,updatedAt:sql`now()`}).where('userId','=',userId).execute();
+   await trx.updateTable('hospedaClients').set({cancellationReason:null,updatedAt:sql`now()`}).where('userId','=',userId).execute();
+   // Pending ones included: they keep ids and statuses, so they still process (and never fail on the removed fields).
+   const own=await sql<{eventId:string;type:string;version:number;data:unknown}>`SELECT event_id,type,version,data FROM hospeda_events
+     WHERE (type IN (${personalTypes()}) AND (subject_user_id=${userId} OR data->>'userId'=${userId} OR data->>'ownerUserId'=${userId}))
+      OR (type='subscription.status_changed' AND subject_user_id=${userId})`.execute(trx);
+   await pseudonymiseEvents(trx,own.rows);
+   return;
+  }
+  case 'catalog.changed':return;// Phase 2 (catalog refresh).
+ }
+}
+
+const personalTypes=()=>sql.join(HOSPEDA_PERSONAL_DATA_TYPES.map(type=>sql`${type}`));
+const isPersonalType=(type:string)=>(HOSPEDA_PERSONAL_DATA_TYPES as readonly string[]).includes(type);
+/** Owner of a personal event of unknown version: subject, else `userId` / `ownerUserId` of its data. */
+function personalOwner(row:StoredHospedaEvent):string|null {
+ const data=row.data&&typeof row.data==='object'?row.data as Record<string,unknown>:{};
+ const fromData=typeof data.userId==='string'?data.userId:typeof data.ownerUserId==='string'?data.ownerUserId:null;
+ return row.subjectUserId??fromData;
+}
+
+/**
+ * Projects one stored event and runs the phase 1b hook. Unknown types or versions are a no-op (a personal one of a closed account is
+ * pseudonymised). Pseudonymised data that no longer parses is a no-op too, so it never blocks its subject.
+ */
+export async function applyHospedaEvent(context:ProjectionContext):Promise<void> {
+ const {row}=context;
+ let parsed:ReturnType<typeof parseHospedaEventData>;
+ try{parsed=parseHospedaEventData({type:row.type,version:row.version,data:row.data});}
+ catch(error){if(isPseudonymisedData(row.data))return;throw error;}
+ if(!parsed.known){
+  if(isPersonalType(row.type)&&!isPseudonymisedData(row.data)&&await isClosedUser(context.trx,personalOwner(row)))await pseudonymiseOwnEvent(context.trx,row);
+  return;
+ }
+ await project(context,parsed.event);
+ await afterProjection({...context,event:parsed.event});
+}
+
+/** Stores one envelope (push or pull); true when it was new. Duplicates (same event id, seq or natural key) are ignored. */
+export async function storeHospedaEvent({envelope,via}:{envelope:HospedaEnvelope;via:'push'|'pull'}):Promise<boolean> {
+ const inserted=await db.insertInto('hospedaEvents').values({eventId:envelope.id,seq:envelope.seq,type:envelope.type,version:envelope.version,occurredAt:envelope.occurredAt,
+  emittedAt:envelope.emittedAt,historical:envelope.historical,naturalKey:envelope.naturalKey,subjectUserId:envelope.subject.userId,subjectVertical:envelope.subject.vertical,
+  data:sql`${JSON.stringify(envelope.data)}::text::jsonb`,receivedVia:via}).onConflict(oc=>oc.doNothing()).returning('eventId').executeTakeFirst();
+ return !!inserted;
+}
+
+/** Error text stored in `process_error`: the message only (Zod lists paths and expectations, not values), truncated. */
+const errorText=(error:unknown):string=>(error instanceof Error?error.message:'Error desconocido').slice(0,1000);
+
+/** Next event that may run now: unprocessed, not waiting for a retry, not failed for good, and no earlier unprocessed event of its subject. */
+async function nextEvent(trx:Trx):Promise<StoredHospedaEvent|undefined> {
+ const result=await sql<StoredHospedaEvent>`SELECT e.event_id,e.seq::text AS seq,e.type,e.version,e.occurred_at,e.historical,e.subject_user_id,e.subject_vertical,e.data,e.attempts
+  FROM hospeda_events e
+  WHERE e.processed_at IS NULL AND e.attempts<${HOSPEDA_MAX_ATTEMPTS} AND (e.next_attempt_at IS NULL OR e.next_attempt_at<=now())
+   AND NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical=e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL)
+   AND (e.subject_vertical IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical IS NULL AND p.seq<e.seq AND p.processed_at IS NULL))
+   AND (e.subject_user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id IS NULL AND p.subject_vertical IS NOT DISTINCT FROM e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL))
+  ORDER BY e.seq LIMIT 1`.execute(trx);
+ return result.rows[0];
+}
+
+/** Processes every event that may run now. Returns how many were processed and how many failed in this run. */
+export async function processHospedaEvents({database=db,maxEvents=5000}:{database?:Kysely<DB>;maxEvents?:number}={}):Promise<{processed:number;failed:number}> {
+ let processed=0,failed=0;
+ for(let i=0;i<maxEvents;i++){
+  const outcome=await database.transaction().execute(async trx=>{
+   await lockHospedaProcessor(trx);
+   const row=await nextEvent(trx);
+   if(!row)return 'empty' as const;
+   await sql`SAVEPOINT hospeda_event`.execute(trx);
+   let savepointLive=true;
+   try{
+    await applyHospedaEvent({trx,row});
+    await trx.updateTable('hospedaEvents').set({processedAt:sql`now()`,processError:null,nextAttemptAt:null}).where('eventId','=',row.eventId).execute();
+    await sql`RELEASE SAVEPOINT hospeda_event`.execute(trx);
+    savepointLive=false;
+    return 'processed' as const;
+   }catch(error){
+    if(!savepointLive)throw error;// Released: nothing to roll back to; the whole transaction fails and the event stays pending.
+    await sql`ROLLBACK TO SAVEPOINT hospeda_event`.execute(trx);
+    const attempts=row.attempts+1;
+    await trx.updateTable('hospedaEvents').set({attempts,processError:errorText(error),
+     nextAttemptAt:attempts>=HOSPEDA_MAX_ATTEMPTS?null:sql`now()+make_interval(mins=>${retryDelayMinutes({attempts})}::int)`}).where('eventId','=',row.eventId).execute();
+    return 'failed' as const;
+   }
+  });
+  if(outcome==='empty')break;
+  if(outcome==='processed')processed++;else failed++;
+ }
+ return {processed,failed};
+}
+
+let running:Promise<void>|null=null,again=false;
+/**
+ * Starts the processor in the background (the webhook does not wait for it). Calls while it runs coalesce into one more pass.
+ * Returns the in-flight run so tests and the timer can await it; it never rejects.
+ */
+export function kickHospedaProcessor():Promise<void> {
+ if(running){again=true;return running;}
+ running=(async()=>{
+  try{do{again=false;await processHospedaEvents();}while(again);}
+  catch(error){console.error('[hospeda] processor failed:',error instanceof Error?error.message:'unknown error');}
+  finally{running=null;}
+ })();
+ return running;
+}
