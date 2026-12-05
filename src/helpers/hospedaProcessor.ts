@@ -88,8 +88,8 @@ async function pseudonymiseEvents(trx:Trx,rows:readonly {eventId:string;type:str
 }
 const pseudonymiseOwnEvent=(trx:Trx,row:StoredHospedaEvent)=>pseudonymiseEvents(trx,[row]);
 
-/** Applies one known event to the projections. */
-async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<void> {
+/** Applies one known event to the projections. May return a readable note of what it did not apply (stored in `process_note`). */
+async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<string|void> {
  const occurredAt=row.occurredAt;
  switch(event.type){
   case 'user.created':case 'user.updated':{
@@ -175,6 +175,36 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<v
    if(!found)throw new Error('payment.refunded de un crédito que todavía no llegó');
    await sql`UPDATE hospeda_payments SET refunded_amount_minor=refunded_amount_minor+${d.amountMinor},refund_event_ids=array_append(refund_event_ids,${row.eventId}::uuid),updated_at=now()
      WHERE credit_id=${d.creditId} AND NOT (${row.eventId}::uuid=ANY(refund_event_ids))`.execute(trx);
+   // P15: a reversal that gave up waiting for this chargeback (pull brought it late) gets a fresh set of attempts.
+   if(d.kind==='chargeback')await sql`UPDATE hospeda_events SET attempts=0,next_attempt_at=NULL WHERE type='payment.chargeback_reversed' AND processed_at IS NULL
+     AND subject_user_id IS NOT DISTINCT FROM ${row.subjectUserId} AND subject_vertical IS NOT DISTINCT FROM ${row.subjectVertical}`.execute(trx);
+   return;
+  }
+  case 'payment.chargeback_reversed':{
+   // P15: recorded against the chargeback it reverses; earnings then ignore that refund (the reconciler undoes a discount). Only a true gap
+   // (credit or chargeback not received yet) retries; a duplicate or a mismatch finishes with a note, so it never blocks its subject.
+   const d=event.data;
+   if(!d.creditId)return 'Contracargo revertido sin período acreditado: no hay comisión que corregir.';
+   const done=await trx.selectFrom('hospedaChargebackReversals').select('refundEventId').where('reversalEventId','=',row.eventId).executeTakeFirst();
+   if(done)return;// Reprocessing.
+   const found=await trx.selectFrom('hospedaPayments').select('creditId').where('creditId','=',d.creditId).executeTakeFirst();
+   if(!found)throw new Error('payment.chargeback_reversed: falta el crédito, todavía no llegó');
+   const chargebacks=(await sql<{eventId:string;data:Record<string,unknown>;reversed:boolean}>`SELECT e.event_id::text AS event_id,e.data,
+     EXISTS(SELECT 1 FROM hospeda_chargeback_reversals r WHERE r.refund_event_id=e.event_id) AS reversed
+     FROM hospeda_payments p JOIN hospeda_events e ON e.event_id=ANY(p.refund_event_ids)
+     WHERE p.credit_id=${d.creditId} AND e.type='payment.refunded' AND e.data->>'kind'='chargeback' ORDER BY e.seq`.execute(trx)).rows;
+   // The chargeback has a lower seq of the same subject: when it is missing it was not received yet (pull recovers it), so retry.
+   if(!chargebacks.length)throw new Error('payment.chargeback_reversed: falta el contracargo de ese crédito, todavía no llegó');
+   const mismatches=reversalMismatches(d);
+   const match=chargebacks.find(c=>!c.reversed&&!mismatches(c.data).length);
+   if(!match){
+    if(chargebacks.some(c=>c.reversed&&!mismatches(c.data).length)||chargebacks.every(c=>c.reversed))return 'Reversión repetida: el contracargo de ese crédito ya estaba revertido; no se aplicó de nuevo.';
+    return `Reversión sin aplicar: no coincide con el contracargo del crédito (${mismatches(chargebacks.find(c=>!c.reversed)!.data).join(', ')}).`;
+   }
+   const inserted=await trx.insertInto('hospedaChargebackReversals').values({refundEventId:match.eventId,reversalEventId:row.eventId,creditId:d.creditId,reversedAt:d.reversedAt})
+    .onConflict(oc=>oc.doNothing()).returning('refundEventId').executeTakeFirst();
+   // The money came back: the credit no longer counts it as refunded (once, with the reversal row).
+   if(inserted)await sql`UPDATE hospeda_payments SET refunded_amount_minor=GREATEST(refunded_amount_minor-${d.amountMinor},0),updated_at=now() WHERE credit_id=${d.creditId}`.execute(trx);
    return;
   }
   case 'account.closed':{
@@ -200,6 +230,14 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<v
  }
 }
 
+type ReversalData=Extract<HospedaEvent,{type:'payment.chargeback_reversed'}>['data'];
+/** Fields of a stored chargeback (`payment.refunded` data) that disagree with a reversal; empty when it is the chargeback it reverses. */
+const reversalMismatches=(d:ReversalData)=>(c:Record<string,unknown>):string[]=>{
+ const differs=(field:'paymentId'|'manualPaymentId')=>d[field]!==null&&c[field]!=null&&c[field]!==d[field];
+ return [c.chainId!==d.chainId?'cadena':null,c.sequence!==d.sequence?'secuencia':null,differs('paymentId')?'pago':null,differs('manualPaymentId')?'pago manual':null,
+  c.amountMinor!==d.amountMinor?'monto':null,d.currency!=='ARS'||c.currency!=='ARS'?'moneda':null].filter((x):x is string=>!!x);
+};
+
 const personalTypes=()=>sql.join(HOSPEDA_PERSONAL_DATA_TYPES.map(type=>sql`${type}`));
 const isPersonalType=(type:string)=>(HOSPEDA_PERSONAL_DATA_TYPES as readonly string[]).includes(type);
 /** Owner of a personal event of unknown version: subject, else `userId` / `ownerUserId` of its data. */
@@ -222,8 +260,9 @@ export async function applyHospedaEvent(context:ProjectionContext):Promise<strin
   if(isPersonalType(row.type)&&!isPseudonymisedData(row.data)&&await isClosedUser(context.trx,personalOwner(row)))await pseudonymiseOwnEvent(context.trx,row);
   return null;
  }
- await project(context,parsed.event);
- return afterProjection({...context,event:parsed.event});
+ const projected=await project(context,parsed.event);
+ const hooked=await afterProjection({...context,event:parsed.event});
+ return [projected,hooked].filter(Boolean).join(' ')||null;
 }
 
 /** Stores one envelope (push or pull); true when it was new. Duplicates (same event id, seq or natural key) are ignored. */

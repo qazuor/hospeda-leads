@@ -390,6 +390,8 @@ export interface SellerEarnings {
 export interface HospedaRefundDecisions {
  id:Generated<Int8>; linkId:Int8; refundKey:string; eventId:string; discount:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
 }
+/** Spec 113 P15: a chargeback Hospeda won, recorded against the chargeback refund event it reverses. */
+export interface HospedaChargebackReversals { refundEventId:string; reversalEventId:string; creditId:string; reversedAt:Timestamp; createdAt:Generated<Timestamp>; }
 /** Spec 113 phase 2b: latest valid Hospeda catalog (one row). */
 export interface HospedaCatalog { id:Generated<boolean>; catalog:Json; etag:string|null; fetchedAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>; }
 /** Spec 113 phase 2b: payouts to sellers; never deleted, voided with a reason. */
@@ -410,6 +412,7 @@ export interface DB {
  hospedaLinkMarks:HospedaLinkMarks;
  sellerEarnings:SellerEarnings;
  hospedaRefundDecisions:HospedaRefundDecisions;
+ hospedaChargebackReversals:HospedaChargebackReversals;
  crmAccountSales:CrmAccountSales;
  crmAccountNotes:CrmAccountNotes;
  crmBusinessRequests:CrmBusinessRequests;

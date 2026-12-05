@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {addMonths,argentinaMonth,batchQuantityEarnings,clientEarnings,divHalfUp,planLedger,reimputeGraceExpired,type ClientEarningsInput,type EarningLine,type RealCredit,type RealExtra,type RealRefund,type StoredEarning} from './earningsReal';
+import {addMonths,argentinaMonth,batchQuantityEarnings,clientEarnings,divHalfUp,planLedger,reimputeGraceExpired,type ClientEarningsInput,type EarningLine,type RealCredit,type RealExtra,type PlannedEarning,type RealRefund,type StoredEarning} from './earningsReal';
 import {argentinaInstant} from './workDates';
 
 const START=argentinaInstant('2026-12-01T00:00');
@@ -283,6 +283,74 @@ describe('clientEarnings · refunds (R5, P9)',()=>{
   const out=run({credits:[annual],refunds:[refund(annual.creditId,180000,{month:'2027-01'})]});
   expect(view(out.lines.filter(l=>l.concept==='clawback'))).toEqual([['clawback',-9000,'2027-01'],['clawback',-9000,'2027-02'],['clawback',-5400,'2027-06']]);
   expect([total(out.lines),out.counted]).toEqual([0,false]);
+ });
+});
+
+describe('clientEarnings · chargeback Hospeda won (P15)',()=>{
+ const credits=monthlySeries(6);
+ const p1=credits[0]!.creditId,p2=credits[1]!.creditId;
+ const chargeback=(creditId:string,amount:number,{discount=true,reversed=false}:{discount?:boolean|null;reversed?:boolean}={}):RealRefund=>({...refund(creditId,amount,{key:'cb1',month:'2027-07',discount}),reversed});
+ /** Reconciles the engine output into a ledger the way the reconciler does: plan the difference, store it, return every row so far. */
+ const reconcile=(stored:readonly StoredEarning[],lines:readonly EarningLine[],currentMonth:string):StoredEarning[]=>{
+  const planned:PlannedEarning[]=planLedger({desired:lines.map(l=>({...l,sellerEmail:'ana@x',accountId:'7'})),stored,currentMonth});
+  return [...stored,...planned.map(({retroactive:_r,...row})=>row)];
+ };
+ const sumOf=(rows:readonly StoredEarning[],concept?:string)=>rows.filter(r=>!concept||r.concept===concept).reduce((sum,r)=>sum+r.amount,0);
+ it('a discounted chargeback that is reversed is compensated: the payment nets what it generated',()=>{
+  const base=reconcile([],run({credits}).lines,'2027-06');
+  const discounted=reconcile(base,run({credits,refunds:[chargeback(p2,18000)]}).lines,'2027-07');
+  expect(sumOf(discounted,'clawback')).toBe(-9000);
+  const reversed=reconcile(discounted,run({credits,refunds:[chargeback(p2,18000,{reversed:true})]}).lines,'2027-08');
+  expect(sumOf(reversed,'clawback')).toBe(0);
+  expect(sumOf(reversed)).toBe(sumOf(base));
+  expect(reversed.slice(discounted.length).map(r=>[r.sourceKey,r.concept,r.amount,r.earnedMonth])).toEqual([['clawback:cb1:payment2#1','clawback',9000,'2027-08']]);
+  expect(reconcile(reversed,run({credits,refunds:[chargeback(p2,18000,{reversed:true})]}).lines,'2027-09')).toHaveLength(reversed.length);
+ });
+ it('a full chargeback of payment 1 takes the client out and drops the batch tier; reversed, the client and the tier come back',()=>{
+  const others=Array.from({length:9},(_,i)=>({userId:`o${i}`,vertical:'accommodation',batches:[{month:'2027-01',counted:true}]}));
+  const tier=(out:ReturnType<typeof run>)=>batchQuantityEarnings({sellerKey:'u1',batchMonth:'2027-01',clients:[...others,{userId:'u1',vertical:'accommodation',batches:out.batches}]}).tier?.bonus??0;
+  const before=run({credits,fichaCompleta:true});
+  const out=run({credits,fichaCompleta:true,refunds:[chargeback(p1,18000)]});
+  expect([total(out.lines),out.counted,tier(out)]).toEqual([0,false,0]);
+  const back=run({credits,fichaCompleta:true,refunds:[chargeback(p1,18000,{reversed:true})]});
+  expect([back.lines,back.counted,back.batches,tier(back)]).toEqual([before.lines,true,before.batches,50000]);
+  const discounted=reconcile(reconcile([],before.lines,'2027-06'),out.lines,'2027-07');
+  const restored=reconcile(discounted,back.lines,'2027-08');
+  expect([sumOf(restored),sumOf(restored,'clawback')]).toEqual([total(before.lines),0]);
+ });
+ it('a P14 repayment on a new chain within 30 days continues sale 1 once the chargeback is reversed: no return, batch of payment 1',()=>{
+  const a1=credit({seq:1,month:'2027-01'});
+  const b=[1,2,3].map(seq=>credit({seq,month:addMonths({month:'2027-02',months:seq-1}),chain:'chain-2',sub:'sub-2'}));
+  const cb=(reversed:boolean)=>({...refund(a1.creditId,18000,{key:'cb1',month:'2027-01'}),reversed});
+  const repaid=run({credits:[a1,...b],refunds:[cb(false)]});
+  expect(repaid.batches).toEqual([{month:'2027-01',counted:false},{month:'2027-02',counted:true}]);
+  const back=run({credits:[a1,...b],refunds:[cb(true)]});
+  expect(view(back.lines)).toEqual([['payment1',9000,'2027-01'],['payment2',9000,'2027-02']]);
+  expect(back.lines.map(l=>l.sourceKey)).toEqual(['payment1:u1:accommodation','payment2:u1:accommodation']);
+  expect([back.batches,back.returnChains]).toEqual([[{month:'2027-01',counted:true}],[]]);
+  const before=reconcile([],repaid.lines,'2027-05');
+  const planned=planLedger({desired:back.lines.map(l=>({...l,sellerEmail:'ana@x',accountId:'7'})),stored:before,currentMonth:'2027-05'});
+  expect(planned.map(p=>[p.sourceKey,p.amount,p.earnedMonth])).toEqual([
+   ['clawback:cb1:payment1#1',9000,'2027-05'],
+   ['payment1:u1:accommodation:schain-2.1#1',-9000,'2027-05'],
+   ['payment2:u1:accommodation',9000,'2027-05'],
+   ['payment2:u1:accommodation:schain-2.1#1',-9000,'2027-05'],
+  ]);
+  expect([sumOf(before),sumOf(reconcile(before,back.lines,'2027-05'))]).toEqual([18000,18000]);
+ });
+ it('a new chain more than 30 days after the reversed chargeback is still a return (P13)',()=>{
+  const a1=credit({seq:1,month:'2027-01'});
+  const late=credit({seq:1,month:'2027-03',chain:'chain-2',sub:'sub-2'});
+  const out=run({credits:[a1,late],refunds:[{...refund(a1.creditId,18000,{key:'cb1',month:'2027-01'}),reversed:true}]});
+  expect([view(out.lines),out.returnChains,out.batches]).toEqual([[['payment1',9000,'2027-01']],['chain-2'],[{month:'2027-01',counted:true}]]);
+ });
+ it('a reversed chargeback that was never discounted changes nothing: no rows',()=>{
+  for(const discount of [null,false]){
+   const base=reconcile([],run({credits}).lines,'2027-06');
+   const out=run({credits,refunds:[chargeback(p1,18000,{discount,reversed:true})]});
+   expect(out).toEqual(run({credits}));
+   expect(reconcile(base,out.lines,'2027-08')).toHaveLength(base.length);
+  }
  });
 });
 

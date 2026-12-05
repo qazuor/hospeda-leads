@@ -192,7 +192,15 @@ Los eventos `trial.*`, `subscription.*` y `payment.*` siempre traen `subject.ver
     { creditId|null; paymentId|null; manualPaymentId|null; refundId|null; subscriptionId; chainId;
       sequence; kind: 'refund'|'chargeback'; amountMinor; partial: boolean; executedAt; currency: 'ARS' }
     ```
+    - Un contracargo trae `kind: 'chargeback'`, `refundId: null`, `partial: false`, `amountMinor` = el pago entero y el `creditId` del período acreditado (`covered_period.id`; nulo solo si no hay período acreditado).
 12. **`account.closed`**: `{ userId }`. A partir de acá los eventos de ese usuario no traen datos personales. El consumidor debe borrar o seudonimizar lo que ya guardó.
+13. **`payment.chargeback_reversed`** (agregado el 05/12, decisión P15 de la spec 113): Hospeda ganó un contracargo y recuperó la plata.
+    ```ts
+    { creditId|null;            // el mismo creditId del contracargo (payment.refunded kind 'chargeback'); null si no hay período acreditado
+      markId; paymentId|null; manualPaymentId|null; subscriptionId; chainId;
+      sequence; amountMinor; reversedAt; currency: 'ARS' }
+    ```
+    - El CRM lo asocia al contracargo por `creditId` + `chainId` + `sequence` (y `paymentId` / `manualPaymentId` cuando vienen). Siempre tiene un `seq` mayor que el contracargo que revierte.
 
 ### Errores y casos borde que la spec de Hospeda debe resolver explícitamente
 

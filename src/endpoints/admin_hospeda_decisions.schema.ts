@@ -22,6 +22,7 @@ export type HospedaDecisionItem={
  /** «Devolución parcial de $ 6.000 del pago 1», «Complemento Destacado», «Suba de Básico a Profesional». */detail:string;
  /** «¿Descontar al vendedor?», «¿Lo provocó el vendedor?» or «¿La vuelta la provocó el vendedor?». */question:string;
  decision:boolean|null;decidedAt:Date|null;decidedByName:string|null;note:string|null;
+ /** Why the case is closed and can no longer be decided (P15: «Contracargo revertido a favor de Hospeda»), or null. */closedReason:string|null;
 };
 /** GET /_api/admin/hospeda/decisions: waiting items first, then the decided ones (newest first). */
 export type DecisionsOutput={pending:HospedaDecisionItem[];decided:HospedaDecisionItem[]};

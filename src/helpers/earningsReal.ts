@@ -26,8 +26,11 @@ export type RealCredit={
  /** Why the credit was released, or null. A release for `refund` keeps the credit: the refund decision governs (R5). */releaseReason:'refund'|'reimputed'|'other'|null;
  /** When it was released (starts the reimputation grace window), or null. */releasedAt:Date|null;
 };
-/** A refund or chargeback of a credit with the admin decision (`null` = not decided yet: nothing is discounted). */
-export type RealRefund={refundKey:string;creditId:string;amountMinor:number;executedAt:Date;discount:boolean|null};
+/**
+ * A refund or chargeback of a credit with the admin decision (`null` = not decided yet: nothing is discounted). `reversed`: a chargeback
+ * Hospeda won (P15, `payment.chargeback_reversed`); for earnings it never happened, whatever the decision.
+ */
+export type RealRefund={refundKey:string;creditId:string;amountMinor:number;executedAt:Date;discount:boolean|null;reversed?:boolean};
 /**
  * An admin decision «¿Lo provocó el vendedor?» about the client. `subjectKey`: for a complement (D2) the complement chain id (its credits are
  * COMPLEMENTO credits of that chain); for an upgrade (R7, P12) the subscription id of the upgraded plan (PRINCIPAL credits of that
@@ -149,9 +152,12 @@ function fullRefundOf({credit,refunds}:{credit:RealCredit;refunds:ReadonlyMap<st
  * - P13: any other chain (a later one, one credited before the refund, one more than 30 days after it) is a return. It starts a new sale
  *   only when the admin said the seller caused it; otherwise the whole chain generates nothing and the old count does not continue. Only
  *   chains whose first credit is on or after the start date are offered as returns (`returnChains`); earlier ones generate nothing.
+ * - P15 + P14: when Hospeda won a full chargeback of payment 1 (`reversedFull`) on a chain that stopped there, a new chain whose first
+ *   credit (sequence 1) is within {@link REPAYMENT_WINDOW_DAYS} Argentina days after the chargeback continues the same sale: the client paid
+ *   again while the chargeback was open. Covered months, batch and ficha stay those of the sale; it is never a return. Later, it is.
  * A sale whose payment 1 is before the start date earns nothing (P2), but it still shapes what comes next.
  */
-function splitSales({principal,start,refunds,extras,startDate}:{principal:readonly RealCredit[];start:number;refunds:ReadonlyMap<string,RealRefund[]>;extras:readonly RealExtra[];startDate:Date}):{sales:Sale[];returnChains:string[]} {
+function splitSales({principal,start,refunds,reversedFull,extras,startDate}:{principal:readonly RealCredit[];start:number;refunds:ReadonlyMap<string,RealRefund[]>;reversedFull:ReadonlyMap<string,RealRefund>;extras:readonly RealExtra[];startDate:Date}):{sales:Sale[];returnChains:string[]} {
  const sales:Sale[]=[],returnChains:string[]=[];
  const suffixOf=(c:RealCredit)=>`:s${c.chainId}.${c.sequence}`;
  let index=start,suffix='',kind:Sale['kind']='first';
@@ -161,6 +167,11 @@ function splitSales({principal,start,refunds,extras,startDate}:{principal:readon
   const out=counts?fullRefundOf({credit:first,refunds}):null;
   let end=index+1;
   while(end<principal.length&&principal[end]!.chainId===first.chainId&&(!out||principal[end]!.creditedAt<=out.executedAt))end++;
+  const reversed=!out&&counts&&end===index+1?reversedFull.get(first.creditId):undefined,following=principal[end];
+  if(reversed&&following&&following.chainId!==first.chainId&&following.sequence===1){
+   const days=argentinaDaysBetween({from:reversed.executedAt,to:following.creditedAt});
+   if(days>=0&&days<=REPAYMENT_WINDOW_DAYS)while(end<principal.length&&principal[end]!.chainId===following.chainId)end++;
+  }
   const sale:Sale={credits:principal.slice(index,end),suffix,counts,out,kind,endsAt:out?out.executedAt.getTime():principal[end]?.creditedAt.getTime()??Infinity};
   sales.push(sale);
   if(out){
@@ -206,7 +217,7 @@ function splitSales({principal,start,refunds,extras,startDate}:{principal:readon
  * - complement / upgrade: one monthly fee of the first credit of the complement chain / upgraded subscription, in its month, only when
  *   the admin said the seller caused it (D2, P4), and only inside a counting sale (the sale of the upgrade's credit, the sale active when
  *   the complement was bought).
- * - clawback: for each refund the admin chose to discount, the proportional share (refund / charged) of every line of that credit (P9);
+ * - clawback: for each refund the admin chose to discount and Hospeda did not win back (P15), the proportional share (refund / charged) of every line of that credit (P9);
  *   several partial refunds use the cumulative share so they never exceed the line. A discounted full refund of payment 1 takes that sale
  *   out: every line of it is compensated and it stops counting for the quantity bonus.
  */
@@ -220,7 +231,16 @@ export function clientEarnings(input:ClientEarningsInput):ClientEarningsOutput {
  const originIndex=principal.findIndex(c=>c.sequence===1);
  if(originIndex<0)return EMPTY;
  const refunds=groupRefunds(input.refunds.map(r=>({...r,creditId:alias.get(r.creditId)??r.creditId})));
- const {sales,returnChains}=splitSales({principal,start:originIndex,refunds,extras:input.extras,startDate});
+ const creditById=new Map(effective.map(c=>[c.creditId,c]));
+ // P15: the earliest reversed chargeback that covered all of a credit (a chargeback is always the full payment).
+ const reversedFull=new Map<string,RealRefund>();
+ for(const r of input.refunds){
+  const creditId=alias.get(r.creditId)??r.creditId,c=creditById.get(creditId);
+  if(!r.reversed||!c||c.chargedAmountMinor<=0||r.amountMinor<c.chargedAmountMinor)continue;
+  const prev=reversedFull.get(creditId);
+  if(!prev||r.executedAt<prev.executedAt)reversedFull.set(creditId,{...r,creditId});
+ }
+ const {sales,returnChains}=splitSales({principal,start:originIndex,refunds,reversedFull,extras:input.extras,startDate});
  const client=`${userId}:${vertical}`;
  const lines:EarningLine[]=[];
  const add=(line:EarningLine)=>{if(line.amount!==0)lines.push(line);};
@@ -274,9 +294,8 @@ export function clientEarnings(input:ClientEarningsInput):ClientEarningsOutput {
  const clawed=new Map<string,number>();
  /** Concept part of a clawback key: the concept, plus the subject for complements and upgrades (a client may have several). */
  const tag=(line:EarningLine)=>line.concept==='complement'||line.concept==='upgrade'?`${line.concept}:${line.sourceKey.slice(`${line.concept}:${client}:`.length)}`:line.concept;
- const credits=new Map(effective.map(c=>[c.creditId,c]));
  for(const [creditId,list] of refunds){
-  const credit=credits.get(creditId);
+  const credit=creditById.get(creditId);
   if(!credit||credit.chargedAmountMinor<=0)continue;
   const own=earned.filter(l=>l.creditId===creditId);
   let cumulative=0;
@@ -307,10 +326,10 @@ export function clientEarnings(input:ClientEarningsInput):ClientEarningsOutput {
   earningCredits:input.credits.filter(c=>earning.has(alias.get(c.creditId)??c.creditId)).map(c=>c.creditId)};
 }
 
-/** Discounted refunds per credit, in execution order. */
+/** Discounted refunds per credit, in execution order. A reversed chargeback (P15) is left out, so its discount is undone. */
 function groupRefunds(refunds:readonly RealRefund[]):Map<string,RealRefund[]> {
  const groups=new Map<string,RealRefund[]>();
- for(const refund of [...refunds].filter(r=>r.discount===true&&r.amountMinor>0).sort((a,b)=>a.executedAt.getTime()-b.executedAt.getTime()||a.refundKey.localeCompare(b.refundKey))){
+ for(const refund of [...refunds].filter(r=>r.discount===true&&!r.reversed&&r.amountMinor>0).sort((a,b)=>a.executedAt.getTime()-b.executedAt.getTime()||a.refundKey.localeCompare(b.refundKey))){
   groups.set(refund.creditId,[...(groups.get(refund.creditId)??[]),refund]);
  }
  return groups;

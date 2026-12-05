@@ -17,6 +17,8 @@ import type {z} from 'zod';
  * - The client back on a new PRINCIPAL chain after a previous one (P13) → «¿La vuelta la provocó el vendedor?». Yes = a new sale; no or
  *   undecided = the return generates nothing. It is listed when the engine offers the chain (`returnChains`: its first credit is on or
  *   after the start date, whatever the date of `subscription.created`), so a return that can earn is always decidable.
+ * - P15: a chargeback Hospeda won (`payment.chargeback_reversed`) is never pending: undecided it disappears, decided it stays in the decided
+ *   history with «Contracargo revertido a favor de Hospeda» and can no longer be changed (the reconciler already undid any discount).
  * Every decision recalculates the client's earnings under the processor lock. Without `HOSPEDA_EARNINGS_START_DATE` there is nothing to decide.
  */
 
@@ -24,7 +26,7 @@ type Trx=Transaction<DB>;
 type Reader=Trx|Kysely<DB>;
 type Actor={email:string;displayName:string};
 type Row={eventId:string;type:string;occurredAt:Date;userId:string;vertical:string;data:Record<string,unknown>;linkId:string;accountId:string|null;accountName:string|null;
- sellerEmail:string|null;sellerName:string|null;decision:boolean|null;decidedAt:Date|null;decidedByName:string|null;note:string|null};
+ sellerEmail:string|null;sellerName:string|null;decision:boolean|null;decidedAt:Date|null;decidedByName:string|null;note:string|null;reversed:boolean};
 /** An item plus what the server needs to store its decision. */
 type Internal=HospedaDecisionItem&{userId:string;subjectKey:string};
 
@@ -32,6 +34,8 @@ const QUESTIONS:Readonly<Record<HospedaDecisionKind,string>>={refund:'¿Desconta
 const str=(value:unknown)=>typeof value==='string'?value:null;
 const kindOf=(row:Row):HospedaDecisionKind=>row.type==='payment.refunded'?'refund':row.type==='subscription.created'?(row.data.class==='PRINCIPAL'?'return':'complement'):'upgrade';
 const subjectOf=(row:Row):string=>row.type==='payment.refunded'?str(row.data.refundId)??row.eventId:row.type==='subscription.created'?str(row.data.chainId)??'':str(row.data.toSubscriptionId)??'';
+/** Why a decided case is closed for good (P15). */
+export const CHARGEBACK_REVERSED_NOTE='Contracargo revertido a favor de Hospeda';
 const planName=(value:unknown)=>value&&typeof value==='object'?str((value as {planName?:unknown}).planName):null;
 
 /** «Devolución parcial de $ 6.000 del pago 1» / «Complemento Destacado» / «Suba de Básico a Profesional» / «Volvió con el plan Básico». */
@@ -59,7 +63,7 @@ const DECIDED_LIMIT=200;
 async function candidateRows(database:Reader,{startDate,eventId,state}:{startDate:Date;eventId?:string;state:State}):Promise<Row[]> {
  const result=await sql<Row>`SELECT e.event_id::text AS event_id,e.type,e.occurred_at,e.subject_user_id AS user_id,e.subject_vertical AS vertical,e.data,l.id::text AS link_id,
    l.account_id::text AS account_id,a.nombre AS account_name,l.seller_email,su.display_name AS seller_name,coalesce(rd.discount,m.seller_caused) AS decision,
-   coalesce(rd.decided_at,m.decided_at) AS decided_at,du.display_name AS decided_by_name,coalesce(rd.note,m.note) AS note
+   coalesce(rd.decided_at,m.decided_at) AS decided_at,du.display_name AS decided_by_name,coalesce(rd.note,m.note) AS note,cr.refund_event_id IS NOT NULL AS reversed
   FROM hospeda_events e
   JOIN hospeda_links l ON l.user_id=e.subject_user_id AND l.vertical=e.subject_vertical AND l.status='confirmed' AND l.attribution='seller'
   LEFT JOIN crm_accounts a ON a.id=l.account_id
@@ -68,9 +72,10 @@ async function candidateRows(database:Reader,{startDate,eventId,state}:{startDat
   LEFT JOIN hospeda_link_marks m ON m.link_id=l.id AND ((e.type='subscription.created' AND m.kind=(CASE WHEN e.data->>'class'='PRINCIPAL' THEN 'return' ELSE 'complement' END) AND m.subject_key=e.data->>'chainId')
    OR (e.type='subscription.plan_changed' AND m.kind='upgrade' AND m.subject_key=e.data->>'toSubscriptionId'))
   LEFT JOIN users du ON du.email=coalesce(rd.decided_by_email,m.decided_by_email)
+  LEFT JOIN hospeda_chargeback_reversals cr ON e.type='payment.refunded' AND cr.refund_event_id=e.event_id
   WHERE e.processed_at IS NOT NULL AND e.skipped_at IS NULL AND e.version=1 AND l.vertical IN (${sql.join(EARNING_VERTICALS.map(v=>sql`${v}`))})
    AND ${eventId?sql`e.event_id=${eventId}::uuid`:sql`true`}
-   AND ${state==='pending'?sql`coalesce(rd.discount,m.seller_caused) IS NULL`:state==='decided'?sql`coalesce(rd.discount,m.seller_caused) IS NOT NULL`:sql`true`}
+   AND ${state==='pending'?sql`coalesce(rd.discount,m.seller_caused) IS NULL AND cr.refund_event_id IS NULL`:state==='decided'?sql`coalesce(rd.discount,m.seller_caused) IS NOT NULL`:sql`true`}
    AND ((e.type='payment.refunded' AND e.data->>'creditId' IS NOT NULL)
     OR (e.type='subscription.created' AND e.data->>'class'='COMPLEMENTO' AND e.occurred_at>=${startDate})
     OR (e.type='subscription.created' AND e.data->>'class'='PRINCIPAL' AND e.data->>'succeedsSubscriptionId' IS NULL)
@@ -98,7 +103,7 @@ async function decisionItems(database:Reader,{eventId,state='any'}:{eventId?:str
   const kind=kindOf(r);
   return {id:r.eventId,kind,occurredAt:r.occurredAt,vertical:r.vertical,linkId:r.linkId,account:r.accountId?{id:r.accountId,code:businessCode(r.accountId),name:r.accountName??''}:null,
    seller:r.sellerEmail?{email:r.sellerEmail,name:r.sellerName??r.sellerEmail}:null,detail:detailOf(r),question:QUESTIONS[kind],decision:r.decision,decidedAt:r.decidedAt,
-   decidedByName:r.decidedByName,note:r.note,userId:r.userId,subjectKey:subjectOf(r)};
+   decidedByName:r.decidedByName,note:r.note,closedReason:r.reversed?CHARGEBACK_REVERSED_NOTE:null,userId:r.userId,subjectKey:subjectOf(r)};
  });
 }
 
@@ -120,7 +125,7 @@ const summaryOf=(item:Internal,decision:boolean)=>item.kind==='refund'?`${item.d
 
 /**
  * Stores (or changes) one decision and recalculates the client's earnings, under the processor lock. 404 when the event does not exist,
- * 409 `DECISION_NOT_AVAILABLE` when it is no longer something to decide (other seller, no earnings, earnings off).
+ * 409 `DECISION_NOT_AVAILABLE` when it is no longer something to decide (other seller, no earnings, earnings off, a chargeback Hospeda won).
  */
 export async function decideHospedaDecision(trx:Trx,{eventId,input,actor}:{eventId:string;input:z.output<typeof decisionSchema>;actor:Actor}):Promise<DecideDecisionOutput> {
  await lockHospedaProcessor(trx);
@@ -128,6 +133,7 @@ export async function decideHospedaDecision(trx:Trx,{eventId,input,actor}:{event
  if(!exists)throw new WorkflowError('No encontramos ese caso de Hospeda.',404);
  const item=(await decisionItems(trx,{eventId}))[0];
  if(!item)throw new WorkflowError('Este caso ya no se decide: el cliente no está atribuido a un vendedor o ese pago no generó ganancias.',409,'DECISION_NOT_AVAILABLE');
+ if(item.closedReason)throw new WorkflowError(`Este caso ya no se decide (${item.closedReason}).`,409,'DECISION_NOT_AVAILABLE');
  const note=input.note?.trim()||null;
  if(item.kind==='refund'){
   await trx.insertInto('hospedaRefundDecisions').values({linkId:item.linkId,refundKey:item.subjectKey,eventId,discount:input.decision,decidedByEmail:actor.email,note})

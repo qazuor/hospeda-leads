@@ -20,7 +20,7 @@ const answerText = (item: HospedaDecisionItem) => item.kind === 'refund' ? (item
   : item.kind === 'return' ? (item.decision ? 'Venta nueva del vendedor' : 'No la provocó el vendedor')
   : (item.decision ? 'Lo provocó el vendedor' : 'No lo provocó el vendedor');
 
-/** One case: business, seller, what happened and the yes / no question. A decided case can be changed. */
+/** One case: business, seller, what happened and the yes / no question. A decided case can be changed unless it is closed (P15). */
 function DecisionCard({ item, busy, onDecide }: { item: HospedaDecisionItem; busy: boolean; onDecide: (decision: boolean) => void }) {
   return <li className={styles.panel}>
     <div className={styles.section}>
@@ -28,12 +28,13 @@ function DecisionCard({ item, busy, onDecide }: { item: HospedaDecisionItem; bus
       <p className={styles.meta}>{[item.account ? `${item.account.code} · ${item.account.name}` : 'Sin negocio', hospedaVerticalLabel({ vertical: item.vertical }), item.seller ? `Vendedor: ${item.seller.name}` : null, formatDay(item.occurredAt)].filter(Boolean).join(' · ')}</p>
       {item.account && <Link to={`/accounts/${item.account.id}`}>Ver el negocio</Link>}
       {item.decision !== null && <p className={styles.meta}><Badge variant={item.decision ? 'warning' : 'secondary'}>{answerText(item)}</Badge>{item.decidedByName ? ` · decidió ${item.decidedByName}` : ''}{item.decidedAt ? ` el ${formatDay(item.decidedAt)}` : ''}</p>}
+      {item.closedReason && <p className={styles.meta}><Badge variant="secondary">{item.closedReason}</Badge> Ya no se puede cambiar.</p>}
     </div>
-    <div className={styles.actions}>
+    {!item.closedReason && <div className={styles.actions}>
       <span className={styles.meta}>{item.question}</span>
       <Button size="sm" variant={item.decision === true ? 'primary' : 'outline'} disabled={busy || item.decision === true} disabledReason={busy ? BUSY : 'Ya está decidido así'} onClick={() => onDecide(true)}>Sí</Button>
       <Button size="sm" variant={item.decision === false ? 'primary' : 'outline'} disabled={busy || item.decision === false} disabledReason={busy ? BUSY : 'Ya está decidido así'} onClick={() => onDecide(false)}>No</Button>
-    </div>
+    </div>}
   </li>;
 }
 

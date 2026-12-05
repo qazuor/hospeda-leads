@@ -8,7 +8,7 @@ import {handle as adminEarningsGET,recalculatePOST} from '../src/endpoints/admin
 import type {AdminEarningsOutput,RecalculateOutput} from '../src/endpoints/admin_hospeda_earnings.schema';
 import {handle as mineGET} from '../src/endpoints/earnings_mine';
 import type {MineOutput} from '../src/endpoints/earnings_mine.schema';
-import {kickHospedaProcessor,lockHospedaProcessor,runDailyEarningsSweep,storeHospedaEvent} from '../src/helpers/hospedaProcessor';
+import {HOSPEDA_MAX_ATTEMPTS,kickHospedaProcessor,lockHospedaProcessor,runDailyEarningsSweep,storeHospedaEvent} from '../src/helpers/hospedaProcessor';
 import {hospedaEnvelopeSchema} from '../src/helpers/hospedaContract';
 import {reconcileClientEarnings} from '../src/helpers/earningsLedger';
 import {addMonths,argentinaMonth} from '../src/helpers/earningsReal';
@@ -243,6 +243,107 @@ try{
  assert.equal(net(await ledger({userId:uG})),0,'the daily sweep compensates once the grace expired, without «Recalcular»');
  await runDailyEarningsSweep();
  assert.equal((await ledger({userId:uG})).length,2,'the sweep runs once per Argentina day and is idempotent');
+
+ // --- P15: a chargeback Hospeda won undoes the discount and is no longer pending ---
+ const dora=await makeUser({role:'user',tag:'he-dora'});
+ const chargeback=(userId:string,{creditId,offset,amount=18000,seq=1}:{creditId:string;offset:number;amount?:number;seq?:number})=>envelope({type:'payment.refunded',userId,occurredAt:at(offset),
+  data:{creditId,paymentId:`pay-${creditId}`,manualPaymentId:null,refundId:null,subscriptionId:`sub-${userId}`,chainId:`chain-${userId}`,sequence:seq,kind:'chargeback',amountMinor:amount*100,partial:false,executedAt:at(offset),currency:'ARS'}});
+ const reversal=(userId:string,{creditId,offset,amount=18000,seq=1}:{creditId:string|null;offset:number;amount?:number;seq?:number})=>envelope({type:'payment.chargeback_reversed',userId,occurredAt:at(offset),
+  data:{creditId,markId:uid(`mark-${userId}`),paymentId:creditId?`pay-${creditId}`:null,manualPaymentId:null,subscriptionId:`sub-${userId}`,chainId:`chain-${userId}`,sequence:seq,amountMinor:amount*100,reversedAt:at(offset),currency:'ARS'}});
+ const reversals=(eventId:string)=>db.selectFrom('hospedaChargebackReversals').selectAll().where('reversalEventId','=',eventId).execute();
+ const decisionIds=async()=>{const list=expectStatus(await decisions(admin),200,'decisions');return {pending:list.pending.map(i=>i.id),decided:list.decided};};
+ // Discounted full chargeback of payment 1 → the client is out; Hospeda wins it → everything comes back with compensating rows.
+ const uC=uid('uc');
+ const c1=credit(uC,{seq:1,offset:-1});
+ await deliver(c1.event,credit(uC,{seq:2,offset:0}).event);
+ await linkTo(uC,dora,admin);
+ assert.equal(net(await ledger({userId:uC})),18000);
+ const cbC=chargeback(uC,{creditId:c1.creditId,offset:0});
+ await deliver(cbC);
+ assert.ok((await decisionIds()).pending.includes(cbC.id),'the chargeback waits in «Para decidir»');
+ expectStatus(await decide(admin,cbC.id,true),200,'discount the chargeback');
+ assert.equal(net(await ledger({userId:uC})),0,'a discounted full chargeback of payment 1 takes the client out');
+ const revC=reversal(uC,{creditId:c1.creditId,offset:0});
+ await deliver(revC);
+ assert.deepEqual((await reversals(revC.id)).map(r=>r.refundEventId),[cbC.id],'the reversal is recorded against the chargeback');
+ const restored=(await ledger({userId:uC})).filter(r=>r.concept==='clawback'&&r.amount>0);
+ assert.deepEqual(restored.map(r=>[r.amount,r.earnedMonth,r.retroactive,r.sourceKey.endsWith('#1')]),[[9000,M0,true,true],[9000,M0,true,true]],'every clawback is compensated in the current month');
+ assert.equal(net(await ledger({userId:uC})),18000,'the client counts again');
+ let after=await decisionIds();
+ assert.ok(!after.pending.includes(cbC.id),'a reversed chargeback is not pending');
+ const decidedC=after.decided.find(i=>i.id===cbC.id);
+ assert.deepEqual([decidedC?.decision,decidedC?.closedReason],[true,'Contracargo revertido a favor de Hospeda'],'the past decision stays visible with the note');
+ expectStatus(await decide(admin,cbC.id,false),409,'a reversed chargeback cannot be decided again');
+ const doraMine=expectStatus(await call<MineOutput&ApiError>(mineGET,{user:dora,path:'/_api/earnings/mine'}),200,'dora mine');
+ assert.ok(doraMine.months.find(m=>m.month===M0)?.rows.some(r=>r.concept==='clawback'&&r.amount===18000&&r.chargebackReversed),'«Mis ganancias» marks the reintegro of the reversed chargeback');
+ await sql`UPDATE hospeda_events SET processed_at=NULL WHERE event_id=${revC.id}::uuid`.execute(db);
+ const rowsC=(await ledger({userId:uC})).length;
+ await kickHospedaProcessor();
+ assert.deepEqual([(await ledger({userId:uC})).length,(await reversals(revC.id)).length],[rowsC,1],'reprocessing the reversal adds nothing');
+ const refundedOf=async(creditId:string)=>Number((await db.selectFrom('hospedaPayments').select('refundedAmountMinor').where('creditId','=',creditId).executeTakeFirstOrThrow()).refundedAmountMinor);
+ assert.equal(await refundedOf(c1.creditId),0,'the recovered money is no longer counted as refunded');
+ const noteOf=async(eventId:string)=>(await db.selectFrom('hospedaEvents').select(['processedAt','processNote']).where('eventId','=',eventId).executeTakeFirstOrThrow());
+ const dupC=reversal(uC,{creditId:c1.creditId,offset:0});
+ await deliver(dupC);
+ assert.match((await noteOf(dupC.id)).processNote??'',/ya estaba revertido/,'a duplicate reversal finishes as a no-op with a note');
+ assert.deepEqual([(await ledger({userId:uC})).length,(await reversals(dupC.id)).length,await refundedOf(c1.creditId)],[rowsC,0,0]);
+
+ // The reversal arrives before the chargeback: it backs off, then applies as soon as the chargeback is processed.
+ const uD=uid('ud');
+ const d1=credit(uD,{seq:1,offset:0});
+ await deliver(d1.event);
+ await linkTo(uD,dora,admin);
+ const cbD=chargeback(uD,{creditId:d1.creditId,offset:0}),revD=reversal(uD,{creditId:d1.creditId,offset:0});
+ assert.ok(await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(revD),via:'push'}));
+ await kickHospedaProcessor();
+ const waiting=await db.selectFrom('hospedaEvents').select(['processedAt','processError','nextAttemptAt']).where('eventId','=',revD.id).executeTakeFirstOrThrow();
+ assert.ok(!waiting.processedAt&&waiting.nextAttemptAt&&/falta el contracargo de ese crédito/.test(waiting.processError??''),'without its chargeback the reversal retries later');
+ await deliver(cbD);
+ assert.ok((await db.selectFrom('hospedaEvents').select('processedAt').where('eventId','=',revD.id).executeTakeFirstOrThrow()).processedAt,'the chargeback arriving lets the waiting reversal process in the same run');
+ assert.deepEqual([(await reversals(revD.id)).map(r=>r.refundEventId),net(await ledger({userId:uD}))],[[cbD.id],9000],'recorded against it; undecided, nothing to undo');
+ assert.ok(!(await decisionIds()).pending.includes(cbD.id),'and the chargeback never waits in «Para decidir»');
+
+ // A reversal that disagrees with the chargeback (another amount) is a no-op with a note and never blocks the subject.
+ const uF=uid('uf');
+ const f1=credit(uF,{seq:1,offset:0});
+ await deliver(f1.event);
+ await linkTo(uF,dora,admin);
+ const cbF=chargeback(uF,{creditId:f1.creditId,offset:0}),badF=reversal(uF,{creditId:f1.creditId,offset:0,amount:17000});
+ await deliver(cbF,badF);
+ assert.match((await noteOf(badF.id)).processNote??'',/no coincide.*monto/,'the mismatch is visible in the event note');
+ assert.deepEqual(await reversals(badF.id),[]);
+ assert.ok((await decisionIds()).pending.includes(cbF.id),'the chargeback still waits for a decision');
+ await deliver(credit(uF,{seq:2,offset:0}).event);
+
+ // A reversal that exhausted its retries before the chargeback arrived (pull) gets fresh attempts and is processed.
+ const uH=uid('uh');
+ const h1=credit(uH,{seq:1,offset:0});
+ await deliver(h1.event);
+ await linkTo(uH,dora,admin);
+ const cbH=chargeback(uH,{creditId:h1.creditId,offset:0}),revH=reversal(uH,{creditId:h1.creditId,offset:0});
+ assert.ok(await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(revH),via:'push'}));
+ await sql`UPDATE hospeda_events SET attempts=${HOSPEDA_MAX_ATTEMPTS},next_attempt_at=NULL,process_error='payment.chargeback_reversed: falta el contracargo' WHERE event_id=${revH.id}::uuid`.execute(db);
+ await kickHospedaProcessor();
+ assert.equal((await noteOf(revH.id)).processedAt,null,'exhausted: it stays failed');
+ await deliver(cbH);
+ assert.ok((await noteOf(revH.id)).processedAt,'the chargeback arriving resets the reversal, which processes');
+ assert.deepEqual((await reversals(revH.id)).map(r=>r.refundEventId),[cbH.id]);
+
+ // Undecided chargeback reversed: it disappears from «Para decidir» and no row is written. A reversal without a credited period is a no-op.
+ const uE=uid('ue');
+ const e1=credit(uE,{seq:1,offset:0});
+ await deliver(e1.event);
+ await linkTo(uE,dora,admin);
+ const cbE=chargeback(uE,{creditId:e1.creditId,offset:0});
+ await deliver(cbE);
+ assert.ok((await decisionIds()).pending.includes(cbE.id));
+ const rowsE=await ledger({userId:uE});
+ const revE=reversal(uE,{creditId:e1.creditId,offset:0}),orphan=reversal(uE,{creditId:null,offset:0});
+ await deliver(revE,orphan);
+ after=await decisionIds();
+ assert.ok(!after.pending.includes(cbE.id)&&!after.decided.some(i=>i.id===cbE.id),'an undecided reversed chargeback is gone, never a new decision');
+ assert.deepEqual(await ledger({userId:uE}),rowsE,'no rows');
+ assert.deepEqual(await reversals(orphan.id),[],'creditId null records nothing');
 
  // --- «Recalcular ganancias»: admin only, idempotent, corrects after a start date change ---
  expectStatus(await recalculate(ana),403,'a seller cannot recalculate');

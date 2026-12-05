@@ -51,6 +51,17 @@ describe('Hospeda v1 event data',()=>{
   };
   for(const [type,data] of Object.entries(invalid))expect(()=>parseHospedaEventData({type,version:1,data}),type).toThrow(ZodError);
  });
+ it('parses payment.chargeback_reversed (P15), with or without a credited period',()=>{
+  const valid=parseHospedaEventData({type:'payment.chargeback_reversed',version:1,data:sampleData['payment.chargeback_reversed']});
+  expect(valid.known&&valid.event.type==='payment.chargeback_reversed'&&[valid.event.data.creditId,valid.event.data.markId,valid.event.data.amountMinor,valid.event.data.manualPaymentId]).toEqual(['credit-1','mark-1',1500000,null]);
+  const {creditId:_c,...withoutKey}=sampleData['payment.chargeback_reversed']!;
+  for(const data of [{...sampleData['payment.chargeback_reversed'],creditId:null},withoutKey]){
+   const parsed=parseHospedaEventData({type:'payment.chargeback_reversed',version:1,data});
+   expect(parsed.known&&parsed.event.type==='payment.chargeback_reversed'&&parsed.event.data.creditId).toBeNull();
+  }
+  for(const bad of [{amountMinor:0},{markId:''},{reversedAt:'yesterday'},{chainId:undefined}])
+   expect(()=>parseHospedaEventData({type:'payment.chargeback_reversed',version:1,data:{...sampleData['payment.chargeback_reversed'],...bad}}),JSON.stringify(bad)).toThrow(ZodError);
+ });
  it('tolerates unknown types and versions (stored, no effect)',()=>{
   expect(parseHospedaEventData({type:'invoice.issued',version:1,data:{}})).toEqual({known:false});
   expect(parseHospedaEventData({type:'payment.credited',version:2,data:{whatever:true}})).toEqual({known:false});
