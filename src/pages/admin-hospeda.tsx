@@ -9,13 +9,16 @@ import { QueryErrorNotice } from '../components/QueryErrorNotice';
 import { BusinessStatusChip } from '../components/BusinessStatusChip';
 import { SectionTab, SectionTabList, SectionTabPanel, SectionTabs } from '../components/SectionTabs';
 import { HOSPEDA_LINKS_QUERY_KEY, HospedaLinkPanel } from '../components/admin/hospeda/HospedaLinkPanel';
-import { getHospedaLinks, type HospedaLinkRow, type HospedaLinkStatus } from '../endpoints/admin_hospeda_links.schema';
+import { HospedaDecisions } from '../components/admin/hospeda/HospedaDecisions';
+import { HospedaEarnings } from '../components/admin/hospeda/HospedaEarnings';
+import { HOSPEDA_PENDING_QUERY_KEY, getHospedaLinks, getHospedaPending, type HospedaLinkRow, type HospedaLinkStatus } from '../endpoints/admin_hospeda_links.schema';
 import { hospedaVerticalLabel } from '../helpers/hospedaLinkRules';
 import { attributionText, clientStateText, planText } from '../helpers/hospedaLinkView';
 import layout from '../components/ui/CrmLayout.module.css';
 import styles from '../components/admin/hospeda/HospedaLinks.module.css';
 
-type Tab = 'pending' | 'linked';
+type Tab = 'pending' | 'decide' | 'linked' | 'earnings';
+const TABS: readonly Tab[] = ['pending', 'decide', 'linked', 'earnings'];
 
 /** One row of the list: the client, its plan / trial line and either its top candidates or the linked business and attribution. */
 function LinkItem({ row, selected, onSelect }: { row: HospedaLinkRow; selected: boolean; onSelect: () => void }) {
@@ -56,29 +59,35 @@ function LinkList({ status, selected, onSelect }: { status: HospedaLinkStatus; s
   </>;
 }
 
-/** «Clientes de Hospeda» (spec 113 phase 1b) at `/admin/hospeda`: Por vincular (and the discarded ones) and Vinculados. Admins only. */
+/** «Clientes de Hospeda» (spec 113) at `/admin/hospeda`: Por vincular (and the discarded ones), Para decidir, Vinculados and Ganancias. Admins only. */
 export default function AdminHospedaPage() {
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get('tab') === 'linked' ? 'linked' : 'pending';
+  const requested = params.get('tab');
+  const tab: Tab = TABS.find(t => t === requested) ?? 'pending';
   const dismissed = tab === 'pending' && params.get('view') === 'dismissed';
   const selected = params.get('link');
   const counts = useQuery({ queryKey: [...HOSPEDA_LINKS_QUERY_KEY, 'counts'], queryFn: ({ signal }) => getHospedaLinks({ status: 'suggested' }, { signal }), staleTime: 30_000 }).data?.counts;
+  const toDecide = useQuery({ queryKey: HOSPEDA_PENDING_QUERY_KEY, queryFn: ({ signal }) => getHospedaPending({ signal }), staleTime: 60_000 }).data?.decisions;
   const go = (next: Record<string, string | null>) => setParams(previous => { const p = new URLSearchParams(previous); for (const [k, v] of Object.entries(next)) { if (v === null) p.delete(k); else p.set(k, v); } return p; }, { replace: true });
   const list = (status: HospedaLinkStatus) => <LinkList status={status} selected={selected} onSelect={id => go({ link: id })}/>;
   return <main className={styles.page}>
     <header className={layout.pageHeading}><div><span className={layout.eyebrow}>ADMINISTRACIÓN</span><h1>Clientes de Hospeda</h1>
       <p>Elegí qué negocio del CRM es cada cliente de Hospeda y si la venta cuenta para un vendedor. Nada se vincula solo: mirá la actividad del negocio y decidí.</p></div>
       <div className={layout.pageHeaderActions}><Link to="/admin">Volver a Administración</Link></div></header>
-    <SectionTabs value={tab} onValueChange={value => go({ tab: value === 'linked' ? 'linked' : null, view: null, link: null })}>
+    <SectionTabs value={tab} onValueChange={value => go({ tab: value === 'pending' ? null : value, view: null, link: null })}>
       <SectionTabList>
         <SectionTab value="pending">Por vincular{counts ? ` (${counts.suggested})` : ''}</SectionTab>
+        <SectionTab value="decide">Para decidir{toDecide !== undefined ? ` (${toDecide})` : ''}</SectionTab>
         <SectionTab value="linked">Vinculados{counts ? ` (${counts.confirmed})` : ''}</SectionTab>
+        <SectionTab value="earnings">Ganancias</SectionTab>
       </SectionTabList>
       <SectionTabPanel value="pending">
         <div className={styles.tools}><Button size="sm" variant="ghost" onClick={() => go({ view: dismissed ? null : 'dismissed', link: null })}>{dismissed ? 'Volver a Por vincular' : `Ver descartados${counts ? ` (${counts.dismissed})` : ''}`}</Button></div>
         {list(dismissed ? 'dismissed' : 'suggested')}
       </SectionTabPanel>
+      <SectionTabPanel value="decide">{tab === 'decide' && <HospedaDecisions/>}</SectionTabPanel>
       <SectionTabPanel value="linked">{list('confirmed')}</SectionTabPanel>
+      <SectionTabPanel value="earnings">{tab === 'earnings' && <HospedaEarnings/>}</SectionTabPanel>
     </SectionTabs>
   </main>;
 }

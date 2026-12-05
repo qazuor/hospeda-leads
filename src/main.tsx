@@ -26,6 +26,7 @@ const AnalyticsPage=React.lazy(()=>import("./pages/analytics"));
 const MyStatsPage=React.lazy(()=>import('./pages/my-stats'));
 const EarningsSimulatorPage=React.lazy(()=>import('./pages/earnings-simulator'));
 const EarningsGuidePage=React.lazy(()=>import('./pages/earnings-guide'));
+const EarningsMinePage=React.lazy(()=>import('./pages/earnings-mine'));
 const HistoryPage=React.lazy(()=>import("./pages/history"));
 const LoginPage=React.lazy(()=>import("./pages/login"));
 const RegisterPage=React.lazy(()=>import("./pages/register"));
@@ -84,6 +85,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="/sales-material" element={<UserRoute><SalesMaterialPage/></UserRoute>} />
             <Route path="/earnings/simulator" element={<UserRoute><EarningsSimulatorPage/></UserRoute>} />
             <Route path="/earnings/guide" element={<UserRoute><EarningsGuidePage/></UserRoute>} />
+            <Route path="/earnings/mine" element={<UserRoute><EarningsMinePage/></UserRoute>} />
             <Route path="/my-stats" element={<UserRoute><MyStatsPage/></UserRoute>} />
             <Route path="/guide" element={<UserRoute><GuidePage/></UserRoute>} />
             <Route path="/settings" element={<UserRoute><UserSettingsPage/></UserRoute>} />

@@ -19,7 +19,7 @@ export const workNavigation = [
 /** Team tools for every user: Material, Ganancias and Mis estadísticas. */
 export const toolNavigation = [
   { url: '/sales-material', label: 'Material', description: 'Presentaciones, precios, videos y ejemplos para mandar', keywords: 'material de venta biblioteca documentos folletos', icon: FolderOpen },
-  { url: '/earnings/simulator', label: 'Ganancias', description: 'Simulador y cómo funcionan las ganancias', keywords: 'comisiones cobros ingresos simulador bono', icon: CircleDollarSign },
+  { url: '/earnings/simulator', label: 'Ganancias', description: 'Tus ganancias reales, el simulador y cómo funcionan', keywords: 'comisiones cobros ingresos simulador bono mis ganancias', icon: CircleDollarSign },
   { url: '/my-stats', label: 'Mis estadísticas', description: 'Tus contactos, ventas y tareas', keywords: 'mis números resultados actividad', icon: ChartNoAxesCombined },
 ] as const;
 /** Bottom of the sidebar (and of «Más»): Ayuda and the user's Configuración. */
