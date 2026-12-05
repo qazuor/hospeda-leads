@@ -33,6 +33,8 @@ export const sampleData:Readonly<Record<string,Record<string,unknown>>>={
  'payment.released':{creditId:'credit-1',subscriptionId:'sub-1',chainId:'sub-1',sequence:1,reason:'refund',releasedAt:'2027-01-05T00:00:00.000Z'},
  'payment.refunded':{creditId:'credit-1',paymentId:'pay-1',manualPaymentId:null,refundId:'refund-1',subscriptionId:'sub-1',chainId:'sub-1',sequence:1,kind:'refund',amountMinor:500000,
   partial:true,executedAt:'2027-01-05T00:00:00.000Z',currency:'ARS'},
+ 'payment.chargeback_reversed':{creditId:'credit-1',markId:'mark-1',paymentId:'pay-1',manualPaymentId:null,subscriptionId:'sub-1',chainId:'sub-1',sequence:1,amountMinor:1500000,
+  reversedAt:'2027-02-10T00:00:00.000Z',currency:'ARS'},
  'account.closed':{userId:'user-1'},
  'catalog.changed':{reason:'price_set'},
 };
