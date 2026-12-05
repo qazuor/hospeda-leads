@@ -344,6 +344,15 @@ try{
  assert.ok(!after.pending.includes(cbE.id)&&!after.decided.some(i=>i.id===cbE.id),'an undecided reversed chargeback is gone, never a new decision');
  assert.deepEqual(await ledger({userId:uE}),rowsE,'no rows');
  assert.deepEqual(await reversals(orphan.id),[],'creditId null records nothing');
+ // A refund and a chargeback of a payment that never had a credited period (one-time add-on, duplicate charge): no subscription, chain
+ // or sequence. They process (stored, no effect), are never a decision and change no earnings.
+ const noPeriod=(kind:'refund'|'chargeback',offset:number)=>envelope({type:'payment.refunded',userId:uE,occurredAt:at(offset),data:{creditId:null,paymentId:uid('pay-addon'),
+  manualPaymentId:null,refundId:kind==='refund'?uid('refund-addon'):null,subscriptionId:null,chainId:null,sequence:null,kind,amountMinor:500000,partial:false,executedAt:at(offset),currency:'ARS'}});
+ const addonRefund=noPeriod('refund',0),addonChargeback=noPeriod('chargeback',0);
+ await deliver(addonRefund,addonChargeback);
+ after=await decisionIds();
+ assert.ok(![addonRefund.id,addonChargeback.id].some(id=>after.pending.includes(id)||after.decided.some(i=>i.id===id)),'a refund without a credited period is never a decision');
+ assert.deepEqual(await ledger({userId:uE}),rowsE,'a refund without a credited period changes no earnings');
 
  // --- «Recalcular ganancias»: admin only, idempotent, corrects after a start date change ---
  expectStatus(await recalculate(ana),403,'a seller cannot recalculate');

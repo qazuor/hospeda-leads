@@ -87,12 +87,15 @@ export const hospedaEventDataSchemas={
  }),
  'payment.released':z.object({creditId:hid,subscriptionId:hid,chainId:hid,sequence:z.number().int().positive(),reason:z.enum(['refund','reimputed','other']),releasedAt:iso}),
  'payment.refunded':z.object({
-  creditId:opt(hid),paymentId:opt(hid),manualPaymentId:opt(hid),refundId:opt(hid),subscriptionId:hid,chainId:hid,sequence:z.number().int().positive(),
+  creditId:opt(hid),paymentId:opt(hid),manualPaymentId:opt(hid),refundId:opt(hid),
+  // Null subscription, chain and sequence: a payment that never had a credited period (one-time add-on, duplicate charge, tombstone, add-on
+  // instance). With creditId null too, the CRM stores it and does nothing (no commission involved).
+  subscriptionId:opt(hid),chainId:opt(hid),sequence:opt(z.number().int().positive()),
   kind:z.enum(['refund','chargeback']),amountMinor:minor.positive(),partial:z.boolean(),executedAt:iso,currency:z.string().min(1).max(10),
  }),
  // P15: Hospeda won a chargeback (money recovered). `creditId` null = no credited period, so no commission is involved.
  'payment.chargeback_reversed':z.object({
-  creditId:opt(hid),markId:hid,paymentId:opt(hid),manualPaymentId:opt(hid),subscriptionId:hid,chainId:hid,sequence:z.number().int().positive(),
+  creditId:opt(hid),markId:hid,paymentId:opt(hid),manualPaymentId:opt(hid),subscriptionId:opt(hid),chainId:opt(hid),sequence:opt(z.number().int().positive()),
   amountMinor:minor.positive(),reversedAt:iso,currency:z.string().min(1).max(10),
  }),
  'account.closed':z.object({userId:hid}),
