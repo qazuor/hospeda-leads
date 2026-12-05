@@ -47,7 +47,9 @@ export function envelope({type,data,seq,occurredAt='2027-01-01T12:00:00.000Z',us
   subject:{userId,vertical:vertical!==undefined?vertical:type==='catalog.changed'||userLevel.has(type)?null:'accommodation'},data:data??sampleData[type]??{}};
 }
 
-let seqCounter=Math.floor(Date.now()/1000)*1000;
+// Milliseconds × 1000: suites run back to back on one DB, so a per-second base let a busy earlier suite reach seqs a later one reused, and
+// storeHospedaEvent silently dropped them as duplicates (flaky test:hospeda-linking). Stays below Number.MAX_SAFE_INTEGER.
+let seqCounter=Date.now()*1000;
 /** Monotonic seq for synthetic events. */
 export const nextSeq=():number=>++seqCounter;
 

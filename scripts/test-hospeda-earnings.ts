@@ -30,7 +30,7 @@ process.env.HOSPEDA_EARNINGS_START_DATE=`${month(-12)}-01`;
 const uid=(tag:string)=>`${tag}-${stamp}`;
 type Envelope=ReturnType<typeof envelope>;
 async function deliver(...events:Envelope[]) {
- for(const event of events)await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'});
+ for(const event of events)assert.ok(await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'}),`event ${event.type} seq ${event.seq} was stored, not dropped as a duplicate`);
  await kickHospedaProcessor();
  const failed=await db.selectFrom('hospedaEvents').select(['type','processError']).where('eventId','in',events.map(e=>e.id)).where('processedAt','is',null).execute();
  assert.deepEqual(failed,[],'every delivered event processes');
