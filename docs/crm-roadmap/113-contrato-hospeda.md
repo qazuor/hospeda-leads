@@ -163,9 +163,9 @@ Los eventos `trial.*`, `subscription.*` y `payment.*` siempre traen `subject.ver
      paymentMethod: 'CARD'|'MANUAL'; status }
    ```
 7. **`subscription.status_changed`**: `{ subscriptionId; chainId; from; to; cancellationReason|null; serviceEndsAt|null }`. Estados de `SUBSCRIPTION_STATUSES` tal cual.
-8. **`subscription.plan_changed`**: suba (sucesión inmediata) o baja (cambio programado aplicado).
+8. **`subscription.plan_changed`**: suba (sucesión inmediata), baja (cambio programado aplicado) o cambio de ciclo (mismo plan, otro ciclo de cobro, p. ej. Pro mensual → Pro anual: `cycle_change`, agregado el 05/12). `direction` es un string abierto: el CRM solo trata `upgrade` como suba (decisión «¿Lo provocó el vendedor?»); cualquier otro valor actualiza el plan y no genera decisión.
    ```ts
-   { chainId; direction: 'upgrade'|'downgrade';
+   { chainId; direction: 'upgrade'|'downgrade'|'cycle_change';
      fromSubscriptionId; toSubscriptionId;   // iguales si la baja se aplica sobre la misma fila
      from: PlanRef; to: PlanRef; effectiveAt }
    ```
