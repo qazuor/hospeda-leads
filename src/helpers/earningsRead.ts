@@ -5,6 +5,7 @@ import {addMonths,argentinaMonth,batchQuantityEarnings,type EarningConcept} from
 import {sellerClientEarnings,sellerKeyOf} from './earningsLedger';
 import {businessCode} from './businessWorkflow';
 import {WorkflowError} from './workflowHttp';
+import {sellerPayoutSummary} from './sellerPayouts';
 import type {BatchProgress,EarningsMonth,EarningsRow,MineOutput} from '../endpoints/earnings_mine.schema';
 import type {AdminEarningsOutput} from '../endpoints/admin_hospeda_earnings.schema';
 
@@ -31,7 +32,8 @@ const monthSpan=(from:string,to:string)=>{const [fy,fm]=from.split('-').map(Numb
 
 /**
  * «Mis ganancias» of one seller: the months from `from` to `to` that have rows (default: 5 months back to 6 ahead, so future milestones
- * already accrued show), and the quantity bonus progress of the batches still open (this month and the two before). 400 for a bad range.
+ * already accrued show), the quantity bonus progress of the batches still open (this month and the two before), and her payouts and
+ * balance (phase 2b). 400 for a bad range.
  */
 export async function myEarnings(database:Kysely<DB>,{sellerEmail,from,to,now=new Date()}:{sellerEmail:string;from?:string;to?:string;now?:Date}):Promise<MineOutput> {
  const currentMonth=argentinaMonth(now);
@@ -52,7 +54,8 @@ export async function myEarnings(database:Kysely<DB>,{sellerEmail,from,to,now=ne
   const bonus=batchQuantityEarnings({sellerKey,batchMonth,clients});
   return {batchMonth,payMonth:bonus.payMonth,clients:bonus.clients,tier:bonus.tier,nextTier:bonus.nextTier};
  }).filter(b=>b.clients>0||b.batchMonth===currentMonth):[];
- return {from:start,to:end,currentMonth,enabled:!!startDate,months:[...months.values()].sort((a,b)=>b.month.localeCompare(a.month)).map(m=>({...m,rows:m.rows.sort(byConcept)})),batches};
+ const {payouts,balance}=await sellerPayoutSummary(database,{sellerEmail,now});
+ return {from:start,to:end,currentMonth,enabled:!!startDate,payouts,balance,months:[...months.values()].sort((a,b)=>b.month.localeCompare(a.month)).map(m=>({...m,rows:m.rows.sort(byConcept)})),batches};
 }
 
 /** Admin summary of one month: total per seller (largest first) with the drill-down rows. */
