@@ -1,0 +1,38 @@
+/* Spec 113 «Clientes de Hospeda»: list on the left, the client and the business panel on the right (stacked on phones). */
+.page{display:flex;flex-direction:column;gap:18px;max-width:1280px;margin:0 auto;padding:24px 20px 48px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.tools>label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:500;min-width:min(100%,240px)}
+.layout{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);gap:16px;align-items:start}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.item{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--foreground);cursor:pointer;font:inherit}
+.item[aria-current="true"]{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.item b{font-size:15px}
+.meta{margin:0;color:var(--muted-foreground);font-size:13px;line-height:1.45}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--muted);font-size:12px}
+.panel{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--card);min-width:0}
+.panel h2{margin:0;font-size:18px}
+.panel h3{margin:0 0 6px;font-size:15px}
+.section{display:flex;flex-direction:column;gap:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px 16px;margin:0}
+.grid dt{color:var(--muted-foreground);font-size:12px}
+.grid dd{margin:0;font-size:14px;overflow-wrap:anywhere}
+.options{display:flex;flex-direction:column;gap:6px}
+.option{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.option:has(input:checked){border-color:var(--primary);background:var(--primary-soft)}
+.option input{margin-top:3px}
+.business{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px dashed var(--border);border-radius:12px}
+.history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.history li{display:flex;flex-direction:column;gap:2px}
+.history small{color:var(--muted-foreground)}
+.warn{margin:0;padding:10px 12px;border-radius:10px;background:var(--tone-amber-soft, var(--muted));font-size:14px}
+.error{margin:0;color:var(--tone-red-ink);font-size:14px}
+.form{display:flex;flex-direction:column;gap:12px}
+.form label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:500}
+.inline{display:flex;flex-wrap:wrap;gap:8px 16px}
+.inline label{flex-direction:row;align-items:center;gap:6px;font-weight:400}
+.actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--border)}
+.search{display:flex;flex-direction:column;gap:6px}
+.results{display:flex;flex-wrap:wrap;gap:6px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+@media(max-width:600px){.page{padding:16px 16px 40px}.actions>*{flex:1 0 auto}}

@@ -81,11 +81,12 @@ export function canSellerSetStatus({from,to}:{from:BusinessStatus;to:BusinessSta
 }
 
 /**
- * Manual change by role: an admin may make any transition (including to Cliente, and out of En prueba) except into En prueba, which only
- * Hospeda sets (spec 113), and En prueba → Vendido (a sale cannot start from En prueba); a seller follows `canSellerSetStatus`.
+ * Manual change by role: an admin may make any transition, including to Cliente and into or out of En prueba (spec 113 §Estado del
+ * negocio: only an admin sets or removes it by hand), except En prueba → Vendido (a sale cannot start from En prueba) and Vendido → En
+ * prueba (the pending sale is resolved by linking the Hospeda client, not by hand); a seller follows `canSellerSetStatus`.
  */
 export function canSetStatusManually({role,from,to}:{role:'admin'|'user';from:BusinessStatus;to:BusinessStatus}):boolean {
- return role==='admin'?from!==to&&to!=='trial'&&!(from==='trial'&&to==='sold_pending'):canSellerSetStatus({from,to});
+ return role==='admin'?from!==to&&!(from==='trial'&&to==='sold_pending')&&!(from==='sold_pending'&&to==='trial'):canSellerSetStatus({from,to});
 }
 
 /** Statuses offered by the manual menu for this role and current status (empty for a seller on sold_pending/client). */

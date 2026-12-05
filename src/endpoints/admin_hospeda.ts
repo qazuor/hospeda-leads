@@ -12,13 +12,14 @@ const NOT_PENDING='Ese evento ya está procesado o no existe.';
 
 /**
  * GET /_api/admin/hospeda/sync (spec 113, diagnostics). Admin only (403). Which parts are configured (never the values), the pull
- * cursor and last error, event counts and the failing events with type, subject, error and attempts (never their data).
+ * cursor and last error, event counts, the failing events with type, subject, error and attempts, and the latest processed events with a
+ * phase 1b note (never their data).
  */
 export async function syncGET(request:Request):Promise<Response> {
  try{
   const {user}=await getServerUserSession(request);
   assertAdmin({user,message:ADMIN_ONLY});
-  const [state,counts,failed]=await Promise.all([
+  const [state,counts,failed,notes]=await Promise.all([
    db.selectFrom('hospedaSyncState').select(['lastSeq','lastPullAt','lastSuccessAt','lastError']).where('id','=',true).executeTakeFirst(),
    sql<SyncOutput['counts']>`SELECT count(*) FILTER (WHERE processed_at IS NULL)::int AS pending,
      count(*) FILTER (WHERE processed_at IS NULL AND process_error IS NOT NULL AND attempts<${HOSPEDA_MAX_ATTEMPTS})::int AS failing,
@@ -27,6 +28,8 @@ export async function syncGET(request:Request):Promise<Response> {
      FROM hospeda_events`.execute(db),
    db.selectFrom('hospedaEvents').select(['eventId','seq','type','occurredAt','subjectUserId','subjectVertical','processError','attempts','nextAttemptAt'])
     .where('processedAt','is',null).where('processError','is not',null).orderBy('seq').limit(200).execute(),
+   db.selectFrom('hospedaEvents').select(['eventId','seq','type','occurredAt','subjectUserId','subjectVertical','processNote'])
+    .where('processedAt','is not',null).where('processNote','is not',null).orderBy('seq','desc').limit(50).execute(),
   ]);
   return jsonResponse({
    config:{enabled:hospedaIntegrationEnabled(),pushConfigured:!!hospedaWebhookSecret(),pullConfigured:!!hospedaPullConfig()},
@@ -34,6 +37,7 @@ export async function syncGET(request:Request):Promise<Response> {
    counts:counts.rows[0]!,
    failed:failed.map(row=>({eventId:row.eventId,seq:String(row.seq),type:row.type,occurredAt:row.occurredAt,subjectUserId:row.subjectUserId,subjectVertical:row.subjectVertical,
     error:row.processError??'',attempts:row.attempts,nextAttemptAt:row.nextAttemptAt,givenUp:row.attempts>=HOSPEDA_MAX_ATTEMPTS})),
+   notes:notes.map(row=>({eventId:row.eventId,seq:String(row.seq),type:row.type,occurredAt:row.occurredAt,subjectUserId:row.subjectUserId,subjectVertical:row.subjectVertical,note:row.processNote??''})),
   } satisfies SyncOutput);
  }catch(error){return errorJson(error);}
 }

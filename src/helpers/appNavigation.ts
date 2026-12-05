@@ -1,4 +1,4 @@
-import { Archive, BarChart3, CalendarDays, ChartNoAxesCombined, CircleDollarSign, CircleHelp, Copy, FolderOpen, History, House, Inbox, ListChecks, Mail, MessageSquareText, Settings, ShieldCheck, SlidersHorizontal, Store, Trash2, Upload } from 'lucide-react';
+import { Archive, BarChart3, CalendarDays, ChartNoAxesCombined, CircleDollarSign, CircleHelp, Copy, FolderOpen, History, House, Inbox, Link2, ListChecks, Mail, MessageSquareText, Settings, ShieldCheck, SlidersHorizontal, Store, Trash2, Upload } from 'lucide-react';
 import { VOCAB } from '../content/vocabulary';
 
 /**
@@ -7,7 +7,7 @@ import { VOCAB } from '../content/vocabulary';
  */
 
 /** Badge a destination can show in the sidebar and the bottom bar. */
-export type NavigationBadge = 'tasks' | 'inbox' | 'review';
+export type NavigationBadge = 'tasks' | 'inbox' | 'review' | 'hospeda';
 
 /** Daily work: the first four destinations of the sidebar. */
 export const workNavigation = [
@@ -41,6 +41,7 @@ export const adminNavigation = [
   { url: '/templates', label: 'Plantillas de mensajes', description: 'Plantillas de WhatsApp, email e Instagram', keywords: 'plantillas mensajes modelo', icon: MessageSquareText },
   { url: '/trash', label: 'Papelera', description: 'Negocios borrados y recuperación', keywords: 'papelera borrados', icon: Trash2 },
   { url: '/inbound', label: 'Mensajes sin asociar', description: 'Asociar mensajes recibidos a un negocio', keywords: 'entrantes sin asociar', icon: Mail },
+  { url: '/admin/hospeda', label: 'Clientes de Hospeda', description: 'Vincular clientes de Hospeda con negocios y atribuir ventas', keywords: 'hospeda vincular prueba suscripción atribución', icon: Link2, badge: 'hospeda' as NavigationBadge },
 ] as const;
 /** Main destinations shared with the command palette. */
 export const mainNavigation = [...workNavigation, ...toolNavigation, ...footerNavigation] as const;

@@ -342,7 +342,7 @@ export interface CrmNotices {
 export interface HospedaEvents {
  eventId:string; seq:Int8; type:string; version:number; occurredAt:Timestamp; emittedAt:Timestamp|null; historical:Generated<boolean>;
  naturalKey:string|null; subjectUserId:string|null; subjectVertical:string|null; data:Generated<Json>; receivedVia:"push"|"pull";
- receivedAt:Generated<Timestamp>; processedAt:Timestamp|null; processError:string|null; attempts:Generated<number>; nextAttemptAt:Timestamp|null;
+ receivedAt:Generated<Timestamp>; processedAt:Timestamp|null; processError:string|null; processNote:string|null; attempts:Generated<number>; nextAttemptAt:Timestamp|null;
  skippedAt:Timestamp|null; skippedByEmail:string|null; skipReason:string|null;
 }
 /** Single row (`id` always true): pull cursor and health. */

@@ -285,7 +285,7 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 2. Contactado: ya hablamos.
 3. Interesado: quiere saber más.
 4. Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.
-5. En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando llega desde Hospeda, nadie lo elige a mano.
+5. En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.
 6. Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.
 7. No le interesa: dijo que no. Puede tener fecha para retomar.
 8. Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa».

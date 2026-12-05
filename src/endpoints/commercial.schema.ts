@@ -66,6 +66,8 @@ export type CommercialDetail={
   /** Active users for the responsible picker and «Registrar la venta» (admins only; empty for sellers). */users:{email:string;displayName:string;role:'admin'|'user'}[];
   nextTasks:BusinessTask[];/** Smoke 3 m6: the requested id was merged into this business. */mergedFrom?:{id:string;code:string}|null;pendingSale:{id:string;soldAt:Date;sellerName:string|null;previousStatus:BusinessStatus;/** Smoke 3 m1: the viewer is the seller the sale counts for. */mine?:boolean;/** Smoke 3 m1: the viewer marked it. */markedByMe?:boolean}|null;
   pendingReport:{id:string;createdAt:Date;reporterName:string|null}|null;canEditContactData:boolean;canModify:boolean;
+  /** Spec 113: end of the Hospeda trial of an En prueba business (from its confirmed links); null otherwise. */
+  trialEndsAt:Date|null;
   /** Owner decision N15: «Agregar nota» is open on No contactar too (a note is not a contact). */
   canAddNote:boolean;
 };

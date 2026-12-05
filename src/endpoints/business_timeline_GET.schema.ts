@@ -42,6 +42,8 @@ export type TimelineItem=Base&(
  |{kind:'task_cancelled';taskId:string;title:string;reason:string|null}
  /** Smoke 3 C11: WhatsApp or Instagram opened from the CRM; an attempt whose send was not confirmed, never a contact. */
  |{kind:'channel_opened';channel:string;actorName:string|null}
+ /** Spec 113: an admin decision on the business's Hospeda link (confirmed, corrected, moved). Admins only. */
+ |{kind:'hospeda_link';summary:string;actorName:string|null}
 );
 /** Response: newest first; `nextCursor` loads the next page. */
 export type OutputType={items:TimelineItem[];nextCursor:string|null};

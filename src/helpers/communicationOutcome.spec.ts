@@ -83,7 +83,7 @@ describe('resolveNextStep',()=>{
 describe('planCommunication (HU-01 to HU-04)',()=>{
  it('HU-01: Llamada + No atendió + Mañana keeps Nuevo, streak 1, «Volver a llamar» tomorrow, not verified',()=>{
   const result=planCommunication({status:'new',outcome:'no_answer',how:'call',next:{kind:'preset',choice:'tomorrow'},verified:false,noAnswerStreak:0,today});
-  expect(result).toEqual({ok:true,plan:{previousStatus:'new',status:'new',statusChanged:false,verify:false,noAnswerStreak:1,task:{title:'Volver a llamar',kind:'next_contact',dueDate:'2026-12-03'},createSale:false,closeKinds:['next_contact','retake']}});
+  expect(result).toEqual({ok:true,plan:{previousStatus:'new',status:'new',statusChanged:false,verify:false,noAnswerStreak:1,task:{title:'Volver a llamar',kind:'next_contact',dueDate:'2026-12-03'},createSale:false,closeKinds:['next_contact','retake','trial_ended']}});
  });
  it('HU-02: Hablamos on Nuevo → Contactado, verified, streak 0, «Volver a contactar» at +7; on Interesado the status stays',()=>{
   const result=planCommunication({status:'new',outcome:'talked',how:'whatsapp',next:{kind:'preset',choice:'in_1_week'},verified:false,noAnswerStreak:2,today});

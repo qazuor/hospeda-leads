@@ -175,6 +175,7 @@ export function timelineLine({item}:{item:TimelineItem}):TimelineLine {
    subtitle:`${item.title}: del ${shortDay({day:item.fromDate})} al ${shortDay({day:item.toDate})}`,text:item.reasonText};
   case 'archived':return {...base,tone:'system',title:item.archived?'Negocio archivado':'Negocio desarchivado',subtitle:item.byAdmin?'Por el admin':item.actorName,text:item.reason?`Motivo: ${item.reason}`:null};
   case 'task_cancelled':return {...base,tone:'system',title:`Tarea cancelada: ${item.title}`,text:item.reason};
+  case 'hospeda_link':return {...base,tone:'system',title:item.summary||'Vínculo con Hospeda',subtitle:item.actorName};
   case 'channel_opened':return {...base,tone:channelTone(item.channel),title:`${channelName(item.channel)} abierto · envío no confirmado`,subtitle:'Intento: no cuenta como contacto',tag:'Intento',tagTone:'plain'};
  }
 }
@@ -191,9 +192,9 @@ export type StatusMenuOption={status:BusinessStatus;disabled:boolean};
  */
 export function statusMenuOptions({status,admin}:{status:BusinessStatus;admin:boolean}):{options:StatusMenuOption[];locked:boolean} {
  const locked=!admin&&isSellerLockedStatus({status});
- const order:BusinessStatus[]=admin?['new','contacted','interested','sold_pending','client','not_interested']:['new','contacted','interested','sold_pending','not_interested'];
- // Spec 113: from En prueba a sale cannot start (Vendido), so it is not offered.
- return {locked,options:order.filter(s=>!(status==='trial'&&s==='sold_pending')).map(s=>({status:s,disabled:locked||s===status}))};
+ const order:BusinessStatus[]=admin?['new','contacted','interested','sold_pending','trial','client','not_interested']:['new','contacted','interested','sold_pending','not_interested'];
+ // Spec 113: from En prueba a sale cannot start (Vendido), and a pending sale reaches En prueba only by linking Hospeda; only an admin sets En prueba.
+ return {locked,options:order.filter(s=>!(status==='trial'&&s==='sold_pending')&&!(status==='sold_pending'&&s==='trial')).map(s=>({status:s,disabled:locked||s===status}))};
 }
 
 /** Day of an instant in words for the banners: «el viernes 27/11». */
