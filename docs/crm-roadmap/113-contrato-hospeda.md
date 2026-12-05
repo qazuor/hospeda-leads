@@ -90,7 +90,7 @@ Respuesta `200` (solo planes vendibles y vigentes; `ETag` y soporte de `If-None-
     trialDays: number|null;                 // null si la vertical no tiene prueba
     plans: Array<{
       planId; planSlug; planName; planVersionId; rank: number;
-      options: Array<{ billingOptionId; billingCycle: 'monthly'|'quarterly'|'semiannual'|'annual'; cycleMonths: 1|3|6|12; amountMinor: number; currency: 'ARS' }>;
+      options: Array<{ billingOptionId; billingCycle: string; cycleMonths: number; amountMinor: number; currency: 'ARS' }>;
     }>;
   }>;
   addons: Array<{ addonId; slug; name; chargeKind: 'UNA_VEZ'|'PERIODICO'; cycle|null; priceMinor: number; currency: 'ARS'; compatibleVerticals: string[] }>;
@@ -129,8 +129,8 @@ Tipos de plan comunes en `data`:
 type PlanRef = {
   planId: string; planSlug: string; planName: string; planVersionId: string;
   vertical: 'accommodation'|'venue'|'experience'|'tourist'|'partner';
-  billingCycle: 'monthly'|'quarterly'|'semiannual'|'annual';   // BILLING_CYCLES completo, aunque hoy se vendan menos
-  cycleMonths: 1|3|6|12;
+  billingCycle: string;   // valor de BILLING_CYCLES (hoy monthly|quarterly|semiannual|annual); abierto para ciclos futuros como bimonthly
+  cycleMonths: number;    // meses que cubre un pago (1, 2, 3, 6, 12...). El CRM decide solo por este número, nunca por el nombre del ciclo
   listAmountMinor: number;                   // billing_option.amount del ciclo
   monthlyListAmountMinor: number;            // precio mensual del mismo plan_version (para anual: la opción mensual equivalente)
   currency: 'ARS';
@@ -183,7 +183,7 @@ Los eventos `trial.*`, `subscription.*` y `payment.*` siempre traen `subject.ver
    ```
    - `sequence` lo calcula Hospeda porque solo Hospeda conoce la cadena. Un pago anual es **un** período: `sequence = 1` para el primer anual.
    - `periodEnd` no existe en `covered_period`: Hospeda lo calcula como `periodStart + cycleMonths`.
-   - Un pago anual, semestral o trimestral es **un** período: `sequence = 1` para el primero, `2` para la primera renovación, etc. El consumidor interpreta según `plan.cycleMonths`.
+   - Un pago de cualquier ciclo de más de un mes (bimestral, trimestral, semestral, anual o uno futuro) es **un** período. Si Hospeda agrega un ciclo nuevo, alcanza con emitir su `cycleMonths`; el contrato no cambia: `sequence = 1` para el primero, `2` para la primera renovación, etc. El consumidor interpreta según `plan.cycleMonths`.
    - Si un período se libera (`covered_period.released_at`) se emite `payment.released`; si después se vuelve a acreditar, el nuevo `payment.credited` trae un `creditId` nuevo y el mismo `sequence`.
    - La spec de Hospeda define y documenta cómo cuenta `sequence` en sucesiones, pausas y pagos manuales reimputados.
 10. **`payment.released`**: un período acreditado se liberó (devolución, reimputación de un pago manual —`manual_payment.reimputed`— u otra causa). `{ creditId; subscriptionId; chainId; sequence; reason: 'refund'|'reimputed'|'other'; releasedAt }`.

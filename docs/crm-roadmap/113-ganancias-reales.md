@@ -49,6 +49,8 @@ Los vendedores ven en el simulador cuánto *podrían* ganar, pero no cuánto *es
 - **P5 (04/12).** Las renovaciones de ciclos largos (año 2 del anual, etc.) no generan ganancia.
 - **P6 (04/12). Liquidación:** el admin anota fecha y monto de cada pago al vendedor; queda detallado en la página de ganancias.
 - **P7 (04/12). Catálogo:** el contrato expone planes y precios vigentes; el simulador y la guía los usan en vez de los precios fijos.
+- **P8 (04/12). Otros ciclos:** hoy Hospeda vende mensual y anual, pero el CRM queda preparado para bimestral, trimestral, semestral o cualquier ciclo de más de un mes, con la misma lógica que el anual (una mensualidad en 50/50, cuenta para el bono en la tanda de su primer pago, continuidad en el pago que cubre el sexto mes).
+- **P9 (04/12). Alcance del descuento por devolución:** se descuenta todo lo que generó ese pago (pago 1: tramo 1 y ficha; pago 2: tramo 2; pago que cubre el sexto mes: continuidad; ciclo largo devuelto entero: tramos 1 y 2 y continuidad). Proporcional si la devolución es parcial. Excepción: si se devuelve **entero el primer pago**, el cliente sale de las ganancias: se compensan todos sus renglones y se recalcula el bono por cantidad de su tanda sin él (renglón negativo si baja de tramo). Como en R5, el admin confirma el descuento; nada se aplica solo.
 - **P3 (04/12). Bono por cantidad:** la tanda se cuenta en el mes en que los clientes contratan (primer pago) y se paga en el tercer mes, aunque después algún cliente deje de pagar.
 - Vigentes de la 110: D1 (bono por continuidad sobre el precio original del plan), D2, D3 (ficha completa solo con marca del admin), D4 (sin pago 1 no hay nada), D6, D7.
 
@@ -146,7 +148,7 @@ Solo cuentan clientes con vínculo confirmado y atribución `seller`, de vertica
 - `ficha`: una mensualidad con el pago 1, si el admin marcó ficha completa (D3).
 - `continuity`: 30% en el mes del pago 6.
 
-**Ciclos de más de un mes** (anual, R3; trimestral y semestral según la pregunta 7): el primer pago cuenta como pagos 1 a `cycleMonths`:
+**Ciclos de más de un mes** (R3 y P8: anual, y con la misma lógica bimestral, trimestral, semestral o cualquier ciclo futuro; el motor decide solo por `cycleMonths`, nunca por el nombre del ciclo): el primer pago cuenta como pagos 1 a `cycleMonths`:
 - `payment1` en el mes del pago y `payment2` en el mes siguiente.
 - Cuenta para el bono por cantidad en la tanda del mes de su primer pago, igual que un mensual (Q3).
 - `continuity` en el mes `pago + 5` (sexto mes cubierto), si el sexto mes queda dentro de lo pagado. Si no (trimestral), en el mes del pago que cubre el sexto mes.
@@ -157,7 +159,7 @@ Solo cuentan clientes con vínculo confirmado y atribución `seller`, de vertica
 
 **Complemento y suba:** una mensualidad del complemento o del plan nuevo cuando el admin la marca como provocada por el vendedor (D2, R7), en el mes del primer pago del complemento o del plan nuevo (P4).
 
-**Devoluciones (R5):** al llegar `payment.refunded` de un pago que generó ganancias, el admin decide. Si descuenta, se crean renglones `clawback` negativos en el mes actual por los conceptos de ese pago (alcance según la pregunta 9), proporcionales si la devolución es parcial, con `source_key = clawback:<refundId>:<concept>` (varias devoluciones parciales del mismo pago no chocan). Nada se descuenta solo.
+**Devoluciones (R5):** al llegar `payment.refunded` de un pago que generó ganancias, el admin decide. Si descuenta, se crean renglones `clawback` negativos en el mes actual por los conceptos de ese pago (alcance según P9), proporcionales si la devolución es parcial, con `source_key = clawback:<refundId>:<concept>` (varias devoluciones parciales del mismo pago no chocan). Nada se descuenta solo.
 
 **Correcciones y retroactivos (un solo criterio):** el libro es devengado y append-only. Todo renglón que se genera tarde (vínculo confirmado después de los pagos, cambio de atribución, de base o de marcas) cae en `max(mes del hecho, mes actual)` con `retroactive = true`. Si una corrección le saca algo a un vendedor, se le crea un renglón compensatorio negativo en el mes actual; los meses pasados no se tocan. Al reatribuir, se recalcula el bono por cantidad de las tandas afectadas de **los dos** vendedores.
 
@@ -239,12 +241,10 @@ Cada par `.schema.ts`/`.ts` según la convención; Zod en cada entrada; `decide`
 | Hospeda cambia un evento | Versión en el sobre, tests de contrato con ejemplos reales, campos desconocidos ignorados |
 | Se pierden pushes | Pull cada 5 min por cursor |
 | Atribución equivocada | Siempre humana, corregible, con recálculo y rastro en el journal |
-| Backlog grande al arrancar | Pestaña con filtros y «descartar»; la fecha de corte (pregunta 2) acota |
+| Backlog grande al arrancar | Pestaña con filtros y «descartar»; la fecha de corte (P2) acota |
 | Datos personales de Hospeda en el CRM | Solo para admins; vendedores ven el negocio, no los datos crudos de Hospeda |
 | Doble procesamiento | Claves únicas por hecho y por renglón de ganancia; procesador único con lock |
 
 ## Preguntas abiertas (para el propietario, antes de implementar)
 
-7. **Trimestral y semestral:** propuesta: misma regla que el anual (una mensualidad en 50/50, cuenta para cantidad en su tanda, continuidad al sexto mes cubierto).
-9. **Alcance del descuento por devolución:** propuesta: todo lo que generó ese pago (pago 1: tramo 1 y ficha; pago 2: tramo 2; pago 6: continuidad; anual devuelto entero: tramos 1 y 2 y continuidad). El bono por cantidad ya pagado no se recalcula.
 - Partner (P1): pendiente, fuera de esta spec.
