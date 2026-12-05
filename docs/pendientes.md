@@ -7,7 +7,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 # Pendientes y próximo trabajo
 
 - **Spec 113 (ganancias reales desde Hospeda), antes de usarla:**
-  - (a) El agente de Hospeda escribe su spec e implementa el contrato `docs/crm-roadmap/113-contrato-hospeda.md`. Revisar su spec y un ejemplo real de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`, que es el único lugar a ajustar.
+  - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`). Falta que Hospeda termine los PR 3 a 5 y pase la URL base de staging y los pasos para crear el cliente `crm`.
   - (b) Smoke en `staging` con eventos de Hospeda staging: vínculo, transiciones, «Para decidir», «Mis ganancias», pagos y simulador con el catálogo real.
   - (c) Promover a `main` solo cuando el propietario lo pida.
   - (d) En Coolify: `HOSPEDA_INTEGRATION_ENABLED=1`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_API_URL` y `HOSPEDA_EARNINGS_START_DATE`, que es la fecha del deploy (P2).

@@ -1,6 +1,6 @@
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
 
-Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P14) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
+Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
 
 - **#407:** specs.
 - **#408, recepción:**
@@ -26,6 +26,15 @@ Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/11
   - Migración 082: catálogo de Hospeda con ETag (cada 6 h y ante `catalog.changed`), usado por el simulador y la guía, con respaldo de precios fijos.
   - `seller_payouts`: el admin anota y anula pagos; el saldo cuenta lo ganado hasta el mes actual menos los pagos no anulados.
   - Arreglo de la prueba inestable `test:hospeda-linking`: colisión de `seq` entre suites.
+- **#413, contracargo revertido (P15):**
+  - Evento nuevo `payment.chargeback_reversed`.
+  - Migración 083: `hospeda_chargeback_reversals`.
+  - Si el admin había descontado el contracargo, el descuento se anula solo con renglones compensatorios; si estaba sin decidir, sale de «Para decidir»; nunca es una decisión nueva.
+  - El procesador reintenta solo si falta el crédito o el contracargo; duplicados y diferencias terminan con una nota sin trabar al cliente.
+- **#414:** `subscription.plan_changed.direction` es texto abierto (`upgrade`, `downgrade`, `cycle_change`, `plan_migration`); solo `upgrade` abre «¿Lo provocó el vendedor?».
+- **#415:** devoluciones y contracargos de pagos sin período acreditado (`creditId`, `subscriptionId`, `chainId` y `sequence` nulos): se guardan sin efecto.
+- **Coordinación con Hospeda (HOS-2780, sesión «contrato-crm»):** los 18 ejemplos de `docs/examples` (todos los eventos v1 y el catálogo) validan contra `hospedaContract.ts` sin diferencias. Hospeda tiene mergeados en su staging el outbox (#4941) y los traductores no-billing (#4944); faltan billing (PR 3), entrega, feed y clientes (PR 4) y admin y carga histórica (PR 5).
+- **Decisión del propietario (05/12):** un usuario de Hospeda sin negocio en el CRM no se crea solo; el admin lo crea al confirmar con «No está en el CRM». Quien solo se registra o carga la ficha, sin prueba ni pago, no aparece en «Clientes de Hospeda».
 
 **Validación:**
 - Typecheck, build y Vitest de los archivos tocados.
