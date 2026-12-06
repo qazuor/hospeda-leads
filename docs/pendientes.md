@@ -10,7 +10,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
   - (a) Fase 3 en `staging`: al desplegar, cargar `OPENAI_API_KEY` en Coolify (la key ya existe, la guarda el propietario) y fijar un tope de gasto en OpenAI. Primera transcripción real en staging.
   - (b) Fase 4 en `staging`. Sin política de retención para las copias completadas; un mensaje borrado deja su objeto en R2 (hoy solo pasa con Instagram sin vincular).
   - (c) Script 2.1.0: prueba manual hecha el 06/12 contra un CRM local (resultado en la sección 13 de la spec; el álbum y las fechas se arreglaron en #426). Falta desplegar: al promover a `main` y desplegar, los vendedores reciben el aviso de actualizar.
-  - (g) La vista previa ofrece los mensajes borrados («Eliminaste este mensaje») y el servidor los rechaza por vacíos: excluirlos en el script.
+  - (g) Ajustar los umbrales del dHash (sección 6.2 de la spec) cuando haya imágenes reales de producción comparadas contra los materiales.
   - (d) Ajustar `DHASH_MAX_DISTANCE`/`DHASH_MIN_MARGIN` con imágenes reales tras «Calcular huellas».
   - (e) Seguimientos sin decidir: «Quitar» sobre una coincidencia automática (falta un valor «sin material» en el contrato), mostrar el material asociado tras registrar, materiales `social` en el selector de la tarjeta, el cambio manual en la línea de tiempo, álbumes con material (D7) y el atasco del backfill si 10 imágenes fallan siempre.
   - (f) `/closeIssue 114` (o el equivalente) al terminar.
