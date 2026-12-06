@@ -1,5 +1,13 @@
 # Hospeda CRM para WhatsApp Web e Instagram
 
+## Novedades 2.1.0
+
+- Fotos, documentos y audios (spec 114). Al registrar mensajes, la vista previa muestra qué material de venta se mandó (por envío desde el panel, nombre del PDF o parecido de la imagen) y se puede corregir con «Cambiar».
+- Notas de voz: reproducila en WhatsApp y la vista previa la transcribe antes de registrar. El texto queda en la historia con «🎤 Audio m:ss · transcripto»; el audio no se guarda. Si falla, «Reintentar».
+- Imágenes sin material: la vista previa avisa «Se guardará una copia» y la sube comprimida al registrar. En la historia se ve la miniatura.
+- Un álbum de varias fotos queda como «[álbum: N fotos]». Emoji y stickers ya no cuentan como imagen; las citas no se toman como media del mensaje.
+- El CRM sigue aceptando 2.0.0: sin actualizar, los mensajes con media se registran con el texto fijo de antes.
+
 ## Novedades 2.0.0
 
 - Versión obligatoria para el CRM sin gestiones (spec 111). Las versiones anteriores reciben «Actualizá el script desde el CRM.».

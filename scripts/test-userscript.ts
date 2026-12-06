@@ -12,7 +12,7 @@ import {USERSCRIPT_VERSION} from '../userscript/src/version';
 import {pendingContactFollowUps,USERSCRIPT_CONFIRMED_RESULT} from '../src/helpers/communicationService';
 
 assert.equal(process.env.CRM_TEST_DATABASE,'1');
-assert.equal(USERSCRIPT_VERSION,'2.0.0','Spec 111 contract v2 ships in userscript 2.0.0');
+assert.equal(USERSCRIPT_VERSION,'2.1.0','Spec 114 (WhatsApp media) ships in userscript 2.1.0; the minimum stays 2.0.0');
 async function identity(role:'admin'|'user'){const u=await db.insertInto('users').values({email:`userscript-${role}-${randomUUID()}@example.com`,displayName:role,role}).returningAll().executeTakeFirstOrThrow();const s={id:u.email,createdAt:Date.now(),lastAccessed:Date.now()};await db.insertInto('sessions').values({id:s.id,userId:u.id,expiresAt:new Date(Date.now()+3600000)}).execute();const r=new Response();await setServerSession(r,s);return {user:u,cookie:r.headers.get('set-cookie')!.split(';')[0]};}
 const seller=await identity('user'),other=await identity('user'),admin=await identity('admin'),outsider=await identity('user');
 const chatPhone=`+5493442${String(100000+Math.floor(Math.random()*900000))}`;
