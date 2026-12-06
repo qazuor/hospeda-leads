@@ -81,6 +81,7 @@ Verificado en `origin/staging` (`9fdc4f55`, 05/12/2026; script 2.0.0, migracione
 - **D4.** La transcripción ocurre **antes de registrar**, en la vista previa, para no necesitar cola ni almacenamiento del audio.
 - **D5.** Las imágenes del cliente se copian a R2 y entran en esta spec, como última fase.
 - **D6.** Toda imagen sin material asociado se copia, la mande quien la mande.
+- **D7.** (06/12/2026) Un álbum de WhatsApp (varias fotos en un solo mensaje, un solo `data-id`) se registra como texto «[álbum: N fotos]», sin `media`, sin `mediaInfo`, sin huella y sin vínculo a material. Los stickers y los emoji dentro del texto tampoco son imagen.
 
 ## 5. Flujo
 
@@ -354,7 +355,16 @@ Cada fase es un PR a `staging`. Las fases 3 y 4 dependen de la 1, no entre sí.
 
 ## 13. Resultado de la validación manual
 
-Pendiente (fase 2, T-010).
+DOM de WhatsApp Web verificado el 06/12/2026 en un chat real (T-010). Fila: `#main [data-id]`; burbuja: `[data-testid=msg-container]`.
+
+- **Emoji en texto:** `<img src="data:image/gif…" width=20 height=20 alt="😀">` dentro del texto. Antes se leía como imagen (error): ahora se ignoran los `img` `data:` chicos (GIF o ancho ≤ 40) y los que están dentro del texto, y el texto conserva el emoji por su `alt`.
+- **Sticker:** `[data-testid=sticker-container]` / `grouped-sticker-item` (aria-label «Sticker con: …»). No es media: queda `[sticker]`.
+- **Documento:** `[data-testid=document-thumb][role=button]` con `title='Ver "nombre.pdf"'`; dentro de `document-thumb-details`: icono `document-PDF-icon`, el nombre en un `span` sin atributos, `span[title="12 páginas"]`, `span[data-testid=type][title=PDF]` y `span[title="107 kB"]`. `fileName` sale del `title` de la tarjeta (sin `Ver "` ni la comilla final); si falta, del `span` del nombre. Nunca tamaño ni páginas.
+- **Nota de voz:** `[data-testid=ptt_audio_body]`, botón «Reproducir mensaje de voz», sin `<audio>` hasta reproducir. Duración: `aria-valuemax` del `[role=slider]` (94 = «1:34»); si no, un texto `m:ss` dentro del cuerpo del audio (fuera de `msg-meta`). Texto `[audio 1:34]`. No existe `data-duration` (se acepta solo por compatibilidad).
+- **Álbum (D7):** `[data-testid=image-album]` con aria-label «Tú Álbum de archivos multimedia 9 fotos», 4 celdas `media-album-grid-cell` y el contador `media-album-overflow-count-container` («+6») dentro de la última celda; un `data-id` para todo el álbum. N sale del aria-label; si no, celdas visibles menos la que lleva el contador más el «+N».
+- **Imagen sola:** `[data-testid=image-thumb]` / `media-url-provider` con un `img` `blob:` y un `data:image/jpeg` borroso. El dHash se calcula del `img` `blob:` más grande con `naturalWidth` > 40; si el canvas no lo puede leer, no se manda huella.
+
+Pendiente de validar en real: el dHash de una imagen cargada (canvas sin contaminar) y los umbrales con imágenes reales (sección 6.2).
 
 ## Notas de revisión interna
 

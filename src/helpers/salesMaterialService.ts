@@ -3,7 +3,7 @@ import type {DB} from './schema';import type {User} from './User';import {setWor
 import {CrmForbidden,assertBusinessAccess} from './crmPermissions';import {salesMaterialRelevance} from './salesMaterialRelevance';import {displayClassification} from './accountClassification';
 import {LinkPreviewError,fetchLinkPreviewImage} from './linkPreview';import {CommunicationConflict} from './communicationService';
 import {searchSql} from './searchSql';import {r2Configured,r2Storage,R2Unavailable,type R2Storage} from './r2';
-import {salesMaterialCategoryKey,SALES_MATERIAL_MAX_COVER_BYTES,SALES_MATERIAL_MAX_UPLOAD_BYTES,contentDisposition,fileExtension,salesMaterialObjectKey,signatureMatches,uploadDeclarationError} from './salesMaterialTypes';
+import {salesMaterialCategoryKey,SALES_MATERIAL_MAX_COVER_BYTES,SALES_MATERIAL_MAX_UPLOAD_BYTES,contentDisposition,fileExtension,isImageMime,salesMaterialObjectKey,signatureMatches,uploadDeclarationError} from './salesMaterialTypes';
 import type {SalesMaterial,SalesMaterialCategory,SalesMaterialList,SalesMaterialKind,SalesMaterialMutation,SalesMaterialUpload,SalesMaterialUploadInput,SalesMaterialVersion} from '../endpoints/salesMaterials.schema';
 type E=Kysely<DB>|Transaction<DB>;
 /** Presigned PUT lifetime (spec 89 §6.3) and GET lifetime (§6.4), in seconds. */
@@ -128,10 +128,10 @@ async function discardAutoCover(e:E,m:Pick<MaterialRow,'coverKey'|'coverMode'>){
  if(m.coverMode!=='auto'||!m.coverKey)return;
  await sql`UPDATE crm_sales_material_uploads SET status='pending',expires_at=now()-interval '1 second' WHERE object_key=${m.coverKey} AND purpose='cover' AND status='completed'`.execute(e);
 }
-async function insertVersion(e:E,{materialId,version,source,verified,user}:{materialId:string;version:number;source:{uploadId:string}|{url:string};verified:Verified|null;user:User}){
+async function insertVersion(e:E,{materialId,version,source,verified,user,dhash=null}:{materialId:string;version:number;source:{uploadId:string}|{url:string};verified:Verified|null;user:User;/** Spec 114: kept only for an image upload; ignored for any other type. */dhash?:string|null}){
  if('url' in source){await sql`INSERT INTO crm_sales_material_versions(id,material_id,version,url,actor_email) VALUES(${randomUUID()}::uuid,${materialId}::uuid,${version},${new URL(source.url).href},${user.email})`.execute(e);return;}
  const v=verified!;await completeUpload(e,v.upload.id);
- await sql`INSERT INTO crm_sales_material_versions(id,material_id,version,object_key,file_name,mime_type,byte_size,etag,actor_email) VALUES(${randomUUID()}::uuid,${materialId}::uuid,${version},${v.upload.objectKey},${v.upload.fileName},${v.upload.declaredMime},${v.size},${v.etag},${user.email})`.execute(e);
+ await sql`INSERT INTO crm_sales_material_versions(id,material_id,version,object_key,file_name,mime_type,byte_size,etag,actor_email,dhash) VALUES(${randomUUID()}::uuid,${materialId}::uuid,${version},${v.upload.objectKey},${v.upload.fileName},${v.upload.declaredMime},${v.size},${v.etag},${user.email},${isImageMime({mimeType:v.upload.declaredMime})?dhash:null})`.execute(e);
 }
 async function assertCategories(e:E,ids:readonly string[],allowedInactive:readonly string[]=[]){
  if(!ids.length)return;
@@ -188,7 +188,7 @@ export async function mutateSalesMaterial(db:Kysely<DB>,{input,user,storage}:{in
    await assertCategories(e,input.categoryIds);await assertVerticals(e,input.verticals);
    await sql`INSERT INTO crm_sales_materials(id,title,description,internal_note,kind,source,verticals,open_direct,created_by_email) VALUES(${input.id}::uuid,${input.title},${input.description},${input.internalNote},${input.kind},${input.source},${input.verticals}::text[],${input.openDirect??false},${user.email})`.execute(e);
    await replaceCategories(e,input.id,input.categoryIds,[]);
-   await insertVersion(e,{materialId:input.id,version:1,source:input.version,verified,user});
+   await insertVersion(e,{materialId:input.id,version:1,source:input.version,verified,user,dhash:input.dhash});
    await sql`UPDATE crm_sales_materials SET current_version=1 WHERE id=${input.id}::uuid`.execute(e);
    return {id:input.id,revision:1};
   });
@@ -213,7 +213,7 @@ export async function mutateSalesMaterial(db:Kysely<DB>,{input,user,storage}:{in
   }else if(input.action==='version'){
    if(m.status==='archived')throw new Error('Restaurá el material para agregar una versión.');
    const version=(m.currentVersion??0)+1;
-   await insertVersion(e,{materialId:m.id,version,source:input.version,verified,user});
+   await insertVersion(e,{materialId:m.id,version,source:input.version,verified,user,dhash:input.action==='version'?input.dhash:null});
    await sql`UPDATE crm_sales_materials SET current_version=${version},revision=${next},updated_at=now() WHERE id=${m.id}::uuid`.execute(e);
    // Spec 95: an automatic cover belongs to the replaced file, so it goes with it (back to «manual without key»: the browser generates a new one).
    // A manual cover and a removal (`none`) stay.
@@ -315,4 +315,27 @@ export function scheduleSalesMaterialUploadSweep({db,intervalMs=6*60*60*1000,fir
  const first=setTimeout(()=>void run(),firstRunMs);first.unref?.();
  const timer=setInterval(()=>void run(),intervalMs);timer.unref?.();
  return ()=>{clearTimeout(first);clearInterval(timer);};
+}
+
+/** Spec 114 §6.3: how many image versions one backfill call hands out; the screen asks again until none remain. */
+export const DHASH_PENDING_BATCH=10;
+/**
+ * Spec 114 §6.3 (admin): current image versions of non-deleted file materials that have no hash yet, each with a short-lived signed GET the browser
+ * uses to draw the image (the bucket must allow GET over CORS). Never returns object keys.
+ */
+export async function listDhashPending(db:Kysely<DB>,{user,storage,limit=DHASH_PENDING_BATCH}:{user:User;storage?:R2Storage;limit?:number}):Promise<{items:{versionId:string;materialId:string;fileName:string|null;viewUrl:string}[];remaining:number}>{
+ assertSalesMaterialAdmin(user);
+ const rows=(await sql<{versionId:string;materialId:string;fileName:string|null;objectKey:string;mimeType:string|null;total:string|number}>`SELECT v.id::text AS "versionId",m.id::text AS "materialId",v.file_name AS "fileName",v.object_key AS "objectKey",v.mime_type AS "mimeType",count(*) OVER() AS total FROM crm_sales_material_versions v JOIN crm_sales_materials m ON m.id=v.material_id AND v.version=m.current_version WHERE m.deleted_at IS NULL AND v.dhash IS NULL AND v.object_key IS NOT NULL AND v.mime_type LIKE 'image/%' ORDER BY v.created_at,v.id LIMIT ${limit}`.execute(db)).rows;
+ if(!rows.length)return {items:[],remaining:0};
+ const store=storage??r2Storage();
+ const items=await Promise.all(rows.map(async r=>({versionId:r.versionId,materialId:r.materialId,fileName:r.fileName,viewUrl:await store.presignGet({key:r.objectKey,expiresIn:READ_URL_SECONDS,disposition:'inline',contentType:r.mimeType??undefined})})));
+ return {items,remaining:Math.max(0,Number(rows[0]!.total)-rows.length)};
+}
+/** Spec 114 §6.3 (admin): stores the hash of one image version. Only fills a missing hash (an existing one is never overwritten); `saved` is false then. A missing version is a 404. */
+export async function saveVersionDhash(db:Kysely<DB>,{input,user}:{input:{versionId:string;dhash:string};user:User}):Promise<{saved:boolean}>{
+ assertSalesMaterialAdmin(user);
+ const v=(await sql<{mimeType:string|null}>`SELECT mime_type AS "mimeType" FROM crm_sales_material_versions WHERE id=${input.versionId}::uuid`.execute(db)).rows[0];
+ if(!v)throw new SalesMaterialNotFound('La versión no existe.');
+ if(!isImageMime({mimeType:v.mimeType}))return {saved:false};
+ return {saved:(await sql`UPDATE crm_sales_material_versions SET dhash=${input.dhash} WHERE id=${input.versionId}::uuid AND dhash IS NULL RETURNING id`.execute(db)).rows.length>0};
 }

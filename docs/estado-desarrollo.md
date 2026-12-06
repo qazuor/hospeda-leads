@@ -1,3 +1,16 @@
+## Spec 114 — media de WhatsApp en el historial — 06/12/2026
+
+Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
+
+- **#417:** spec.
+- **#418, fase 1 (datos):** migración 084 (`crm_message_media`, `crm_message_media_uploads`, `crm_message_transcriptions`, `crm_sales_material_versions.dhash`), dHash puro, selección automática `pickMaterial`, `mediaInfo` tolerante en el registro del script, anular un auto-registro borra su media, la fusión de negocios mueve la media. Suite `test:message-media` en CI.
+- **Fase 2 (material del vendedor):**
+  - dHash al subir una imagen de material y botón de admin «Calcular huellas» para las existentes (lotes de 10 URL firmadas).
+  - Tarjeta del material en la ficha y la Bandeja, con «Elegir / Cambiar / Quitar material» (`POST /_api/message_media/material`: escritura sobre el negocio, revisión con 409, auditoría «Material de un mensaje»).
+  - Script: nombre del PDF, duración del audio (slider), álbum como «[álbum: N fotos]» sin material (D7), emoji y stickers ya no son imagen, citas ignoradas. La vista previa calcula la coincidencia con el mismo `pickMaterial` (el listado de materiales trae nombre de archivo y dHash) y ofrece «Cambiar». Versión del script sin subir (2.1.0 se publica en la fase 5).
+  - CORS del bucket R2 de producción verificado: GET desde `crm.hospeda.com.ar` ya permitido.
+  - Pruebas: `test:message-media`, `test-userscript`, `test-userscript-material-file`, `test-inbox`, `test-sales-material`, typecheck, build y los specs unitarios tocados.
+
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
 
 Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
