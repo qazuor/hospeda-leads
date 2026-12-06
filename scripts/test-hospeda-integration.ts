@@ -154,6 +154,53 @@ try{
  const sub=await client(s);
  assert.deepEqual([sub?.chainId,sub?.subscriptionId,sub?.subscriptionStatus,sub?.planSlug,sub?.monthlyListAmountMinor,sub?.cycleMonths],['chain-s','sub-s2','PAST_DUE','professional','2500000',1],'complement status never touches the client');
 
+ // --- Successions (Hospeda: the current subscription is the root, or the toSubscriptionId of the last plan_changed by seq) ---
+ const subCreated=(userId:string,subscriptionId:string,chainId:string,status:string,occurredAt:string)=>envelope({type:'subscription.created',userId,occurredAt,data:{...sampleData['subscription.created'],subscriptionId,chainId,status}});
+ const subMoved=(userId:string,subscriptionId:string,chainId:string,from:string|null,to:string,occurredAt:string)=>envelope({type:'subscription.status_changed',userId,occurredAt,data:{subscriptionId,chainId,from,to,cancellationReason:null,serviceEndsAt:null}});
+ const subSucceeded=(userId:string,chainId:string,fromSubscriptionId:string,toSubscriptionId:string,occurredAt:string)=>envelope({type:'subscription.plan_changed',userId,occurredAt,data:{...sampleData['subscription.plan_changed'],chainId,fromSubscriptionId,toSubscriptionId,direction:'cycle_change',effectiveAt:occurredAt}});
+ const subState=async(userId:string)=>{const c=await client(userId);return [c?.subscriptionId,c?.subscriptionStatus];};
+ // Live cycle change seen on Hospeda staging: the successor is created and activated, then the old one is cancelled, then plan_changed.
+ const sc=uid('u-cycle');
+ await deliver(subCreated(sc,'old-c','old-c','PENDING_AUTHORIZATION','2027-01-01T00:00:00.000Z'),subMoved(sc,'old-c','old-c','PENDING_AUTHORIZATION','ACTIVE','2027-01-01T00:05:00.000Z'),
+  subCreated(sc,'new-c','old-c','PENDING_AUTHORIZATION','2027-01-01T00:10:00.000Z'));
+ assert.deepEqual(await subState(sc),['old-c','ACTIVE'],'a pending successor is not current: the client keeps the old subscription');
+ await deliver(subMoved(sc,'new-c','old-c','PENDING_AUTHORIZATION','ACTIVE','2027-01-01T00:15:00.000Z'));
+ assert.deepEqual(await subState(sc),['old-c','ACTIVE'],'the successor status before plan_changed does not touch the client');
+ await deliver(subMoved(sc,'old-c','old-c','ACTIVE','CANCELLED','2027-01-01T01:00:00.000Z'));
+ assert.deepEqual(await subState(sc),['old-c','ACTIVE'],'the old subscription ending while its successor lives does not mark the client lost');
+ await deliver(subSucceeded(sc,'old-c','old-c','new-c','2027-01-01T01:00:00.100Z'));
+ assert.deepEqual(await subState(sc),['new-c','ACTIVE'],'plan_changed makes the successor current with its last known state, not the cancelled old one');
+ await deliver(subMoved(sc,'new-c','old-c','ACTIVE','PAST_DUE','2027-01-02T00:00:00.000Z'));
+ assert.deepEqual(await subState(sc),['new-c','PAST_DUE'],'after the succession the successor drives the client status');
+ // Abandoned checkout: the successor ends ABANDONED, no plan_changed, the old subscription stays alive.
+ const sa=uid('u-abandon');
+ await deliver(subCreated(sa,'old-a','old-a','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sa,'try-a','old-a','PENDING_AUTHORIZATION','2027-01-03T00:00:00.000Z'),
+  subMoved(sa,'try-a','old-a','PENDING_AUTHORIZATION','ABANDONED','2027-01-04T00:00:00.000Z'));
+ assert.deepEqual(await subState(sa),['old-a','ACTIVE'],'an abandoned successor never changes the client');
+ await deliver(subMoved(sa,'old-a','old-a','ACTIVE','PAUSED','2027-01-05T00:00:00.000Z'));
+ assert.deepEqual(await subState(sa),['old-a','PAUSED'],'after an abandoned checkout the old subscription still drives the client');
+ // Retries: the first attempt is ABANDONED before the second one is created; the second succeeds. Root id differs from the chain id here,
+ // like in the other fixtures, and the successor carries a service end date.
+ const sr=uid('u-retry');
+ await deliver(subCreated(sr,'sub-r','chain-r','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sr,'try-r1','chain-r','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z'),
+  subMoved(sr,'try-r1','chain-r','PENDING_AUTHORIZATION','ABANDONED','2027-01-03T00:00:00.000Z'),subCreated(sr,'try-r2','chain-r','PENDING_AUTHORIZATION','2027-01-03T00:00:01.000Z'),
+  envelope({type:'subscription.status_changed',userId:sr,occurredAt:'2027-01-04T00:00:00.000Z',data:{subscriptionId:'try-r2',chainId:'chain-r',from:'PENDING_AUTHORIZATION',to:'ACTIVE',cancellationReason:null,serviceEndsAt:'2027-02-04T00:00:00.000Z'}}),
+  subMoved(sr,'sub-r','chain-r','ACTIVE','CANCELLED','2027-01-04T00:00:01.000Z'),subSucceeded(sr,'chain-r','sub-r','try-r2','2027-01-04T00:00:01.000Z'));
+ assert.deepEqual(await subState(sr),['try-r2','ACTIVE'],'a retried checkout ends on the attempt that succeeded');
+ assert.equal((await client(sr))?.serviceEndsAt?.toISOString(),'2027-02-04T00:00:00.000Z','the adopted state keeps the successor service end');
+ await deliver(subMoved(sr,'try-r2','chain-r','ACTIVE','CANCELLED','2027-03-01T00:00:00.000Z'));
+ assert.deepEqual(await subState(sr),['try-r2','CANCELLED'],'once current, the successor ending is a real loss (the abandoned attempt is not a live successor)');
+ // The old subscription dies before the successor activates: plan_changed points at a successor that is still PENDING_AUTHORIZATION.
+ const sd=uid('u-died');
+ await deliver(subCreated(sd,'old-d','old-d','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sd,'new-d','old-d','PENDING_AUTHORIZATION','2027-01-03T00:00:00.000Z'),
+  subMoved(sd,'old-d','old-d','ACTIVE','CANCELLED','2027-01-05T00:00:00.000Z'),subSucceeded(sd,'old-d','old-d','new-d','2027-01-05T00:00:00.000Z'));
+ assert.deepEqual(await subState(sd),['new-d','PENDING_AUTHORIZATION'],'a plan_changed does not prove the successor is active');
+ // Backfill order: root created, successor created, both current-state status events, then plan_changed (effectiveAt earlier than the status events).
+ const sb=uid('u-backfill');
+ await deliver(subCreated(sb,'old-b','old-b','ACTIVE','2026-06-01T00:00:00.000Z'),subCreated(sb,'new-b','old-b','PENDING_AUTHORIZATION','2026-09-01T00:00:00.000Z'),
+  subMoved(sb,'old-b','old-b',null,'CANCELLED','2027-01-10T00:00:00.000Z'),subMoved(sb,'new-b','old-b',null,'ACTIVE','2027-01-10T00:00:00.000Z'),subSucceeded(sb,'old-b','old-b','new-b','2026-09-02T00:00:00.000Z'));
+ assert.deepEqual(await subState(sb),['new-b','ACTIVE'],'a backfilled succession ends on the successor current state');
+
  // --- Payments: credited, released, refunded (partial, twice) ---
  const p=uid('u-pay'),credit1=uid('credit-1'),credit2=uid('credit-2');
  const credited=(creditId:string,sequence:number,creditedAt:string)=>envelope({type:'payment.credited',userId:p,occurredAt:creditedAt,naturalKey:`payment.credited:${creditId}`,
