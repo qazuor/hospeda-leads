@@ -49,3 +49,19 @@ describe('SalesMaterialPicker (spec 102 D3)',()=>{
   expect(titles('Material entregable')).toEqual(['Uno','Dos']);expect(screen.queryByRole('note')).toBeNull();
  });
 });
+describe('SalesMaterialPicker pick errors (spec 114)',()=>{
+ const show=(props:{error?:string;busy?:boolean})=>render(<MantineProvider env="test"><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SalesMaterialPicker opened onClose={vi.fn()} onPick={vi.fn()} {...props}/></QueryClientProvider></MantineProvider>);
+ it('renders the caller error inside the dialog, not behind its overlay',async()=>{
+  api.list.mockResolvedValue(list([item('1','Tarifas')]));
+  show({error:'No se pudo guardar el material. Podés reintentar.'});
+  const dialog=await screen.findByRole('dialog',{hidden:true});
+  expect(within(dialog).getByRole('alert',{hidden:true}).textContent).toBe('No se pudo guardar el material. Podés reintentar.');
+ });
+ it('hides the error while a retry is in flight',async()=>{
+  api.list.mockResolvedValue(list([item('1','Tarifas')]));
+  show({error:'Falló.',busy:true});
+  const dialog=await screen.findByRole('dialog',{hidden:true});
+  expect(within(dialog).queryByRole('alert',{hidden:true})).toBeNull();
+  expect(within(dialog).getByText('Agregando el material al mensaje…')).toBeTruthy();
+ });
+});
