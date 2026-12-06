@@ -369,6 +369,24 @@ DOM de WhatsApp Web verificado el 06/12/2026 en un chat real (T-010). Fila: `#ma
 
 Pendiente de validar en real: el dHash de una imagen cargada (canvas sin contaminar) y los umbrales con imágenes reales (sección 6.2).
 
+### Prueba manual del script 2.1.0 — 06/12/2026
+
+Contra un CRM local (base desechable, bucket R2 `hospeda-crm-dev`, clave real de OpenAI) con el script compilado para `http://localhost:3001`, en el WhatsApp Web real del propietario:
+
+- PDF enviado: «[documento: Hospeda_para_vendedores.pdf]», asociado por nombre de archivo; la ficha muestra la tarjeta con «Cambiar material». ✅
+- Nota de voz reproducida (recibida de 0:36 y enviada de 1:22): transcripción real; la ficha muestra «🎤 Audio 1:22 · transcripto». ✅
+- Nota de voz sin reproducir: «[audio m:ss]» con el aviso «Reproducí el audio en WhatsApp para transcribirlo». ✅
+- Imagen suelta enviada: miniatura y «Se guardará una copia» en la vista previa; 4 copias JPEG (~200 kB) subidas a R2; miniatura y vista grande en la ficha. ✅
+- Sticker: «[sticker]». ✅
+- Errores encontrados y arreglados en #426:
+  - El álbum se descartaba. Su fila tiene `data-id="album-…"`, sin cola ni `msg-container`, y `data-testid=image-album` y el aria-label están en la fila misma, no adentro. Con la dirección arreglada, además se habría tratado como imagen.
+  - Los audios, documentos y álbumes tomaban la fecha de hoy. Ahora toman la del mensaje vecino.
+  Tras el arreglo: «[álbum: 9 fotos]», enviado, sin copia, con fecha correcta. ✅
+- Observado, sin arreglar:
+  - Un mensaje borrado («Eliminaste este mensaje») aparece en la vista previa y el servidor lo rechaza por vacío. Ya pasaba antes de la spec.
+  - Los mensajes ya registrados quedan en la caché local del script (`hospeda-userscript-external-ids`) y la vista previa los esconde.
+  - WhatsApp no dibuja las filas lejanas, así que solo se leen los mensajes cercanos a lo visible.
+
 ## Notas de revisión interna
 
 - Reforzado: `transcriptionId` como prueba de origen para que el cliente no pueda marcar como transcripto un texto cualquiera; renglón extra fuera del `<label>` de la vista previa; el material asociado a posteriori no crea un envío en `crm_sales_material_shares`.
