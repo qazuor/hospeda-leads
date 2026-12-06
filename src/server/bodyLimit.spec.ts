@@ -14,6 +14,9 @@ describe("bodyLimitFor", () => {
     expect(bodyLimitFor("/_api/resources")).toBeGreaterThanOrEqual(2_900_000);
     expect(bodyLimitFor("/_api/business_import")).toBeGreaterThanOrEqual(2 * 1024 * 1024 + 4096);
     expect(bodyLimitFor("/_api/data_quality")).toBeGreaterThanOrEqual(2 * 1024 * 1024 + 4096);
+    expect(bodyLimitFor("/_api/userscript/transcribe")).toBe(26 * 1024 * 1024);
+    expect(bodyLimitFor("/_api/userscript/media_upload")).toBe(2.5 * 1024 * 1024);
+    expect(bodyLimitFor("/_api/userscript/register")).toBe(DEFAULT_BODY_LIMIT);
   });
 });
 

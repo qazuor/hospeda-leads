@@ -6,6 +6,30 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
+- **Spec 114 (media de WhatsApp en el historial):**
+  - (a) Fase 3 en `staging`: al desplegar, cargar `OPENAI_API_KEY` en Coolify (la key ya existe, la guarda el propietario) y fijar un tope de gasto en OpenAI. Primera transcripción real en staging.
+  - (b) Fase 4 en `staging`. Sin política de retención para las copias completadas; un mensaje borrado deja su objeto en R2 (hoy solo pasa con Instagram sin vincular).
+  - (c) Script 2.1.0: prueba manual hecha el 06/12 contra un CRM local (resultado en la sección 13 de la spec; el álbum y las fechas se arreglaron en #426). Falta desplegar: al promover a `main` y desplegar, los vendedores reciben el aviso de actualizar.
+  - (g) La vista previa ofrece los mensajes borrados («Eliminaste este mensaje») y el servidor los rechaza por vacíos: excluirlos en el script.
+  - (d) Ajustar `DHASH_MAX_DISTANCE`/`DHASH_MIN_MARGIN` con imágenes reales tras «Calcular huellas».
+  - (e) Seguimientos sin decidir: «Quitar» sobre una coincidencia automática (falta un valor «sin material» en el contrato), mostrar el material asociado tras registrar, materiales `social` en el selector de la tarjeta, el cambio manual en la línea de tiempo, álbumes con material (D7) y el atasco del backfill si 10 imágenes fallan siempre.
+  - (f) `/closeIssue 114` (o el equivalente) al terminar.
+- **Spec 113 (ganancias reales desde Hospeda), antes de usarla:**
+  - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`). Falta que Hospeda termine los PR 3 a 5 y pase la URL base de staging y los pasos para crear el cliente `crm`.
+  - (b) Smoke en `staging` con eventos de Hospeda staging: vínculo, transiciones, «Para decidir», «Mis ganancias», pagos y simulador con el catálogo real.
+  - (c) Promover a `main` solo cuando el propietario lo pida.
+  - (d) En Coolify: `HOSPEDA_INTEGRATION_ENABLED=1`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_API_URL` y `HOSPEDA_EARNINGS_START_DATE`, que es la fecha del deploy (P2).
+  - (e) Carga histórica y vinculación del backlog con el propietario (fase 3 de la spec).
+  - (f) `/closeIssue 113`.
+
+  Queda fuera:
+  - las reglas de partner (P1);
+  - el borrado de datos personales crudos a los 400 días;
+  - la pantalla de diagnóstico, de la que hoy solo existe el endpoint;
+  - pruebas de navegador de las pantallas nuevas.
+
+  Los nombres de los planes de alojamiento se ven como los nombra Hospeda («Basic», «Professional»).
+
 - **Spec 112 (MCP de escritura), antes de usarla:** (a) mergear #404 (herramientas) y el PR de documentación a `staging` con CI en verde; (b) promover a `main` solo cuando el propietario lo pida; (c) el propietario define `CRM_MCP_WRITE_ENABLED=1` en Coolify y se despliega; (d) volver a vincular ChatGPT una vez pidiendo `crm.read crm.write offline_access`; (e) smoke sobre un negocio de prueba (crear y repetir para ver `DUPLICATE_MATCH`, editar un dato, agregar una persona, cambiar el responsable) y revisar Historia «vía asistente» y los logs. Fase 2 (tareas, comunicación, estado y «Verificado»): se propone aparte; hay que reevaluar un trigger para `via` porque los cambios de estado se registran por trigger. Si se escala a más de una réplica, mover el límite de escrituras a la base.
 
 - **Spec 111 (PR #389) antes de `main`:** (a) iterar en CI las pruebas de navegador heredadas que quedaron (54 archivos, no corridas localmente) y las cuatro nuevas; (b) ~~reescribir `scripts/perf/` sin `leads`~~ hecho en la limpieza de restos (T-603: seed de 8.000 negocios con estado, consultas y escenarios nuevos; `perf:explain` corrido sobre la base sintética); (c) el propietario confirma las respuestas provisorias (clientes filtrados → Cliente, parecido de nombre con misma ciudad, archivar solo admin, avisos arriba de «Tus números»); (d) paso de datos de producción según `docs/spec111-runbook-datos-produccion.md`, solo con OK escrito del propietario y por el operador.
@@ -16,7 +40,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 - **Specs aparte, decididas por el propietario el 02/12/2026 al acotar la spec 111 (rediseño sin gestiones):** hay que hacerlas después de la 111.
   1. **Avisos por mail:** preferencias por usuario con un interruptor «En el CRM» y otro «Por mail» para cada evento (un negocio te responde, el admin te asigna una tarea, tenés tareas para hoy, una tarea se venció, el admin confirma una venta, te aprueban o rechazan un pedido de negocio, te asignan un negocio nuevo, resumen diario). Requiere envíos por Brevo y un proceso programado para resúmenes y vencimientos. Mockup: tablero «15 · Configuración» del canvas del rediseño.
-  2. **Mis ganancias reales:** próximos cobros reales del vendedor (fechas de pago de cada cliente desde la plataforma Hospeda, marcas del admin para ficha completa, complementos y subas). Se une con lo pendiente de la spec 110. Mockup: tablero «14 · Ganancias», pestaña «Mis ganancias».
+  2. ~~**Mis ganancias reales:**~~ implementado por la spec 113 (ver arriba). Texto original: próximos cobros reales del vendedor (fechas de pago de cada cliente desde la plataforma Hospeda, marcas del admin para ficha completa, complementos y subas). Se une con lo pendiente de la spec 110. Mockup: tablero «14 · Ganancias», pestaña «Mis ganancias».
 
 - **Spec 110 post MVP:** firma con fecha y versión visibles en el simulador y la guía, con historial de cambios de política (D8); varias filas de complementos y subas; tema de ayuda en la guía de usuario. Después, en una spec aparte, ganancias reales: datos de cobros desde la plataforma Hospeda (API o lectura de su base), marca del admin para fichas, complementos y subas, y vista de liquidación. Promover a `main` cuando el propietario lo pida.
 

@@ -10,7 +10,7 @@ export type EarningsPlan = typeof EARNINGS_PLANS[number];
 export const VERTICAL_LABELS: Readonly<Record<EarningsVertical, string>> = { lodging: 'Alojamiento', experiences: 'Experiencias', dining: 'Comer y salir' };
 /** Spanish labels for the plans. */
 export const PLAN_LABELS: Readonly<Record<EarningsPlan, string>> = { basic: 'Básico', professional: 'Profesional', premium: 'Premium' };
-/** Monthly price in ARS (whole pesos) per vertical and plan. */
+/** Reference monthly price in ARS (whole pesos) per vertical and plan (spec 110 PDF). Since spec 113 P7 only the fallback when no Hospeda catalog was ever read, and the PDF parity fixture. */
 export const EARNINGS_PRICES: Readonly<Record<EarningsVertical, Readonly<Record<EarningsPlan, number>>>> = {
   lodging: { basic: 18000, professional: 35000, premium: 65000 },
   experiences: { basic: 15000, professional: 35000, premium: 50000 },
@@ -32,7 +32,7 @@ export const DEFAULT_COMPLEMENT_PAYMENT = 5;
 export const DEFAULT_COMPLEMENT_AMOUNT = 10000;
 /** Default payment number for a plan upgrade. */
 export const DEFAULT_UPGRADE_PAYMENT = 9;
-/** Date the fees were last checked (dd/mm/yyyy). */
+/** Date the reference fees were last checked (dd/mm/yyyy), shown as «Precios de referencia del …». */
 export const FEES_CHECKED_ON = '20/11/2026';
 /** Maximum number of sales months in a scenario. */
 export const MAX_SALES_MONTHS = 12;

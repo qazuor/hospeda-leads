@@ -26,12 +26,14 @@ const AnalyticsPage=React.lazy(()=>import("./pages/analytics"));
 const MyStatsPage=React.lazy(()=>import('./pages/my-stats'));
 const EarningsSimulatorPage=React.lazy(()=>import('./pages/earnings-simulator'));
 const EarningsGuidePage=React.lazy(()=>import('./pages/earnings-guide'));
+const EarningsMinePage=React.lazy(()=>import('./pages/earnings-mine'));
 const HistoryPage=React.lazy(()=>import("./pages/history"));
 const LoginPage=React.lazy(()=>import("./pages/login"));
 const RegisterPage=React.lazy(()=>import("./pages/register"));
 const SettingsPage=React.lazy(()=>import("./pages/settings"));
 const UserSettingsPage=React.lazy(()=>import("./pages/user-settings"));
 const AdminPage=React.lazy(()=>import("./pages/admin"));
+const AdminHospedaPage=React.lazy(()=>import("./pages/admin-hospeda"));
 const TemplatesPage=React.lazy(()=>import("./pages/templates"));
 const TrashPage=React.lazy(()=>import("./pages/trash"));
 const InboundPage=React.lazy(()=>import("./pages/inbound"));
@@ -83,6 +85,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="/sales-material" element={<UserRoute><SalesMaterialPage/></UserRoute>} />
             <Route path="/earnings/simulator" element={<UserRoute><EarningsSimulatorPage/></UserRoute>} />
             <Route path="/earnings/guide" element={<UserRoute><EarningsGuidePage/></UserRoute>} />
+            <Route path="/earnings/mine" element={<UserRoute><EarningsMinePage/></UserRoute>} />
             <Route path="/my-stats" element={<UserRoute><MyStatsPage/></UserRoute>} />
             <Route path="/guide" element={<UserRoute><GuidePage/></UserRoute>} />
             <Route path="/settings" element={<UserRoute><UserSettingsPage/></UserRoute>} />
@@ -90,6 +93,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="/more" element={<UserRoute><MorePage/></UserRoute>} />
             <Route path="/admin" element={<AdminRoute><AdminPage/></AdminRoute>} />
             <Route path="/admin/settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />
+            <Route path="/admin/hospeda" element={<AdminRoute><AdminHospedaPage /></AdminRoute>} />
             <Route path="/analytics" element={<AdminRoute><AnalyticsPage /></AdminRoute>} />
             <Route path="/history" element={<AdminRoute><HistoryPage /></AdminRoute>} />
             <Route path="/archived" element={<AdminRoute><ArchivedPage/></AdminRoute>} />

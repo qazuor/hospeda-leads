@@ -26,7 +26,7 @@ export type SalesMaterialPickerContext={accountId:string;leadId?:string|null};
  * Spec 102 D3: with a `context` whose vertical is known, the material of that vertical and the one for all verticals go on top and the rest is
  * folded under «De otras verticales (N)»; when nothing is on top, everything is shown unfolded (never an empty list because of the vertical).
  */
-export function SalesMaterialPicker({opened,onClose,onPick,includedIds=[],busy=false,title='Agregar material de venta',context}:{opened:boolean;onClose:()=>void;onPick:(material:PickedSalesMaterial)=>void;includedIds?:readonly string[];busy?:boolean;title?:string;context?:SalesMaterialPickerContext}){
+export function SalesMaterialPicker({opened,onClose,onPick,includedIds=[],busy=false,title='Agregar material de venta',context,error}:{opened:boolean;onClose:()=>void;onPick:(material:PickedSalesMaterial)=>void;includedIds?:readonly string[];busy?:boolean;title?:string;context?:SalesMaterialPickerContext;error?:string}){
  const [search,setSearch]=useState(''),[categoryIds,setCategoryIds]=useState<string[]>([]);
  const term=useDebounce(search.trim(),250);
  const filters={search:term,categoryIds:categoryIds.length?[...categoryIds].sort():undefined,kind:'deliverable' as const,...(context?{forAccountId:context.accountId,forLeadId:context.leadId??null}:{})};
@@ -50,6 +50,8 @@ export function SalesMaterialPicker({opened,onClose,onPick,includedIds=[],busy=f
     <MultiSelect label="Categorías" allLabel="Todas" data={(q.data?.categories??[]).filter(c=>c.active).map(c=>({value:c.id,label:c.name}))} value={categoryIds} onChange={setCategoryIds} searchable clearable disabled={busy} nothingFoundMessage="No hay categorías con ese nombre"/>
    </div>
    {busy&&<p role="status">Agregando el material al mensaje…</p>}
+   {/* The caller's pick failure renders here: the dialog is portaled over the page, so an alert next to the caller would sit behind the overlay. */}
+   {!busy&&error&&<p role="alert">{error}</p>}
    {q.isPending?<QueryLoadingNotice>Cargando material de venta…</QueryLoadingNotice>:!q.data?<QueryErrorNotice error={q.error!} onRetry={q.refetch} busy={q.isFetching} label="Reintentar material"/>:<>
     {q.error&&<QueryErrorNotice error={q.error} onRetry={q.refetch} busy={q.isFetching} label="Reintentar material"/>}
     {!materials.length?<p className={styles.hint}>{term||categoryIds.length?'No hay material entregable con esos filtros. Probá con otra búsqueda o categoría.':'Todavía no hay material entregable. Lo carga un administrador en «Material de venta».'}</p>:

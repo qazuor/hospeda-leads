@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {apiJson} from '../helpers/apiClient';
+import type {MessageMediaView} from './messageMediaMaterial.schema';
 import type {BusinessStatus,CommunicationHow,CommunicationOutcome} from '../helpers/businessStatus';
 
 /** Filters of the «Historia» tab: Todo / Mensajes / Contactos / Notas. */
@@ -15,13 +16,13 @@ export const schema=z.object({
 /** Query as the screen sends it. */
 export type InputType=z.input<typeof schema>;
 
-/** Origin of a status change: «Automático, al registrar la comunicación», «Cambiado a mano por {vendedor}», «Cambiado por el admin», «Confirmado / Rechazado por el admin». */
-export type TimelineStatusOrigin='automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected';
+/** Origin of a status change: «Automático, al registrar la comunicación», «Cambiado a mano por {vendedor}», «Cambiado por el admin», «Confirmado / Rechazado por el admin», «Automático, desde Hospeda» (spec 113). */
+export type TimelineStatusOrigin='automatic'|'seller'|'admin'|'sale_confirmed'|'sale_rejected'|'hospeda';
 type Base={id:string;at:Date};
 /** One entry of the timeline, discriminated by `kind`. Names of admins are never sent to sellers (`actorName` null, `byAdmin` true). */
 export type TimelineItem=Base&(
- |{kind:'inbound';channel:string;text:string;subject:string|null;fromName:string|null}
- |{kind:'outbound';channel:string;text:string;subject:string|null;actorName:string|null}
+ |{kind:'inbound';channel:string;text:string;subject:string|null;fromName:string|null;/** Spec 114: the file a WhatsApp message carried, with its material; null for any other message. */media?:MessageMediaView|null}
+ |{kind:'outbound';channel:string;text:string;subject:string|null;actorName:string|null;media?:MessageMediaView|null}
  |{kind:'communication';how:CommunicationHow;outcome:CommunicationOutcome;note:string|null;actorName:string|null;byAdmin:boolean}
  |{kind:'note';noteId:string;body:string;authorName:string|null;byAdmin:boolean;canDelete:boolean}
  |{kind:'status_change';from:BusinessStatus|null;to:BusinessStatus;origin:TimelineStatusOrigin;/** Only when `origin='seller'`. */actorName?:string|null;/** Rejection reason or the reason of a manual change. */reason:string|null}
@@ -42,6 +43,8 @@ export type TimelineItem=Base&(
  |{kind:'task_cancelled';taskId:string;title:string;reason:string|null}
  /** Smoke 3 C11: WhatsApp or Instagram opened from the CRM; an attempt whose send was not confirmed, never a contact. */
  |{kind:'channel_opened';channel:string;actorName:string|null}
+ /** Spec 113: an admin decision on the business's Hospeda link (confirmed, corrected, moved). Admins only. */
+ |{kind:'hospeda_link';summary:string;actorName:string|null}
 );
 /** Response: newest first; `nextCursor` loads the next page. */
 export type OutputType={items:TimelineItem[];nextCursor:string|null};

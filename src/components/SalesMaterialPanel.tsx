@@ -2,9 +2,10 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {toast} from 'sonner';
 import {keepPreviousData,useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {Loader,SegmentedControl} from '@mantine/core';
-import {ChevronDown,ImagePlus,Square,Tags,Upload} from 'lucide-react';
+import {ChevronDown,Fingerprint,ImagePlus,Square,Tags,Upload} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {getSalesMaterials,postSalesMaterial,type SalesMaterial,type SalesMaterialLimits} from '../endpoints/salesMaterials.schema';
+import {runDhashBackfill} from '../helpers/materialDhash';
 import {failedAutoCoverIds,needsAutoCover,saveMissingAutoCover} from '../helpers/salesMaterialAutoCover';
 import {EMPTY_SALES_MATERIAL_FILTERS,filterSalesMaterials,groupSalesMaterials,hasSalesMaterialFilters,salesMaterialQuery,type SalesMaterialFilters} from '../helpers/salesMaterialGroups';
 import {useDebounce} from '../helpers/useDebounce';
@@ -76,6 +77,24 @@ export function SalesMaterialPanel({admin,selectedId,header}:{admin:boolean;sele
    }
   }
  }
+ /** Spec 114 §6.3 (admin): fingerprints of the image versions that have none, so received photos can be matched to their material. Shares the cover run's lock and «Detener». */
+ async function computeFingerprints(){
+  if(lock.current)return;lock.current=true;setError('');
+  const controller=new AbortController();backfill.current=controller;setBackfilling(true);setPending('Calculando huellas de imágenes…');
+  let result:Awaited<ReturnType<typeof runDhashBackfill>>|null=null;
+  try{result=await runDhashBackfill({signal:controller.signal,onProgress:({done,total})=>setPending(`Calculando huellas de imágenes… ${Math.min(done+1,total)} de ${total}`)});}
+  catch(e){if(controller.signal.reason!=='unmount')setError((e instanceof Error?e.message:'No se pudieron calcular las huellas.')+' Podés reintentar.');}
+  finally{
+   lock.current=false;backfill.current=null;
+   if(controller.signal.reason!=='unmount'){
+    setPending('');setBackfilling(false);
+    if(result){
+     const {saved,failed,remaining,stopped}=result,text=saved===0&&failed===0&&!stopped?'No hay imágenes sin huella.':`${saved===1?'Se calculó 1 huella':`Se calcularon ${saved} huellas`}.${stopped?' Cálculo detenido.':''}${failed?` ${failed===1?'1 imagen no se pudo leer':`${failed} imágenes no se pudieron leer`}: revisá que el almacenamiento permita leer los archivos desde el CRM y volvé a intentar.`:''}${stopped&&remaining?` Faltan ${remaining}.`:''}`;
+     if(failed||stopped)toast.warning(text,{duration:10000});else toast.success(text);
+    }
+   }
+  }
+ }
  const latest=useRef(q.data);latest.current=q.data;const openForm=useRef(form);openForm.current=form;
  /** The notice outlives the save: it never replaces an open form (an upload in flight) nor interrupts an operation holding the panel lock. */
  const coverBlocked=()=>openForm.current?'Cerrá la ventana abierta antes de elegir la portada.':lock.current?'Esperá a que termine la operación en curso antes de elegir la portada.':null;
@@ -105,6 +124,7 @@ export function SalesMaterialPanel({admin,selectedId,header}:{admin:boolean;sele
    <Button disabled={!!pending||!limits} disabledReason={pending?BUSY:'Esperá a que cargue el material.'} onClick={()=>setForm({type:'create'})}><Upload size={17} aria-hidden="true"/>Subir material</Button>
    {/* «Detener» is a separate button next to the (disabled) one that started the run, so a double click never stops it. */}
    {(backfilling||missingCovers.length>0)&&<Button variant="outline" disabled={!!pending} disabledReason={BUSY} onClick={()=>void generateMissingCovers()}><ImagePlus size={17} aria-hidden="true"/>Generar portadas faltantes ({missingCovers.length})</Button>}
+   {limits?.storageConfigured&&<Button variant="outline" disabled={!!pending} disabledReason={BUSY} onClick={()=>void computeFingerprints()}><Fingerprint size={17} aria-hidden="true"/>Calcular huellas</Button>}
    {backfilling&&<Button variant="outline" onClick={()=>backfill.current?.abort()}><Square size={15} aria-hidden="true"/>Detener</Button>}
   </>:null;
  return <>{header?header(actions):actions&&<div className={styles.toolbar}>{actions}</div>}<section className={layout.panel+' '+styles.stack} aria-busy={q.isFetching||!!pending}>

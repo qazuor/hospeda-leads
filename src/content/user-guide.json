@@ -11,7 +11,7 @@
         "steps": [
           "Negocio: el comercio o establecimiento (un alojamiento, un restaurante, una excursión). Cada uno tiene un código, por ejemplo H1042, y un responsable.",
           "Persona: alguien del negocio con quien hablás, con su nombre y su rol (dueño, encargado…). Un negocio puede tener varias.",
-          "Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».",
+          "Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».",
           "Verificado: alguien del equipo confirmó que el negocio existe y que sus datos están bien. No es un estado; los que todavía no lo están muestran «Sin verificar».",
           "No contactar: el negocio pidió que no lo contactemos más. Es una marca aparte del estado y solo un admin la quita.",
           "Tarea: algo que tenés que hacer en un día, con o sin negocio. La mayoría las crea el CRM sola cuando registrás una comunicación.",
@@ -509,6 +509,7 @@
           "Contactado: ya hablamos.",
           "Interesado: quiere saber más.",
           "Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.",
+          "En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.",
           "Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.",
           "No le interesa: dijo que no. Puede tener fecha para retomar.",
           "Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa»."
@@ -516,7 +517,7 @@
         "result": "Sabés en qué punto está cada negocio y cómo corregirlo si hace falta.",
         "example": [],
         "notes": [
-          "Con Vendido · por confirmar o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.",
+          "Con Vendido · por confirmar, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.",
           "No contactar y Verificado no son estados: son marcas aparte."
         ],
         "url": "",
@@ -1438,6 +1439,35 @@
           "Deshacer",
           "Era de otro negocio",
           "Mensaje personal"
+        ]
+      },
+      {
+        "id": "whatsapp-media",
+        "title": "Fotos, documentos y audios del chat",
+        "when": "Cuando registrás mensajes con un PDF, una imagen o una nota de voz.",
+        "steps": [
+          "Si mandaste un material de venta, la vista previa muestra cuál es. Si no es el correcto, tocá «Cambiar» y elegí otro.",
+          "Para una nota de voz, reproducila primero en WhatsApp. La vista previa la transcribe y muestra «🎤 Audio transcripto». Si falla, tocá «Reintentar».",
+          "Una imagen que no es un material muestra «Se guardará una copia». Al confirmar, la copia se sube con el mensaje."
+        ],
+        "result": "En la historia del negocio ves la tarjeta del material, la miniatura de la imagen o el texto del audio con su duración, en lugar del texto fijo [imagen] o [audio].",
+        "example": [],
+        "notes": [
+          "Si el material quedó mal asociado, en la historia del negocio tocá «Cambiar material» o, si no tiene, «Elegir material». Necesitás poder modificar el negocio.",
+          "Un audio que no reprodujiste queda como texto fijo con su duración, sin transcripción. La vista previa te avisa: «Reproducí el audio en WhatsApp para transcribirlo».",
+          "Un álbum de varias fotos queda como [álbum: N fotos], sin material ni copia.",
+          "La voz del cliente se transcribe con OpenAI. El audio no se guarda en el CRM; solo el texto."
+        ],
+        "url": "/userscript",
+        "linkLabel": "Script de WhatsApp",
+        "uiLabels": [
+          "Cambiar",
+          "🎤 Audio transcripto",
+          "Reintentar",
+          "Se guardará una copia",
+          "Cambiar material",
+          "Elegir material",
+          "Reproducí el audio en WhatsApp para transcribirlo"
         ]
       },
       {

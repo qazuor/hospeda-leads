@@ -94,8 +94,8 @@ export function BusinessMobileRecord({ model }: { model: RecordModel }) {
         <button key={value} type="button" role="tab" aria-selected={tab === value} className={styles.tab} onClick={() => showTab(value)}>{label}</button>)}
     </div>
     <div className={styles.content} role="tabpanel">
-      {tab === 'historia' && <BusinessTimeline compact accountId={id} onLoaded={model.onTimelineLoaded}/>}
-      {tab === 'datos' && <><BusinessDataPanel compact detail={detail} actions={{ onEditAccount: model.editAccount, onEditContact: model.editContact, onVerify: model.verify, verifying: model.verifying }}/><ResponsibleCard compact detail={detail}/></>}
+      {tab === 'historia' && <BusinessTimeline compact accountId={id} onLoaded={model.onTimelineLoaded} canWrite={own && (admin || (!account.doNotContact && !account.archivedAt))}/>}
+      {tab === 'datos' && <><BusinessDataPanel compact detail={detail} actions={{ onEditAccount: model.editAccount, onEditContact: model.editContact, onVerify: model.verify, verifying: model.verifying }}/><ResponsibleCard compact detail={detail} onChange={model.menu.onChangeResponsible}/></>}
       {tab === 'tareas' && <BusinessTasksPanel compact accountId={id} admin={admin} canCreate={own} onNewTask={model.openNewTask} onPostpone={model.openPostponeWork}/>}
     </div>
     <div className={styles.bar} aria-hidden={!collapsed} inert={!collapsed || undefined}>

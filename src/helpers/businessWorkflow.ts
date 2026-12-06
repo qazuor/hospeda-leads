@@ -2,6 +2,7 @@ import {activeAssigneeOrNull} from './activeAssignee';
 import {sql,type Selectable,type Transaction} from 'kysely';
 import type {CrmAccounts,DB} from './schema';
 import {isSalePreviousStatus,businessStatusLabels,type BusinessStatus} from './businessStatus';
+import {hospedaSaleDecision} from './hospedaLinkRules';
 import {SALE_REJECTED_RETAKE_TITLE,SOLD_FOLLOWUP_DAYS,formatTaskDay} from './communicationOutcome';
 import {localDay} from './workDates';
 import {createNotice} from './notices';
@@ -17,8 +18,8 @@ import {WorkflowError} from './workflowHttp';
 type Trx=Transaction<DB>;
 /** A business row as read with `selectAll()`. */
 export type AccountRow=Selectable<CrmAccounts>;
-/** Origin stored in the journal metadata by `crm_audit_business_state` (migration 068). */
-export type StateChangeOrigin='communication'|'manual'|'sale_confirmed'|'sale_rejected'|'system';
+/** Origin stored in the journal metadata by `crm_audit_business_state` (migration 068); `hospeda` = automatic change from Hospeda (spec 113). */
+export type StateChangeOrigin='communication'|'manual'|'sale_confirmed'|'sale_rejected'|'hospeda'|'system';
 
 /** Sets `crm.state_change_origin` (and optionally `crm.state_change_cause`) for the rest of the transaction. */
 export async function setStateChangeOrigin(trx:Trx,{origin,cause=null}:{origin:StateChangeOrigin;cause?:string|null}):Promise<void> {
@@ -36,7 +37,7 @@ export const effectiveOwnerEmail=(account:Pick<AccountRow,'assignedUserEmail'>):
 
 /** A free text as one sentence ending in a single period (a reason typed with its own «.» never reads «todavía.. Volvió»). */
 export const sentence=({text}:{text:string}):string=>`${text.trim().replace(/[.\s]+$/,'')}.`;
-export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup'] as const;
+export const AUTOMATIC_TASK_KINDS=['next_contact','retake','sold_followup','trial_ended'] as const;
 /** Task type used for automatic tasks. */
 const AUTOMATIC_TASK_TYPE='followup';
 
@@ -45,16 +46,16 @@ const AUTOMATIC_TASK_TYPE='followup';
 export type CreatedTask={id:string;title:string;dueDate:string;forActor?:boolean};
 
 /** Inserts an automatic task (`origin='automatic'`). `requestKey` ties it to the request that created it (replays find it). */
-export async function createAutomaticTask(trx:Trx,{accountId,title,kind,dueDate,assigneeEmail,actorEmail,requestKey=null}:{accountId:string;title:string;kind:'next_contact'|'retake'|'sold_followup';dueDate:string;assigneeEmail:string;actorEmail:string;requestKey?:string|null}):Promise<CreatedTask> {
+export async function createAutomaticTask(trx:Trx,{accountId,title,kind,dueDate,assigneeEmail,actorEmail,requestKey=null}:{accountId:string;title:string;kind:'next_contact'|'retake'|'sold_followup'|'trial_ended';dueDate:string;assigneeEmail:string;/** Null: created by the system (a live Hospeda event). */actorEmail:string|null;requestKey?:string|null}):Promise<CreatedTask> {
  const row=await trx.insertInto('crmTasks').values({accountId,title,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:assigneeEmail,dueDate,kind,origin:'automatic',createdByEmail:actorEmail,requestKey}).returning(['id','title','dueDate']).executeTakeFirstOrThrow();
- return {id:String(row.id),title:row.title,dueDate:dayText(row.dueDate),forActor:assigneeEmail.toLowerCase()===actorEmail.toLowerCase()};
+ return {id:String(row.id),title:row.title,dueDate:dayText(row.dueDate),forActor:!!actorEmail&&assigneeEmail.toLowerCase()===actorEmail.toLowerCase()};
 }
 
 /** YYYY-MM-DD of a `date` column (postgres.js returns it as a UTC-midnight Date or as text). */
 export const dayText=(value:unknown):string=>value instanceof Date?value.toISOString().slice(0,10):String(value??'').slice(0,10);
 
 /** Closes as done the pending tasks of these kinds of the business (optionally only those assigned to one user). Returns their ids. */
-export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmail,result}:{accountId:string;kinds:readonly ('next_contact'|'retake'|'sold_followup'|'manual')[];assigneeEmail?:string|null;result:string}):Promise<string[]> {
+export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmail,result}:{accountId:string;kinds:readonly ('next_contact'|'retake'|'sold_followup'|'trial_ended'|'manual')[];assigneeEmail?:string|null;result:string}):Promise<string[]> {
  if(!kinds.length)return [];
  let query=trx.updateTable('crmTasks').set({status:'completed',result,completedAt:sql`now()`,updatedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').where('deletedAt','is',null).where('kind','in',[...kinds]);
  if(assigneeEmail!==undefined)query=assigneeEmail===null?query.where('assignedUserEmail','is',null):query.where('assignedUserEmail','=',assigneeEmail);
@@ -62,7 +63,7 @@ export async function completeTasksOfKinds(trx:Trx,{accountId,kinds,assigneeEmai
 }
 
 /** Cancels the pending tasks of these kinds of the business with a factual reason. Returns their ids. */
-export async function cancelTasksOfKinds(trx:Trx,{accountId,kinds,result}:{accountId:string;kinds:readonly ('manual'|'next_contact'|'retake'|'sold_followup')[];result:string}):Promise<string[]> {
+export async function cancelTasksOfKinds(trx:Trx,{accountId,kinds,result}:{accountId:string;kinds:readonly ('manual'|'next_contact'|'retake'|'sold_followup'|'trial_ended')[];result:string}):Promise<string[]> {
  return (await trx.updateTable('crmTasks').set({status:'cancelled',result,completedAt:null,updatedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').where('deletedAt','is',null).where('kind','in',[...kinds]).returning('id').execute()).map(row=>String(row.id));
 }
 
@@ -76,7 +77,7 @@ export const TRASHED_TASK_RESULT='Se canceló porque el negocio se mandó a la P
  * stay resolved.
  */
 export async function trashBusinessCleanup(trx:Trx,{accountId,actorEmail}:{accountId:string;actorEmail:string}):Promise<{cancelledTasks:string[]}> {
- const cancelledTasks=await cancelTasksOfKinds(trx,{accountId,kinds:['manual','next_contact','retake','sold_followup'],result:TRASHED_TASK_RESULT});
+ const cancelledTasks=await cancelTasksOfKinds(trx,{accountId,kinds:['manual','next_contact','retake','sold_followup','trial_ended'],result:TRASHED_TASK_RESULT});
  await trx.updateTable('crmAccountReports').set({status:'trashed',decidedByEmail:actorEmail,decidedAt:sql`now()`}).where('accountId','=',accountId).where('status','=','pending').execute();
  return {cancelledTasks};
 }
@@ -143,8 +144,11 @@ export async function createPendingSale(trx:Trx,{account,previousStatus,sellerEm
  return {saleId:String(sale.id),task};
 }
 
-/** Contact tasks a sale review cancels (owner decision N6): on confirm, or with «Cancelar sus tareas» while the sale is pending. */
-export const SALE_REVIEW_TASK_KINDS=['next_contact','retake'] as const;
+/**
+ * Contact tasks a sale review cancels (owner decision N6): on confirm, or with «Cancelar sus tareas» while the sale is pending. Also what
+ * becoming Cliente cancels (by hand or from Hospeda). `trial_ended` (spec 113) is a contact task like `retake`: a client who paid needs no call.
+ */
+export const SALE_REVIEW_TASK_KINDS=['next_contact','retake','trial_ended'] as const;
 /** Result of the contact tasks cancelled when the admin confirms the sale. */
 export const SALE_CONFIRMED_TASK_RESULT='Se canceló porque el admin confirmó la venta';
 /** Result of the contact tasks the admin cancelled from «Para revisar» while the sale is pending. */
@@ -216,4 +220,35 @@ export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:t
  if(told)await createNotice(trx,{userEmail:told,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin rechazó la venta de ${account.nombre}`,
   body:`Motivo: ${sentence({text:reason!})} Volvió a ${businessStatusLabels[status]}. Te dejamos la tarea «${retakeTask.title}» para el ${formatTaskDay({day:retakeTask.dueDate})}.`});
  return {accountId:String(account.id),status,retakeTask};
+}
+
+/** Outcome of {@link resolveSaleFromHospedaLink}. `previousStatus`: where a rejected sale returns when Hospeda sets no status. */
+export type HospedaSaleResolution={saleId:string;outcome:'confirmed'|'rejected'|'kept';reason:string|null;previousStatus:BusinessStatus;sellerEmail:string|null};
+
+/**
+ * Spec 113 (I4, §Flujo): resolves the pending sale of a business whose Hospeda link was confirmed, or whose linked client paid / ended the
+ * trial. Not `decideSale` (that confirms toward Cliente and requires a «Retomar» day): the same seller confirms it toward the status Hospeda
+ * sets (En prueba / Cliente); another seller or «no es venta de un vendedor» rejects it with «Hospeda: atribuida a otro / sin vendedor»,
+ * and an ended trial rejects it too, both WITHOUT a retake task (the business follows Hospeda); with neither trial nor payment in Hospeda
+ * the same seller's sale keeps waiting. A rejection cancels the «Preguntarle cómo le va» task and tells the seller of the sale; a
+ * confirmation tells her only with `notifyConfirm` (the decide endpoint sends its own notice). The caller sets the business status, has
+ * the business locked and set the status-change origin. Null without a pending sale.
+ */
+export async function resolveSaleFromHospedaLink(trx:Trx,{account,attribution,sellerEmail,target,actorEmail,notifyConfirm=false}:{account:AccountRow;attribution:'seller'|'none';sellerEmail:string|null;/** Status Hospeda sets (null: none). */target:BusinessStatus|null;/** Who decides: the admin, or the admin who confirmed the link for a live event. */actorEmail:string|null;notifyConfirm?:boolean}):Promise<HospedaSaleResolution|null> {
+ const sale=await trx.selectFrom('crmAccountSales').selectAll().where('accountId','=',String(account.id)).where('status','=','pending').forUpdate().executeTakeFirst();
+ if(!sale)return null;
+ const decision=hospedaSaleDecision({saleSellerEmail:sale.sellerEmail,attribution,sellerEmail,target});
+ const base={saleId:String(sale.id),reason:decision.reason,previousStatus:sale.previousStatus,sellerEmail:sale.sellerEmail};
+ if(decision.action==='keep')return {...base,outcome:'kept'};
+ const confirmed=decision.action==='confirm';
+ await trx.updateTable('crmAccountSales').set({status:confirmed?'confirmed':'rejected',decidedByEmail:actorEmail,decidedAt:sql`now()`,rejectReason:decision.reason}).where('id','=',sale.id).execute();
+ if(confirmed){
+  if(notifyConfirm&&sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
+   title:`Se confirmó tu venta de ${account.nombre}`,body:`${businessCode(account.id)} ${target==='client'?'pagó en Hospeda y ya es Cliente':'está En prueba en Hospeda'}.`});
+  return {...base,outcome:'confirmed'};
+ }
+ await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:['sold_followup'],result:SALE_REJECTED_TASK_RESULT});
+ if(sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
+  title:`La venta de ${account.nombre} no se confirmó`,body:`Motivo: ${sentence({text:decision.reason!})}`});
+ return {...base,outcome:'rejected'};
 }

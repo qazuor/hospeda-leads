@@ -67,7 +67,7 @@ export function dueDateForChoice({choice,today}:{choice:NextChoice;today:string}
 const noAnswerTitles:Readonly<Record<CommunicationHow,string>>={call:'Volver a llamar',whatsapp:'Volver a escribir',instagram:'Volver a escribir por Instagram',in_person:'Volver a pasar',other:'Volver a contactar'};
 
 /** Title and kind of the task an outcome creates (before choosing the date). Every outcome creates one unless step 3 says «Nunca». */
-export function taskForOutcome({outcome,how}:{outcome:CommunicationOutcome;how:CommunicationHow}):{title:string;kind:Exclude<CrmTaskKind,'manual'>} {
+export function taskForOutcome({outcome,how}:{outcome:CommunicationOutcome;how:CommunicationHow}):{title:string;kind:Exclude<CrmTaskKind,'manual'|'trial_ended'>} {
  switch(outcome){
   case 'no_answer':return {title:noAnswerTitles[how],kind:'next_contact'};
   case 'talked':return {title:'Volver a contactar',kind:'next_contact'};
@@ -110,10 +110,10 @@ export function resolveNextStep({outcome,next,today}:{outcome:CommunicationOutco
 export type CommunicationPlan={
  previousStatus:BusinessStatus;status:BusinessStatus;statusChanged:boolean;
  verify:boolean;noAnswerStreak:number;
- task:{title:string;kind:Exclude<CrmTaskKind,'manual'>;dueDate:string}|null;
+ task:{title:string;kind:Exclude<CrmTaskKind,'manual'|'trial_ended'>;dueDate:string}|null;
  createSale:boolean;
  /** Pending automatic task kinds of the business, assigned to the responsible, that close as done with `RESOLVED_ON_REGISTER`. */
- closeKinds:readonly ('next_contact'|'retake')[];
+ closeKinds:readonly ('next_contact'|'retake'|'trial_ended')[];
 };
 
 /**
@@ -130,7 +130,7 @@ export function planCommunication({status,outcome,how,next,verified,noAnswerStre
   previousStatus:status,status:transition.status,statusChanged:transition.changed,
   verify:!verified&&outcomeVerifies({outcome}),noAnswerStreak:nextNoAnswerStreak({streak:noAnswerStreak,outcome}),
   // Owner decision N6: «Vendido» keeps the pending tasks while the sale waits for the admin; confirming it cancels them (`decideSale`).
-  task,createSale:outcome==='sold',closeKinds:outcome==='sold'?[]:['next_contact','retake'],
+  task,createSale:outcome==='sold',closeKinds:outcome==='sold'?[]:['next_contact','retake','trial_ended'],
  }};
 }
 

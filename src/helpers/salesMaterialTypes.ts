@@ -112,3 +112,5 @@ export function mimeForFile({fileName,type}:{fileName:string;type:string}):Sales
  if(own?.includes(ext))return type as SalesMaterialMime;
  return SALES_MATERIAL_MIMES.find(mime=>(SALES_MATERIAL_TYPES[mime] as readonly string[]).includes(ext))??null;
 }
+/** Spec 114: images are the only versions that carry a perceptual hash (the declared types are jpeg, png, webp and gif). */
+export const isImageMime=({mimeType}:{mimeType:string|null|undefined}):boolean=>/^image\//i.test(mimeType??'');

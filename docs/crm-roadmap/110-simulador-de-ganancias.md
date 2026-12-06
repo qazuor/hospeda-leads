@@ -47,7 +47,7 @@ Tarifas mensuales en ARS (consultadas el 20/11/2026):
 - **Calendario.** Alta en el mes M. Prueba gratis de 30 días. El pago n del cliente se ubica en el mes M + n (estimado).
 - **Venta inicial.** 100% de una mensualidad en dos tramos del 50%: con el pago 1 y con el pago 2, sobre los clientes que hacen cada pago.
 - **Bono por continuidad.** Una vez, 30% de la mensualidad de los clientes que llegan al pago 6. Sin complemento.
-- **Bono por cantidad.** Por tanda (mes de alta), no acumulativo, el mayor tramo cumplido según los clientes distintos de esa tanda que llegan al pago 3: 10 → 50.000; 25 → 100.000; 40 → 180.000; 60 → 300.000. Se cobra en el mes del pago 3. Cada tanda se evalúa por separado.
+- **Bono por cantidad.** Por tanda (mes de alta), no acumulativo, el mayor tramo cumplido según los clientes distintos de esa tanda que hicieron el pago 1, aunque después dejen de pagar (spec 113 P3, reemplaza «llegan al pago 3»): 10 → 50.000; 25 → 100.000; 40 → 180.000; 60 → 300.000. Se cobra en el mes del pago 3. Cada tanda se evalúa por separado. Redondeo como el motor real (spec 113): pago 1 a peso mitad hacia arriba, pago 2 el resto de la mensualidad.
 - **Ficha completa.** Una mensualidad del plan del cliente, con el pago 1. Solo clientes que hacen el pago 1 (D4).
 - **Complemento recurrente.** Una mensualidad del complemento por unidad, en el mes del pago N del plan (por defecto N = 5, 10.000).
 - **Suba de plan.** Una mensualidad del plan nuevo por unidad, en el mes del pago N (por defecto N = 9; ejemplo: Básico → Profesional de Alojamiento = 35.000).
@@ -69,7 +69,7 @@ Tarifas mensuales en ARS (consultadas el 20/11/2026):
 
 - Total estimado del período y total por concepto.
 - Calendario mensual: mes, total y desglose (pago 1, pago 2, fichas, bono por cantidad, complementos, continuidad, subas) con la tanda de origen. Meses sin cobro omitidos.
-- Por tanda: clientes al pago 3 y tramo alcanzado (o cuántos faltan para el siguiente).
+- Por tanda: clientes que hicieron el pago 1 y tramo alcanzado (o cuántos faltan para el siguiente).
 - Aviso fijo: montos estimados, fechas estimadas, dependen de pagos efectivos.
 - Sin scroll horizontal en laptop ni en celular.
 

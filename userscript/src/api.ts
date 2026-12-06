@@ -1,4 +1,5 @@
 import { USERSCRIPT_VERSION } from "./version";
+import type { CopyUpload } from "./imageCopy";
 
 export type AttachMetadata={eligible:boolean;reason:string|null;fileName:string|null;mimeType:string|null;byteSize:number|null;kind:"document"|"image"|null};
 export type Media="document"|"image"|"video"|"audio"|null;
@@ -87,7 +88,8 @@ export const prepareTemplate=(base:string,token:string,payload:WhatsappPrepare)=
 export const dispatchTemplate=(base:string,token:string,payload:{id:string;revision:number})=>request(`${base}/_api/userscript/dispatch`,token,"POST",payload);
 export const markTemplateNotSent=(base:string,token:string,id:string)=>request(`${base}/_api/userscript/outcome`,token,"POST",{id,event:"manual_not_sent"});
 /** An active deliverable sales material the seller can add to a WhatsApp or Instagram draft. */
-export type ScriptMaterial={id:string;title:string;categories:string[];format:string;formatLabel:string;otherVertical?:boolean};
+/** `version`, `fileName` and `dhash` (spec 114 §6.4) describe the current version; a CRM older than phase 2 leaves them out. */
+export type ScriptMaterial={id:string;title:string;categories:string[];format:string;formatLabel:string;otherVertical?:boolean;version?:number;fileName?:string|null;dhash?:string|null};
 export type MaterialsResponse={materials:ScriptMaterial[];blocked:string|null;truncated?:boolean};
 /** The CRM searches title and description (accent-insensitive) and caps the list, so a search always reaches every material. */
 export const fetchMaterials=(base:string,token:string,accountId:string,search='',channel:"whatsapp"|"instagram"="whatsapp")=>request<MaterialsResponse>(`${base}/_api/userscript/materials?${new URLSearchParams({accountId,...(search.trim()?{search:search.trim()}:{}),...(channel==="instagram"?{channel}:{})})}`,token);
@@ -117,3 +119,53 @@ export const prepareInstagramTemplate=(base:string,token:string,payload:Instagra
 export type DispatchResult={messageId:string;status:string;alreadyConfirmed?:boolean};
 /** «Registrar comunicación» (spec 111): the business page in the CRM opens the dialog with WhatsApp already chosen. */
 export const registerCommunicationUrl=(match:{url:string}):string=>{const url=new URL(match.url);url.searchParams.set("register","whatsapp");return url.toString();};
+
+/** Spec 114 §7.2: why `transcribe` did not return text (the server's `TranscriptionFailure`). */
+export type TranscribeFailure="disabled"|"too_large"|"unsupported"|"rate_limited"|"provider_busy"|"provider_error"|"timeout"|"empty";
+export type TranscribeResponse={ok:true;text:string;transcriptionId:string}|{ok:false;reason:TranscribeFailure};
+const TRANSCRIBE_REASONS:readonly string[]=["disabled","too_large","unsupported","rate_limited","provider_busy","provider_error","timeout","empty"];
+/**
+ * Uploads one voice note (multipart, never JSON) and returns the CRM's typed answer. A provider failure is a normal `{ok:false,reason}` result
+ * (the audio then registers as the placeholder); only auth, permission and connection problems reject with an ApiError. No automatic retry.
+ */
+export function transcribeAudio(base:string,token:string,payload:{accountId:string;externalId:string;durationSeconds?:number|null;audio:Blob}):Promise<TranscribeResponse>{
+ if(!requestAllowed())return Promise.reject(new ApiError("El script está apagado para esta cuenta.",409));
+ return new Promise((resolve,reject)=>{
+  const form=new FormData();form.set("accountId",payload.accountId);form.set("externalId",payload.externalId);
+  if(payload.durationSeconds!=null)form.set("durationSeconds",String(Math.round(payload.durationSeconds)));
+  form.set("file",payload.audio,"voice.ogg");
+  GM_xmlhttpRequest({method:"POST",url:`${base}/_api/userscript/transcribe`,headers:{Authorization:`Bearer ${token}`,"X-Hospeda-Userscript-Version":USERSCRIPT_VERSION},data:form,timeout:90_000,responseType:"json",
+   onload:response=>{
+    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {ok?:boolean;text?:string;transcriptionId?:string;reason?:string;error?:string};
+    if(body.ok===true&&typeof body.text==="string"&&typeof body.transcriptionId==="string"){resolve({ok:true,text:body.text,transcriptionId:body.transcriptionId});return;}
+    if(body.ok===false&&typeof body.reason==="string"&&TRANSCRIBE_REASONS.includes(body.reason)){resolve({ok:false,reason:body.reason as TranscribeFailure});return;}
+    // An older CRM has no such route: transcription is simply not available there (the audio registers as the placeholder).
+    if(response.status===404){resolve({ok:false,reason:"disabled"});return;}
+    const fallback=response.status===401?"Token inválido o revocado. Configurá uno nuevo desde el menú del script.":response.status===426?"Actualizá el script desde el menú de Tampermonkey.":response.status===403?"No tenés permiso para ver este negocio.":response.status>=500?"El CRM no está disponible. Probá de nuevo en unos minutos.":"No se pudo transcribir el audio.";
+    reject(new ApiError(body.error||fallback,response.status));
+   },onerror:()=>reject(new ApiError("No se pudo conectar con el CRM.",0)),ontimeout:()=>reject(new ApiError("La transcripción tardó demasiado. Podés reintentar.",0))});
+ });
+}
+
+/**
+ * Spec 114 §7.3: uploads the compressed copy of an image through the CRM (multipart; the R2 bucket is not reachable from WhatsApp Web). A refusal
+ * the seller cannot fix by retrying is a typed result; an older CRM without the route (404) is `unavailable` and degrades quietly. No automatic retry.
+ */
+export function uploadMediaCopy(base:string,token:string,payload:{accountId:string;externalId:string;image:Blob}):Promise<CopyUpload>{
+ if(!requestAllowed())return Promise.reject(new ApiError("El script está apagado para esta cuenta.",409));
+ return new Promise((resolve,reject)=>{
+  const form=new FormData();form.set("accountId",payload.accountId);form.set("externalId",payload.externalId);form.set("file",payload.image,"image.jpg");
+  GM_xmlhttpRequest({method:"POST",url:`${base}/_api/userscript/media_upload`,headers:{Authorization:`Bearer ${token}`,"X-Hospeda-Userscript-Version":USERSCRIPT_VERSION},data:form,timeout:60_000,responseType:"json",
+   onload:response=>{
+    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {uploadId?:string;reason?:string;error?:string};
+    if(response.status>=200&&response.status<300&&typeof body.uploadId==="string"){resolve({ok:true,uploadId:body.uploadId});return;}
+    if(response.status===404){resolve({ok:false,reason:"unavailable"});return;}
+    // Only this route's own 413 says `too_large`; the global body limit of an older CRM answers 413 without a reason and means «no such route».
+    if(response.status===413){resolve({ok:false,reason:body.reason==="too_large"?"too_large":"unavailable"});return;}
+    if(response.status===415){resolve({ok:false,reason:"unsupported"});return;}
+    if(response.status===429){resolve({ok:false,reason:body.reason==="busy"?"busy":"rate_limited"});return;}
+    const fallback=response.status===401?"Token inválido o revocado. Configurá uno nuevo desde el menú del script.":response.status===426?"Actualizá el script desde el menú de Tampermonkey.":response.status===403?"No tenés permiso para ver este negocio.":response.status>=500?"El CRM no está disponible. Podés reintentar.":"No se pudo subir la copia.";
+    reject(new ApiError(body.error||fallback,response.status));
+   },onerror:()=>reject(new ApiError("No se pudo conectar con el CRM.",0)),ontimeout:()=>reject(new ApiError("La subida tardó demasiado. Podés reintentar.",0))});
+ });
+}

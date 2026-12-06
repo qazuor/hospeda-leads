@@ -183,6 +183,11 @@ jobs:
         run: npm run test:inbound
         env:
           CRM_TEST_DATABASE: "1"
+      - name: WhatsApp message media integration tests
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:message-media
+        env:
+          CRM_TEST_DATABASE: "1"
       - name: Instagram webhook integration tests
         if: steps.filter.outputs.code == 'true'
         run: npm run test:instagram
@@ -221,6 +226,26 @@ jobs:
       - name: Spec 111 business workflow integration tests
         if: steps.filter.outputs.code == 'true'
         run: npm run test:register-communication && npm run test:business-status && npm run test:business-similar && npm run test:business-requests && npm run test:admin-review && npm run test:notices
+        env:
+          CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda event reception and projections
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda
+        env:
+          CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda client linking and automatic transitions
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda-linking
+        env:
+          CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda real seller earnings
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda-earnings
+        env:
+          CRM_TEST_DATABASE: "1"
+      - name: Spec 113 Hospeda catalog and seller payouts
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:hospeda-catalog-payouts
         env:
           CRM_TEST_DATABASE: "1"
       - name: Business list team defaults and permissions

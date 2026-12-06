@@ -4,6 +4,7 @@ import {SENT_MESSAGE_STATUSES} from './businessContactSummary';
 import {isBusinessStatus,type CommunicationHow,type CommunicationOutcome} from './businessStatus';
 import type {TimelineFilter,TimelineItem,TimelineStatusOrigin} from '../endpoints/business_timeline_GET.schema';
 import {changedBusinessDataFields} from './businessDataFields';
+import {messageMediaFrom,messageMediaJsonSql} from './messageMediaRead';
 
 /**
  * Spec 111 (D12, §Ficha → Historia): one date-ordered timeline of a business (and the businesses merged into it). Incoming and outgoing
@@ -19,7 +20,7 @@ const filterKinds:Readonly<Record<Exclude<TimelineFilter,'all'>,readonly string[
 /** Journal origin + actor role → the origin shown on screen. `system` changes by an admin read as the admin's. */
 export function statusOrigin({origin,actorRole}:{origin:string|null|undefined;actorRole:string|null|undefined}):TimelineStatusOrigin {
  if(origin==='communication')return 'automatic';
- if(origin==='sale_confirmed'||origin==='sale_rejected')return origin;
+ if(origin==='sale_confirmed'||origin==='sale_rejected'||origin==='hospeda')return origin;
  if(origin==='manual')return actorRole==='admin'?'admin':'seller';
  return actorRole==='admin'?'admin':'automatic';
 }
@@ -42,12 +43,12 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  const sent=sql.join(SENT_MESSAGE_STATUSES.map(status=>sql`${status}`));
  const events=sql`WITH events AS (
   SELECT 'inbound:'||i.id::text AS key,CASE WHEN i.is_outgoing THEN 'outbound' ELSE 'inbound' END AS kind,i.received_at AS at,i.captured_by_email AS actor_email,
-   jsonb_build_object('channel',CASE WHEN i.channel='social' THEN 'instagram' ELSE i.channel END,'text',left(i.text_body,2000),'subject',nullif(i.subject,''),'fromName',coalesce(nullif(i.from_name,''),i.from_address)) AS data
+   jsonb_build_object('channel',CASE WHEN i.channel='social' THEN 'instagram' ELSE i.channel END,'text',left(i.text_body,2000),'subject',nullif(i.subject,''),'fromName',coalesce(nullif(i.from_name,''),i.from_address),'media',${messageMediaJsonSql({direction:'in',owner:'i.id'})}) AS data
   FROM crm_inbound_messages i WHERE ${inFamily('i.account_id',family)} AND i.status NOT IN ('dismissed','voided','unmatched') AND i.is_automatic=false
   UNION ALL
   SELECT 'message:'||m.id::text,'outbound',coalesce(m.completed_at,m.created_at),coalesce(m.last_actor_email,m.owner_email),
    jsonb_build_object('channel',CASE WHEN m.channel='social' AND m.destination_detail='instagram' THEN 'instagram' WHEN m.channel IN ('whatsapp','email','call') THEN m.channel ELSE 'other' END,
-    'text',left(coalesce(m.text_body,nullif(m.body,''),m.template_snapshot->>'finalBody',''),2000),'subject',nullif(m.subject,''))
+    'text',left(coalesce(m.text_body,nullif(m.body,''),m.template_snapshot->>'finalBody',''),2000),'subject',nullif(m.subject,''),'media',${messageMediaJsonSql({direction:'out',owner:'m.id'})})
   FROM crm_messages m WHERE ${inFamily('m.account_id',family)} AND m.status IN (${sent})
   UNION ALL
   -- Smoke 3 C11: a channel opened from the CRM is an attempt, never a contact (the send was not confirmed).
@@ -96,6 +97,10 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
   FROM crm_tasks t WHERE ${inFamily('t.account_id',family)} AND t.status='cancelled' AND t.deleted_at IS NULL
    ${viewer.role==='admin'?sql``:sql`AND (t.origin='automatic' OR lower(t.assigned_user_email)=lower(${viewer.email}))`}
   UNION ALL
+  -- Spec 113: Hospeda link decisions (who the sale counts for) are admin-only.
+  SELECT 'journal:'||j.id::text,'hospeda_link',j.created_at,j.actor_email,jsonb_build_object('summary',j.metadata->>'summary')
+  FROM crm_commercial_journal j WHERE ${inFamily('j.account_id',family)} AND j.action='hospeda_link_decided' AND ${viewer.role==='admin'?sql`true`:sql`false`}
+  UNION ALL
   SELECT 'postponed:'||p.id::text,'task_postponed',p.created_at,p.actor_email,jsonb_build_object('taskId',p.task_id::text,'title',t.title,'fromDate',p.from_date::text,'toDate',p.to_date::text,'reasonCode',p.reason_code,'reasonText',p.reason_text)
   FROM crm_task_postponements p JOIN crm_tasks t ON t.id=p.task_id WHERE ${inFamily('p.account_id',family)}
  )`;
@@ -111,8 +116,8 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  const toItem=(row:Row):TimelineItem|null=>{
   const base={id:row.key,at:row.at},d=row.data,viaAssistant=d.via==='mcp';
   switch(row.kind){
-   case 'inbound':return {...base,kind:'inbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),fromName:text(d.fromName)};
-   case 'outbound':return {...base,kind:'outbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),actorName:visibleName(row.actorEmail)};
+   case 'inbound':return {...base,kind:'inbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),fromName:text(d.fromName),media:messageMediaFrom({value:d.media})};
+   case 'outbound':return {...base,kind:'outbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),actorName:visibleName(row.actorEmail),media:messageMediaFrom({value:d.media})};
    case 'communication':return {...base,kind:'communication',how:d.how as CommunicationHow,outcome:d.outcome as CommunicationOutcome,note:text(d.note),actorName:visibleName(row.actorEmail),byAdmin:byAdmin(row.actorEmail)};
    case 'note':return {...base,kind:'note',noteId:text(d.noteId)??'',body:text(d.body)??'',authorName:visibleName(row.actorEmail),byAdmin:byAdmin(row.actorEmail),canDelete:viewer.role==='admin'||row.actorEmail===viewer.email};
    case 'status_change':{
@@ -132,6 +137,7 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
    case 'task_cancelled':return {...base,kind:'task_cancelled',taskId:text(d.taskId)??'',title:text(d.title)??'',reason:text(d.reason)};
    case 'channel_opened':return {...base,kind:'channel_opened',channel:text(d.channel)??'whatsapp',actorName:visibleName(row.actorEmail)};
    case 'task_created':return {...base,kind:'task_created',taskId:text(d.taskId)??'',title:text(d.title)??'',dueDate:text(d.dueDate)??'',taskKind:text(d.taskKind)??'manual'};
+   case 'hospeda_link':return viewer.role==='admin'?{...base,kind:'hospeda_link',summary:text(d.summary)??'',actorName:visibleName(row.actorEmail)}:null;
    case 'task_postponed':return {...base,kind:'task_postponed',taskId:text(d.taskId)??'',title:text(d.title)??'',fromDate:text(d.fromDate)??'',toDate:text(d.toDate)??'',reasonCode:text(d.reasonCode)??'other',reasonText:text(d.reasonText)};
    default:return null;
   }

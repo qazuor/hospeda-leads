@@ -1,3 +1,89 @@
+## Ficha de negocio — atajos «Cargar tarea» y «Cambiar responsable» — 06/12/2026
+
+En PR a `staging`, nada en `main`. Pedido del propietario: cambiar el responsable estaba escondido en «Editar».
+
+- Header de la ficha (escritorio): botón «Cargar tarea» junto a «Agregar nota»; abre el mismo diálogo que «Nueva tarea» del panel Tareas. Deshabilitado con motivo si el negocio no es propio. En celular sigue en la pestaña Tareas.
+- Admin: «Cambiar responsable» en «Más acciones» y botón «Cambiar» en la tarjeta Responsable (escritorio y celular). Diálogo propio que guarda solo el responsable vía `account_save`; el servidor ya valida el rol, mueve los negocios vinculados y las tareas pendientes. «Editar» conserva el campo.
+- Validación: typecheck y `vitest run src/components/business` (101 tests, 5 nuevos).
+
+## Spec 114 — media de WhatsApp en el historial — 06/12/2026
+
+Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
+
+- **#417:** spec.
+- **#418, fase 1 (datos):** migración 084 (`crm_message_media`, `crm_message_media_uploads`, `crm_message_transcriptions`, `crm_sales_material_versions.dhash`), dHash puro, selección automática `pickMaterial`, `mediaInfo` tolerante en el registro del script, anular un auto-registro borra su media, la fusión de negocios mueve la media. Suite `test:message-media` en CI.
+- **Fase 2 (material del vendedor):**
+  - dHash al subir una imagen de material y botón de admin «Calcular huellas» para las existentes (lotes de 10 URL firmadas).
+  - Tarjeta del material en la ficha y la Bandeja, con «Elegir / Cambiar / Quitar material» (`POST /_api/message_media/material`: escritura sobre el negocio, revisión con 409, auditoría «Material de un mensaje»).
+  - Script: nombre del PDF, duración del audio (slider), álbum como «[álbum: N fotos]» sin material (D7), emoji y stickers ya no son imagen, citas ignoradas. La vista previa calcula la coincidencia con el mismo `pickMaterial` (el listado de materiales trae nombre de archivo y dHash) y ofrece «Cambiar». Versión del script sin subir (2.1.0 se publica en la fase 5).
+  - CORS del bucket R2 de producción verificado: GET desde `crm.hospeda.com.ar` ya permitido.
+- **Fase 3 (audio):**
+  - `transcription.ts` (OpenAI `gpt-transcribe`, fetch nativo, 60 s) y `POST /_api/userscript/transcribe` (multipart ≤ 25 MB, lectura del negocio alcanza, 60 por hora y 2 en curso por usuario reservados antes de llamar al proveedor; migración 085 con `status` pending/succeeded/failed; solo un intento `succeeded` es prueba en el registro).
+  - Script: captura el `blob:` de la nota de voz reproducida (WhatsApp usa un `Audio` fuera del DOM), transcribe en la vista previa con cola de 2, guarda el resultado aunque se cierre la vista previa, «Reintentar» manual.
+  - Historial: «🎤 Audio 0:12 · transcripto».
+  - Variables `OPENAI_API_KEY` y `OPENAI_TRANSCRIBE_MODEL` (Coolify, todavía sin cargar).
+- **Fase 4 (copia de imágenes):**
+  - `POST /_api/userscript/media_upload`: la imagen pasa por el CRM (no PUT directo a R2: el CORS del bucket y el `@connect` del script solo permiten el CRM). JPEG ≤ 2 MB validado por firma, 120 por hora y 2 en curso por usuario (tope global 6), clave `message-media/<negocio>/<uuid>.jpg`. Migración 086: índice de la cuenta por hora.
+  - Barrido cada 6 h: borra de R2 las subidas vencidas (con 15 min de margen) y las descartadas por anulación.
+  - `GET /_api/message_media/view`: 302 a una URL firmada de 5 min, con lectura del negocio.
+  - Historial: miniatura y vista grande. Script: comprime (1280 px, calidad 0.8→0.5) solo las imágenes sin material, sube antes de registrar (cola de 2), «Reintentar» solo cuando puede servir; un CRM viejo se trata como «sin copia».
+  - Pruebas: `test:message-media`, `test-userscript`, `test-userscript-material-file`, `test-inbox`, `test-sales-material`, typecheck, build y los specs unitarios tocados.
+- **Fase 5 (cierre, sin el script 2.1.0):**
+  - Playwright `tests/browser/message-media.e2e.ts`: tarjeta de material, miniatura con vista grande, etiqueta del audio y «Cambiar material» con carga, error y reintento.
+  - Arreglo: el error al elegir material se mostraba detrás del modal del selector (en la tarjeta y en el redactor). Ahora `SalesMaterialPicker` recibe `error` y lo muestra adentro.
+  - Docs: artículo «Fotos, documentos y audios del chat» en la guía, decisiones D1–D7 en `decisiones.md`. Las variables ya estaban en `COOLIFY_DEPLOY.md`.
+  - El script 2.1.0 (versión y notas) va en un PR aparte que se mergea después de la prueba manual en WhatsApp real: subir `USERSCRIPT_VERSION` hace que el CRM desplegado les pida actualizar a todos los vendedores.
+
+## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
+
+Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
+
+- **#407:** specs.
+- **#408, recepción:**
+  - Migración 079: bandeja `hospeda_events`, proyecciones de usuarios, fichas, clientes, pagos y vínculos, y el estado «En prueba».
+  - Webhook firmado `POST /_api/integrations/hospeda/events` y pull de recuperación cada 5 min.
+  - Procesador ordenado por sujeto, con guardas por `occurred_at`.
+  - Diagnóstico del admin, con reprocesar y saltear.
+- **#409, vínculos:**
+  - Sugerencias de vínculo y la pantalla `/admin/hospeda` («Clientes de Hospeda»).
+  - Confirmar el vínculo con atribución (solo vendedores activos, P11), base y ficha completa.
+  - Estado del negocio derivado de todos sus vínculos: cliente > en prueba > interesado; nunca baja de Cliente.
+  - Transiciones en vivo con origen `hospeda` y tarea `trial_ended`.
+  - Pruebas vencidas hace más de 30 días: sin cambio de estado (P10).
+  - `resolveSaleFromHospedaLink` para la venta pendiente.
+  - Migración 080: `process_note`.
+- **#410, ganancias:**
+  - Migración 081: libro `seller_earnings` append-only.
+  - Motor puro `earningsReal.ts`, con un reconciliador que solo escribe diferencias.
+  - Pestañas «Para decidir» (devoluciones, complementos, subas y vueltas) y «Ganancias» con «Recalcular».
+  - «Mis ganancias» en `/earnings/mine`.
+  - Simulador alineado con las reglas reales: redondeo y bono por cantidad según P3.
+- **#411, catálogo y pagos:**
+  - Migración 082: catálogo de Hospeda con ETag (cada 6 h y ante `catalog.changed`), usado por el simulador y la guía, con respaldo de precios fijos.
+  - `seller_payouts`: el admin anota y anula pagos; el saldo cuenta lo ganado hasta el mes actual menos los pagos no anulados.
+  - Arreglo de la prueba inestable `test:hospeda-linking`: colisión de `seq` entre suites.
+- **#413, contracargo revertido (P15):**
+  - Evento nuevo `payment.chargeback_reversed`.
+  - Migración 083: `hospeda_chargeback_reversals`.
+  - Si el admin había descontado el contracargo, el descuento se anula solo con renglones compensatorios; si estaba sin decidir, sale de «Para decidir»; nunca es una decisión nueva.
+  - El procesador reintenta solo si falta el crédito o el contracargo; duplicados y diferencias terminan con una nota sin trabar al cliente.
+- **#414:** `subscription.plan_changed.direction` es texto abierto (`upgrade`, `downgrade`, `cycle_change`, `plan_migration`); solo `upgrade` abre «¿Lo provocó el vendedor?».
+- **#415:** devoluciones y contracargos de pagos sin período acreditado (`creditId`, `subscriptionId`, `chainId` y `sequence` nulos): se guardan sin efecto.
+- **Coordinación con Hospeda (HOS-2780, sesión «contrato-crm»):** los 18 ejemplos de `docs/examples` (todos los eventos v1 y el catálogo) validan contra `hospedaContract.ts` sin diferencias. Hospeda tiene mergeados en su staging el outbox (#4941) y los traductores no-billing (#4944); faltan billing (PR 3), entrega, feed y clientes (PR 4) y admin y carga histórica (PR 5).
+- **Decisión del propietario (05/12):** un usuario de Hospeda sin negocio en el CRM no se crea solo; el admin lo crea al confirmar con «No está en el CRM». Quien solo se registra o carga la ficha, sin prueba ni pago, no aparece en «Clientes de Hospeda».
+
+**Validación:**
+- Typecheck, build y Vitest de los archivos tocados.
+- Suites nuevas `test:hospeda`, `test:hospeda-linking`, `test:hospeda-earnings` y `test:hospeda-catalog-payouts` en CI, más las suites afectadas (`test:commercial`, `test:analytics`, `test-mcp`, `test:notices`) en PostgreSQL descartable.
+- CI verde en el head exacto de cada PR.
+- Revisión independiente en cada entrega, y dos con sondas numéricas sobre el motor de ganancias.
+
+**No se corrió:** suite unitaria completa local, navegador local y smoke manual de las pantallas nuevas.
+
+**Apagado por defecto:**
+- sin `HOSPEDA_INTEGRATION_ENABLED=1` y sus credenciales no se recibe nada;
+- sin `HOSPEDA_EARNINGS_START_DATE` no se generan ganancias.
+
 ## Spec 112 — MCP de escritura para administradores — 03/12/2026
 
 Ramificada en cinco PR a `staging`. Mergeados: #400 (spec), #401 (bloque A, dominio: `editAccount` y `saveContact` exportados, `via` en el journal), #402 (bloque B, scope `crm.write`, flag `CRM_MCP_WRITE_ENABLED`, el refresh con flag apagado quita `crm.write`, el consentimiento rechaza `crm.write` si el flag se apagó, línea «Escritura» en Configuración → ChatGPT) y #403 (bloque D, Historia «vía asistente»). En revisión: #404 (bloque C, las cuatro herramientas de escritura). Este PR (bloque E) documenta todo en `docs/crm-mcp.md`, `.env.example` y `docs/decisiones.md`; describe el comportamiento del #404, que todavía no está mergeado.

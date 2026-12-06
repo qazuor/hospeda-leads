@@ -223,7 +223,7 @@ export interface CrmAccounts {
   commercialStatus: Generated<"prospect" | "client">;
   clientSince: Timestamp | null;
   /** Spec 111 (migration 068): the only source of truth; is_client/commercial_status/client_since follow it by trigger. */
-  status: Generated<"new" | "contacted" | "interested" | "sold_pending" | "client" | "not_interested">;
+  status: Generated<"new" | "contacted" | "interested" | "sold_pending" | "trial" | "client" | "not_interested">;
   isClient: Generated<boolean>;
   referredToLeandro: Generated<boolean>;
   referredOriginalOwnerEmail: string | null;
@@ -261,7 +261,7 @@ export interface CrmCommercialJournal {
   createdAt: Generated<Timestamp>;
 }
 export interface CrmWorkTypes { id:string; name:string; agenda:Generated<boolean>; active:Generated<boolean>; }
-export type CrmTaskKind = "manual" | "next_contact" | "retake" | "sold_followup";
+export type CrmTaskKind = "manual" | "next_contact" | "retake" | "sold_followup" | "trial_ended";
 export type CrmTaskOrigin = "self" | "admin" | "automatic";
 export type CommunicationHowValue = "in_person" | "call" | "whatsapp" | "instagram" | "other";
 export type CommunicationOutcomeValue = "no_answer" | "talked" | "interested" | "not_interested" | "sold";
@@ -333,12 +333,103 @@ export interface CrmAccountReports {
  id:Generated<Int8>; accountId:Int8; reporterEmail:string; kind:Generated<"not_exists">; note:string|null;
  status:Generated<"pending"|"archived"|"trashed"|"dismissed">; decidedByEmail:string|null; decidedAt:Timestamp|null; createdAt:Generated<Timestamp>;
 }
-export type CrmNoticeKind = "business_replied" | "task_assigned" | "tasks_today" | "task_overdue" | "sale_decided" | "request_decided" | "business_assigned" | "referral_changed";
+export type CrmNoticeKind = "business_replied" | "task_assigned" | "tasks_today" | "task_overdue" | "sale_decided" | "request_decided" | "business_assigned" | "referral_changed" | "hospeda_link_decided" | "payout_recorded";
 export interface CrmNotices {
  id:Generated<Int8>; userEmail:string; kind:CrmNoticeKind; accountId:Int8|null; title:string; body:Generated<string>;
  link:string|null; day:ColumnType<Date,string,string>|null; readAt:Timestamp|null; createdAt:Generated<Timestamp>;
 }
+/** Spec 113 (migration 079): Hospeda events as received (push or pull); processed in seq order per subject (user + vertical). */
+export interface HospedaEvents {
+ eventId:string; seq:Int8; type:string; version:number; occurredAt:Timestamp; emittedAt:Timestamp|null; historical:Generated<boolean>;
+ naturalKey:string|null; subjectUserId:string|null; subjectVertical:string|null; data:Generated<Json>; receivedVia:"push"|"pull";
+ receivedAt:Generated<Timestamp>; processedAt:Timestamp|null; processError:string|null; processNote:string|null; attempts:Generated<number>; nextAttemptAt:Timestamp|null;
+ skippedAt:Timestamp|null; skippedByEmail:string|null; skipReason:string|null;
+}
+/** Single row (`id` always true): pull cursor and health. */
+export interface HospedaSyncState { id:Generated<boolean>; lastSeq:Generated<Int8>; lastPullAt:Timestamp|null; lastSuccessAt:Timestamp|null; lastError:string|null; updatedAt:Generated<Timestamp>; }
+export interface HospedaUsers {
+ userId:string; email:string|null; displayName:string|null; firstName:string|null; lastName:string|null;
+ mobilePhone:string|null; whatsapp:string|null; workPhone:string|null; homePhone:string|null; city:string|null; region:string|null;
+ hospedaCreatedAt:Timestamp|null; closed:Generated<boolean>; closedAt:Timestamp|null; sourceOccurredAt:Timestamp; updatedAt:Generated<Timestamp>;
+}
+export interface HospedaListings {
+ listingId:string; vertical:string; ownerUserId:string; name:string|null; slug:string|null; publicUrl:string|null; city:string|null; destinationName:string|null;
+ email:string|null; phone:string|null; whatsapp:string|null; status:string; previousStatus:string|null; sourceOccurredAt:Timestamp; updatedAt:Generated<Timestamp>;
+}
+/** A Hospeda client is (user, vertical). */
+export interface HospedaClients {
+ userId:string; vertical:string; trialId:string|null; trialStatus:"active"|"expired"|"converted"|null; trialStartedAt:Timestamp|null; trialEndsAt:Timestamp|null;
+ trialEndedAt:Timestamp|null; trialOccurredAt:Timestamp|null; subscriptionId:string|null; chainId:string|null; subscriptionStatus:string|null; paymentMethod:string|null;
+ cancellationReason:string|null; serviceEndsAt:Timestamp|null; subscriptionOccurredAt:Timestamp|null; planId:string|null; planSlug:string|null; planName:string|null;
+ planVersionId:string|null; billingCycle:string|null; cycleMonths:number|null; listAmountMinor:Int8|null; monthlyListAmountMinor:Int8|null; currency:string|null;
+ planOccurredAt:Timestamp|null; firstPaymentAt:Timestamp|null; createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
+}
+/** One credited period (creditId). Rules use only rows with `releasedAt` null. */
+export interface HospedaPayments {
+ creditId:string; userId:string; vertical:string; paymentId:string|null; manualPaymentId:string|null; source:"card"|"manual"; subscriptionId:string; chainId:string;
+ subscriptionClass:"PRINCIPAL"|"COMPLEMENTO"; sequence:number; kind:"period"|"proration"; periodStart:Timestamp; periodEnd:Timestamp; creditedAt:Timestamp;
+ planId:string|null; planSlug:string|null; planName:string|null; planVersionId:string|null; billingCycle:string|null; cycleMonths:number|null;
+ listAmountMinor:Int8|null; monthlyListAmountMinor:Int8|null; addonInstanceId:string|null; chargedAmountMinor:Int8; currency:string; historical:Generated<boolean>;
+ releasedAt:Timestamp|null; releaseReason:"refund"|"reimputed"|"other"|null; refundedAmountMinor:Generated<Int8>; refundEventIds:Generated<string[]>;
+ createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
+}
+/** Hospeda client → CRM business. Never confirmed automatically (spec 113, I2). */
+export interface HospedaLinks {
+ id:Generated<Int8>; userId:string; vertical:string; accountId:Int8|null; status:Generated<"suggested"|"confirmed"|"dismissed">; candidates:Generated<Json>;
+ attribution:"seller"|"none"|null; sellerEmail:string|null; commissionBase:Generated<"list"|"charged">; fichaCompleta:Generated<boolean>;
+ decidedByEmail:string|null; decidedAt:Timestamp|null; note:string|null; version:Generated<number>; createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
+}
+export interface HospedaLinkMarks {
+ id:Generated<Int8>; linkId:Int8; kind:"complement"|"upgrade"|"return"; subjectKey:string; sellerCaused:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
+}
+export interface SellerEarnings {
+ id:Generated<Int8>; sellerEmail:string; accountId:Int8|null; userId:string|null; vertical:string|null;
+ concept:"payment1"|"payment2"|"ficha"|"quantity"|"complement"|"continuity"|"upgrade"|"clawback"; amount:number; earnedMonth:string; sourceKey:string;
+ batchMonth:string|null; retroactive:Generated<boolean>; createdAt:Generated<Timestamp>;
+}
+export interface HospedaRefundDecisions {
+ id:Generated<Int8>; linkId:Int8; refundKey:string; eventId:string; discount:boolean; decidedByEmail:string|null; decidedAt:Generated<Timestamp>; note:string|null;
+}
+/** Spec 113 P15: a chargeback Hospeda won, recorded against the chargeback refund event it reverses. */
+export interface HospedaChargebackReversals { refundEventId:string; reversalEventId:string; creditId:string; reversedAt:Timestamp; createdAt:Generated<Timestamp>; }
+/** Spec 113 phase 2b: latest valid Hospeda catalog (one row). */
+export interface HospedaCatalog { id:Generated<boolean>; catalog:Json; etag:string|null; fetchedAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>; }
+/** Spec 113 phase 2b: payouts to sellers; never deleted, voided with a reason. */
+export interface SellerPayouts {
+ id:Generated<Int8>; sellerEmail:string; paidOn:Timestamp; amount:number; note:string|null; createdByEmail:string|null; createdAt:Generated<Timestamp>;
+ voidedAt:Timestamp|null; voidedByEmail:string|null; voidReason:string|null;
+}
+/** Spec 114: one row per WhatsApp message that carried a file (exactly one of inboundMessageId / messageId). */
+export interface CrmMessageMedia {
+ id:string; inboundMessageId:string|null; messageId:string|null; accountId:Int8; kind:"image"|"document"|"video"|"audio"; fileName:string|null;
+ durationSeconds:number|null; transcribed:Generated<boolean>; dhash:string|null; materialId:string|null; materialVersion:number|null;
+ matchSource:"share"|"file_name"|"dhash"|"manual"|null; matchedByEmail:string|null; matchedAt:Timestamp|null;
+ copyObjectKey:string|null; copyMime:string|null; copyBytes:number|null; createdAt:Generated<Timestamp>; updatedAt:Generated<Timestamp>;
+}
+/** Spec 114: pending image copies uploaded by the script, confirmed by /register. */
+export interface CrmMessageMediaUploads {
+ id:string; objectKey:string; accountId:Int8; externalId:string; actorEmail:string; mime:"image/jpeg"; bytes:number;
+ status:Generated<"pending"|"completed"|"discarded">; createdAt:Generated<Timestamp>; expiresAt:Timestamp;
+}
+/** Spec 114: one row per transcription attempt (rate limit, cost); only status 'succeeded' is proof of origin. Never the text or the audio. */
+export interface CrmMessageTranscriptions { id:string; userEmail:string; accountId:Int8; externalId:string; durationSeconds:number|null; status:Generated<'pending'|'succeeded'|'failed'>; createdAt:Generated<Timestamp>; }
 export interface DB {
+ crmMessageMedia:CrmMessageMedia;
+ crmMessageMediaUploads:CrmMessageMediaUploads;
+ crmMessageTranscriptions:CrmMessageTranscriptions;
+ hospedaEvents:HospedaEvents;
+ hospedaCatalog:HospedaCatalog;
+ sellerPayouts:SellerPayouts;
+ hospedaSyncState:HospedaSyncState;
+ hospedaUsers:HospedaUsers;
+ hospedaListings:HospedaListings;
+ hospedaClients:HospedaClients;
+ hospedaPayments:HospedaPayments;
+ hospedaLinks:HospedaLinks;
+ hospedaLinkMarks:HospedaLinkMarks;
+ sellerEarnings:SellerEarnings;
+ hospedaRefundDecisions:HospedaRefundDecisions;
+ hospedaChargebackReversals:HospedaChargebackReversals;
  crmAccountSales:CrmAccountSales;
  crmAccountNotes:CrmAccountNotes;
  crmBusinessRequests:CrmBusinessRequests;

@@ -75,10 +75,11 @@ export function BusinessDataPanel({ detail, actions, compact = false }: { detail
 }
 
 /** «Responsable» card: avatar, name and «Desde el {fecha}». Admins change it from «Editar». */
-export function ResponsibleCard({ detail, compact = false }: { detail: CommercialDetail; compact?: boolean }) {
+export function ResponsibleCard({ detail, compact = false, onChange }: { detail: CommercialDetail; compact?: boolean; /** Admin: opens «Cambiar responsable». */ onChange?: () => void }) {
   const name = detail.account.responsibleName;
+  const change = onChange && <Button size="sm" variant="ghost" onClick={onChange}>Cambiar</Button>;
   return <section className={compact ? styles.panelCompact : styles.card} aria-label="Responsable">
-    {!compact && <div className={styles.cardHead}><h2>Responsable</h2></div>}
+    {(!compact || change) && <div className={styles.cardHead}>{!compact && <h2>Responsable</h2>}<div className={styles.grow}/>{change}</div>}
     <div className={styles.responsible}><span className={styles.avatar} aria-hidden="true">{(name ?? '?').slice(0, 1).toUpperCase()}</span>
       <div><b>{name ?? (detail.account.responsibleIsAdmin ? 'El admin' : detail.account.hasResponsible ? 'Otro vendedor' : 'Sin responsable')}</b>{detail.account.assignedSince && <small>Desde el {formatDay(detail.account.assignedSince)}</small>}</div></div>
   </section>;

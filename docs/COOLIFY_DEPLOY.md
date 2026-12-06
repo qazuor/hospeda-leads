@@ -50,6 +50,8 @@ R2_ACCOUNT_ID=<Cloudflare account id>
 R2_ACCESS_KEY_ID=<R2 API token access key id, Object Read & Write on the material bucket only>
 R2_SECRET_ACCESS_KEY=<R2 API token secret access key>
 R2_BUCKET=<private bucket name, e.g. hospeda-crm-material>
+OPENAI_API_KEY=<optional, OpenAI key for transcribing WhatsApp voice notes; without it audios register as «[audio m:ss]»>
+OPENAI_TRANSCRIBE_MODEL=<optional, default gpt-transcribe>
 BREVO_WEBHOOK_TOKEN=<random secret, minimum 32 characters; the Brevo transactional webhook sends it as a Bearer token>
 BREVO_SMTP_HOST=<optional, default smtp-relay.brevo.com>
 INSTAGRAM_ACCOUNT_USERNAME=<Hospeda Instagram username, e.g. hospeda.com.ar>
@@ -65,11 +67,16 @@ DB_POOL_MAX=<optional, default 10>
 DB_STATEMENT_TIMEOUT_MS=<optional, default 30000>
 BUSINESS_IMPORT_TOKEN_SHA256=<optional: SHA-256 of the business import API token; without it the import API is disabled>
 BUSINESS_IMPORT_ACTOR_EMAIL=<optional, defaults to ADMIN_EMAIL>
+HOSPEDA_INTEGRATION_ENABLED=<optional: 1 turns the Hospeda integration on (spec 113); otherwise the webhook answers 503 and no pull runs>
+HOSPEDA_WEBHOOK_SECRET=<signing secret of the Hospeda integration client `crm`; push to https://crm.hospeda.com.ar/_api/integrations/hospeda/events>
+HOSPEDA_API_URL=<base URL of the Hospeda API, e.g. https://api.example.com; the pull reads /api/v1/integrations/events every 5 minutes and /api/v1/integrations/catalog (plans and prices) on start, every 6 hours and after catalog.changed>
+HOSPEDA_INTEGRATION_KEY=<API key of the Hospeda integration client `crm`, sent as x-hospeda-integration-key>
+HOSPEDA_EARNINGS_START_DATE=<YYYY-MM-DD (Argentina): first day whose credited payments generate seller earnings (spec 113 P2); unset = no earnings are generated or corrected>
 ```
 
 No versionar valores reales.
 
-Qué pasa cuando falta cada una, y los valores por defecto, está en el inventario de `docs/runbook-promocion-produccion.md` (sección 3.2). Solo `DATABASE_URL` y `JWT_SECRET` son obligatorias para arrancar; `PUBLIC_APP_URL` es de nivel «función» en el código pero en producción es efectivamente obligatoria (sin ella fallan los enlaces para compartir material y la recuperación de contraseña responde 503). No cargar `CRM_MCP_*`, `R2_ENDPOINT`, `CRM_TEST_DATABASE*`, `CRM_DEV_*`, `PERF_*`, `CRM_PERF_*` ni `CRM_STATE_PREFLIGHT*` en producción.
+Qué pasa cuando falta cada una, y los valores por defecto, está en el inventario de `docs/runbook-promocion-produccion.md` (sección 3.2). Solo `DATABASE_URL` y `JWT_SECRET` son obligatorias para arrancar; `PUBLIC_APP_URL` es de nivel «función» en el código pero en producción es efectivamente obligatoria (sin ella fallan los enlaces para compartir material y la recuperación de contraseña responde 503). No cargar `CRM_MCP_*`, `R2_ENDPOINT`, `OPENAI_BASE_URL` (solo pruebas), `CRM_TEST_DATABASE*`, `CRM_DEV_*`, `PERF_*`, `CRM_PERF_*` ni `CRM_STATE_PREFLIGHT*` en producción.
 
 **Confirmado por el propietario (30/10/2026):** producción usa `CRM_CLIENT_IP_HEADER=cf-connecting-ip` (el dominio pasa por el proxy de Cloudflare). El valor por defecto del código, si no se define, es `x-real-ip`. La plantilla de producción del repo está al día con este inventario.
 

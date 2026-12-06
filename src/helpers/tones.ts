@@ -9,7 +9,7 @@ export const toneHue = (tone: ToneName): ToneHue => tones[tone];
 /** CSS token suffix for the tone, suitable for --tone-<name>-soft and -ink. */
 export const toneToken = (tone: ToneName): string => tone;
 /** Tone of each business status label (spec 111 D3); «No contactar» and «Verificado» are marks with their own chips. */
-const statusTones:Readonly<Record<string,ToneName>>={[businessStatusLabels.new]:'slate',[businessStatusLabels.contacted]:'sky',[businessStatusLabels.interested]:'blue',[businessStatusLabels.sold_pending]:'violet',[businessStatusLabels.client]:'green',[businessStatusLabels.not_interested]:'orange','Archivado':'slate'};
+const statusTones:Readonly<Record<string,ToneName>>={[businessStatusLabels.new]:'slate',[businessStatusLabels.contacted]:'sky',[businessStatusLabels.interested]:'blue',[businessStatusLabels.sold_pending]:'violet',[businessStatusLabels.trial]:'green',[businessStatusLabels.client]:'green',[businessStatusLabels.not_interested]:'orange','Archivado':'slate'};
 /** Resolves a business status label to its named tone; unknown labels are slate. */
 export const toneOfStatus = (value: string): ToneName => Object.hasOwn(statusTones,value)?statusTones[value]:'slate';
 /** Resolves status and priority values to a named tone. */

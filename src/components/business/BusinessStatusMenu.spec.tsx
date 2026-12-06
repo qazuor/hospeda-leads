@@ -90,6 +90,18 @@ describe('BusinessStatusMenu', () => {
     expect(api.change.mock.calls[0][0].sale).toBeUndefined();
   });
 
+  it('offers neither Vendido nor «Registrar la venta» to an admin on En prueba (spec 113)', async () => {
+    api.change.mockResolvedValue({ status: 'client', createdTask: null });
+    show({ admin: true, target: { ...target, status: 'trial' } });
+    openSheet();
+    expect(screen.queryByRole('button', { name: 'Vendido' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cliente' }));
+    expect(screen.queryByLabelText('Registrar la venta')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como Cliente' }));
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith(expect.objectContaining({ status: 'client', expectedStatus: 'trial' })));
+    expect(api.change.mock.calls[0][0].sale).toBeUndefined();
+  });
+
   it('rejects the sale with a reason and «¿Cuándo retomar?» when the admin leaves Vendido · por confirmar (M-B)', async () => {
     api.change.mockResolvedValue({ status: 'contacted', createdTask: null, saleId: '3' });
     show({ admin: true, target: { ...target, status: 'sold_pending' } });

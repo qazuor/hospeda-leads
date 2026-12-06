@@ -1,0 +1,7 @@
+.wrap{max-width:100%;overflow-x:auto}
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th,.table td{padding:8px 6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.table th{color:var(--muted-foreground);font-weight:600;font-size:12px}
+.amount{text-align:right!important;white-space:nowrap}
+.negative{color:var(--tone-red-ink)}
+@media(max-width:560px){.table th,.table td{padding:7px 3px;font-size:12px}}
