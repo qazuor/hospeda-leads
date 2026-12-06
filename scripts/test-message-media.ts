@@ -4,6 +4,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {db} from '../src/helpers/db';
 import {sql} from 'kysely';
 import {setServerSession} from '../src/helpers/getSetServerSession';
+import {assertBusinessAccess,CrmForbidden} from '../src/helpers/crmPermissions';
 import {tokenCreate,prepare,materialAdd,dispatch,register,voidRegistration} from '../src/endpoints/userscript';
 import {transcribe} from '../src/endpoints/userscriptTranscribe';
 import {createServer} from 'node:http';
@@ -115,7 +116,7 @@ try{
  }
  // Transcriptions: accepted only with a proof for this user, business and WhatsApp id from the last 24 hours.
  {
-  const proof=async(m:{externalId:string;email?:string;age?:string;account?:string})=>{const id=randomUUID();await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,duration_seconds,created_at) VALUES(${id}::uuid,${m.email??seller.user.email},${m.account??accountId}::bigint,${m.externalId},12,now()-${m.age??'1 minute'}::interval)`.execute(db);return id;};
+  const proof=async(m:{externalId:string;email?:string;age?:string;account?:string})=>{const id=randomUUID();await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,duration_seconds,status,created_at) VALUES(${id}::uuid,${m.email??seller.user.email},${m.account??accountId}::bigint,${m.externalId},12,'succeeded',now()-${m.age??'1 minute'}::interval)`.execute(db);return id;};
   const ok=`audio_${randomUUID()}`;
   const [a]=await reg([{externalId:ok,text:'Hola, sí me interesa',media:'audio',mediaInfo:{transcribed:true,transcriptionId:await proof({externalId:ok}),durationSeconds:12}}]);
   assert.equal(a!.status,'created');const row=await one(ok);assert.equal(row.transcribed,true);assert.equal(row.durationSeconds,12);assert.equal(row.kind,'audio');
@@ -163,7 +164,7 @@ try{
    // Failures are typed.
    const before=await count();
    mode='empty';assert.deepEqual((await send()).body,{ok:false,reason:'empty'});
-   mode='rate';assert.equal((await send()).body.reason,'rate_limited');
+   mode='rate';assert.equal((await send()).body.reason,'provider_busy','a provider 429 is not our hourly limit');
    mode='boom';assert.equal((await send()).body.reason,'provider_error');mode='ok';
    // Every attempt is reserved before the provider is called: failed ones count toward the limit but are never proof for /register.
    assert.equal(await count(),before+3,'failed attempts are recorded and counted');
@@ -185,11 +186,40 @@ try{
    assert.equal(calls.length,sent,'invalid input never reaches the provider');
    // Permissions: no token, unknown business.
    assert.equal((await send({auth:'hcu_invalid'})).status,401);
-   // Another seller with read access may transcribe (spec 7.2: read access is enough, transcribing is not contacting); register applies the usual rules.
+   // Another seller reads this business (the seed lets sellers read each other's businesses) but cannot write it: transcribing needs read access only.
+   await assert.rejects(()=>assertBusinessAccess(db,accountId,other.user,true,false),CrmForbidden);
+   const readOnly=await send({auth:otherToken});assert.equal(readOnly.status,200);assert.equal(readOnly.body.ok,true,'read access is enough (transcribing is not contacting)');
    assert.equal((await send({account:'999999999999'})).status,404);
+   // A stale pending row (crashed request, older than 2 minutes) frees its in-flight slot; a fresh one holds it. Both count toward the hour.
+   {
+    const hold=async(age:string)=>{const id=randomUUID();await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,status,created_at) VALUES(${id}::uuid,${seller.user.email},${accountId}::bigint,${'pending_'+id},'pending',now()-${age}::interval)`.execute(db);return id;};
+    const fresh=[await hold('10 seconds'),await hold('20 seconds')];
+    const blocked=await send();assert.equal(blocked.status,429);assert.equal(blocked.body.reason,'rate_limited','two fresh pending rows hold both slots');
+    await sql`UPDATE crm_message_transcriptions SET created_at=now()-interval '3 minutes' WHERE id=ANY(${fresh}::uuid[])`.execute(db);
+    assert.equal((await send()).body.ok,true,'stale pending rows free their slots');
+    await sql`DELETE FROM crm_message_transcriptions WHERE id=ANY(${fresh}::uuid[])`.execute(db);
+   }
+   // An exception while transcribing settles the row as failed (never left pending) and answers 500; a settle that fails once is retried.
+   {
+    const request=()=>{const form=new FormData();form.set('accountId',accountId);form.set('externalId',`tr_deps_${randomUUID()}`);form.set('file',new Blob([new Uint8Array(64)],{type:'audio/ogg'}),'voice.ogg');return new Request('http://localhost/_api/userscript/transcribe',{method:'POST',body:form,headers:{Authorization:`Bearer ${token}`,'X-Hospeda-Userscript-Version':'2.0.0'}});};
+    const quiet=console.error;console.error=()=>{};
+    try{
+     const pendingBefore=async()=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_transcriptions WHERE user_email=${seller.user.email} AND status='pending'`.execute(db)).rows[0]!.n);
+     const failedBefore=Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_transcriptions WHERE user_email=${seller.user.email} AND status='failed'`.execute(db)).rows[0]!.n);
+     const boom=await transcribe(request(),{transcribeImpl:async()=>{throw new Error('provider exploded');}});assert.equal(boom.status,500);
+     assert.equal(await pendingBefore(),0,'an exception never leaves a pending row');
+     assert.equal(Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_transcriptions WHERE user_email=${seller.user.email} AND status='failed'`.execute(db)).rows[0]!.n),failedBefore+1,'settled as failed');
+     let calls=0;const retried=await transcribe(request(),{transcribeImpl:async()=>({ok:true,text:'Hola'}),updateStatus:async(id,status)=>{calls++;if(calls===1)throw new Error('connection reset');return sql`UPDATE crm_message_transcriptions SET status=${status} WHERE id=${id}::uuid`.execute(db);}});
+     const body=await retried.json() as {ok?:boolean;transcriptionId?:string};assert.equal(calls,2,'the settle was retried once');assert.equal(body.ok,true);
+     assert.equal((await sql<{status:string}>`SELECT status FROM crm_message_transcriptions WHERE id=${body.transcriptionId!}::uuid`.execute(db)).rows[0]!.status,'succeeded');
+     const lost=await transcribe(request(),{transcribeImpl:async()=>({ok:true,text:'Hola'}),updateStatus:async()=>{throw new Error('db down');}});
+     assert.equal((await lost.json() as {ok?:boolean}).ok,false,'a success whose proof could not be settled is not reported as one');
+     await sql`UPDATE crm_message_transcriptions SET status='failed' WHERE user_email=${seller.user.email} AND status='pending'`.execute(db);
+    }finally{console.error=quiet;}
+   }
    // Hourly limit per user, from the table (60); old rows leave the window.
    const already=await count();
-   await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,created_at) SELECT gen_random_uuid(),${seller.user.email},${accountId}::bigint,'bulk_'||g,now() FROM generate_series(1,${60-already}) g`.execute(db);
+   await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,status,created_at) SELECT gen_random_uuid(),${seller.user.email},${accountId}::bigint,'bulk_'||g,'succeeded',now() FROM generate_series(1,${60-already}) g`.execute(db);
    const limited=await send();assert.equal(limited.status,429);assert.equal(limited.body.reason,'rate_limited');
    await sql`UPDATE crm_message_transcriptions SET created_at=now()-interval '2 hours' WHERE user_email=${seller.user.email} AND external_id LIKE 'bulk_%'`.execute(db);
    assert.equal((await send()).body.ok,true,'old transcriptions leave the window');

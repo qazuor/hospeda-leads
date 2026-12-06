@@ -2,7 +2,7 @@
 import {z} from 'zod';
 
 /** Why a transcription did not produce text. */
-export type TranscriptionFailure='disabled'|'too_large'|'unsupported'|'rate_limited'|'provider_error'|'timeout'|'empty';
+export type TranscriptionFailure='disabled'|'too_large'|'unsupported'|'rate_limited'|'provider_busy'|'provider_error'|'timeout'|'empty';
 export type TranscriptionResult={readonly ok:true;readonly text:string}|{readonly ok:false;readonly reason:TranscriptionFailure};
 /** OpenAI file limit per request (developers.openai.com, 05/12/2026). */
 export const TRANSCRIPTION_MAX_BYTES=25*1024*1024;
@@ -13,11 +13,13 @@ const LOG_BODY_MAX=300;
 const configSchema=z.object({OPENAI_API_KEY:z.string().trim().min(1).optional().catch(undefined),OPENAI_TRANSCRIBE_MODEL:z.string().trim().min(1).max(100).optional().catch(undefined),OPENAI_BASE_URL:z.string().trim().url().optional().catch(undefined)});
 /**
  * Reads OPENAI_API_KEY (no key → null, the feature is disabled) and OPENAI_TRANSCRIBE_MODEL (default `gpt-transcribe`).
- * OPENAI_BASE_URL is a test-only override that points the integration suite at a mock; never set it in production.
+ * OPENAI_BASE_URL is a test-only override that points the integration suite at a mock; it is ignored unless CRM_TEST_DATABASE=1 or NODE_ENV is not production.
+ * A provider HTTP 429 is `provider_busy`; `rate_limited` is the CRM's own hourly limit (set by the endpoint).
  */
 export function transcriptionConfig(source:Record<string,string|undefined>=process.env):{apiKey:string;model:string;baseUrl:string}|null{
  const parsed=configSchema.parse(source);if(!parsed.OPENAI_API_KEY)return null;
- return {apiKey:parsed.OPENAI_API_KEY,model:parsed.OPENAI_TRANSCRIBE_MODEL??DEFAULT_MODEL,baseUrl:(parsed.OPENAI_BASE_URL??DEFAULT_BASE_URL).replace(/\/+$/,'')};
+ const overridable=source.CRM_TEST_DATABASE==='1'||source.NODE_ENV!=='production';
+ return {apiKey:parsed.OPENAI_API_KEY,model:parsed.OPENAI_TRANSCRIBE_MODEL??DEFAULT_MODEL,baseUrl:((overridable?parsed.OPENAI_BASE_URL:undefined)??DEFAULT_BASE_URL).replace(/\/+$/,'')};
 }
 
 const responseSchema=z.object({text:z.string()});
@@ -41,7 +43,7 @@ export async function transcribeAudio({audio,fileName,language,fetchImpl=fetch,a
  }
  if(!response.ok){
   await logProviderError(response.status,response);
-  return {ok:false,reason:response.status===429?'rate_limited':response.status===400||response.status===415?'unsupported':response.status===413?'too_large':'provider_error'};
+  return {ok:false,reason:response.status===429?'provider_busy':response.status===400||response.status===415?'unsupported':response.status===413?'too_large':'provider_error'};
  }
  let parsed:z.infer<typeof responseSchema>;
  try{parsed=responseSchema.parse(await response.json());}catch(error){

@@ -13,20 +13,25 @@ import {scriptAuth} from './userscript';
 export const TRANSCRIBE_HOURLY_LIMIT=60;
 /** Transcriptions one user can have running at once. */
 export const TRANSCRIBE_MAX_IN_FLIGHT=2;
+/** In-process per-user count of running requests, taken BEFORE the body is buffered so one token cannot hold N concurrent 26 MB uploads. The authoritative limit is the one under the advisory lock. */
+const running=new Map<string,number>();
 /** Audio types the route accepts (parameters such as `; codecs=opus` are ignored). */
 export const TRANSCRIBE_AUDIO_TYPES:readonly string[]=['audio/ogg','audio/mpeg','audio/mp4','audio/webm','audio/wav'];
 /** The file name sent to OpenAI decides how it sniffs the format, so it is derived from the checked MIME type, never from the client. */
 const EXTENSIONS:Readonly<Record<string,string>>={'audio/ogg':'ogg','audio/mpeg':'mp3','audio/mp4':'m4a','audio/webm':'webm','audio/wav':'wav'};
 const fieldsSchema=z.object({accountId:z.string().regex(/^[1-9]\d*$/),externalId:z.string().min(1).max(300),durationSeconds:z.coerce.number().int().min(0).max(600).optional()});
-const STATUS:Readonly<Record<TranscriptionFailure,number>>={disabled:200,too_large:413,unsupported:415,rate_limited:429,provider_error:200,timeout:200,empty:200};
+const STATUS:Readonly<Record<TranscriptionFailure,number>>={disabled:200,too_large:413,unsupported:415,rate_limited:429,provider_busy:200,provider_error:200,timeout:200,empty:200};
 
 const plain=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const fail=(reason:TranscriptionFailure)=>plain({ok:false,reason},STATUS[reason]);
 
 /** Spec 114 §7.2. Read access to the business is enough: transcribing is not contacting. Every attempt is recorded before calling the provider; only a succeeded row is proof for /register. */
-export async function transcribe(request:Request):Promise<Response>{
+export async function transcribe(request:Request,deps:{transcribeImpl?:typeof transcribeAudio;updateStatus?:(id:string,status:'succeeded'|'failed')=>Promise<unknown>}={}):Promise<Response>{
+ let owner:string|null=null;
  try{
   const auth=await scriptAuth(request);if(auth.response)return auth.response;
+  if((running.get(auth.user.email)??0)>=TRANSCRIBE_MAX_IN_FLIGHT)return fail('rate_limited');
+  owner=auth.user.email;running.set(owner,(running.get(owner)??0)+1);
   if(!/^multipart\/form-data\b/i.test(request.headers.get('Content-Type')??''))return plain({error:'Datos inválidos.'},400);
   const length=Number(request.headers.get('Content-Length'));
   if(Number.isFinite(length)&&length>TRANSCRIPTION_MAX_BYTES+1024*1024)return fail('too_large');
@@ -50,15 +55,19 @@ export async function transcribe(request:Request):Promise<Response>{
    return true;
   });
   if(!reserved)return fail('rate_limited');
-  const settle=(status:'succeeded'|'failed')=>sql`UPDATE crm_message_transcriptions SET status=${status} WHERE id=${id}::uuid`.execute(db);
+  const updateStatus=deps.updateStatus??((rowId:string,status:'succeeded'|'failed')=>sql`UPDATE crm_message_transcriptions SET status=${status} WHERE id=${rowId}::uuid`.execute(db));
+  // Retried once: a row left pending is never proof, so a transient DB error here would waste a paid transcription. Never throws for a failed settle.
+  const settle=async(status:'succeeded'|'failed')=>{for(let attempt=0;attempt<2;attempt++){try{await updateStatus(id,status);return true;}catch(e){if(attempt===1)console.error('userscript_transcribe_settle_error',{status,name:e instanceof Error?e.name:'unknown'});}}return false;};
   let result:Awaited<ReturnType<typeof transcribeAudio>>;
-  try{result=await transcribeAudio({audio:file,fileName:`voice.${EXTENSIONS[type]}`,language:'es',apiKey:config.apiKey,model:config.model,baseUrl:config.baseUrl});}
+  try{result=await (deps.transcribeImpl??transcribeAudio)({audio:file,fileName:`voice.${EXTENSIONS[type]}`,language:'es',apiKey:config.apiKey,model:config.model,baseUrl:config.baseUrl});}
   catch(e){await settle('failed');throw e;}
-  await settle(result.ok?'succeeded':'failed');
+  const settled=await settle(result.ok?'succeeded':'failed');
+  if(result.ok&&!settled)return fail('provider_error');
   if(!result.ok)return fail(result.reason);
   return plain({ok:true,text:result.text,transcriptionId:id});
  }catch(e){
+  console.error('userscript_transcribe_error',{name:e instanceof Error?e.name:'unknown',message:e instanceof Error?e.message.slice(0,200):''});
   if(isTransientDbError(e))return plain({error:'Servicio ocupado, reintentá en unos segundos.'},503);
   return plain({error:'No se pudo completar la operación.'},500);
- }
+ }finally{if(owner){const left=(running.get(owner)??1)-1;if(left>0)running.set(owner,left);else running.delete(owner);}}
 }

@@ -13,6 +13,9 @@ describe('transcriptionConfig',()=>{
   expect(transcriptionConfig({OPENAI_API_KEY:KEY})).toEqual({apiKey:KEY,model:'gpt-transcribe',baseUrl:'https://api.openai.com/v1'});
   expect(transcriptionConfig({OPENAI_API_KEY:KEY,OPENAI_TRANSCRIBE_MODEL:'next-model',OPENAI_BASE_URL:'http://127.0.0.1:9/v1/'})).toEqual({apiKey:KEY,model:'next-model',baseUrl:'http://127.0.0.1:9/v1'});
   expect(transcriptionConfig({OPENAI_API_KEY:KEY,OPENAI_BASE_URL:'not a url'})?.baseUrl).toBe('https://api.openai.com/v1');
+  // The base URL override is ignored in production unless the test database flag is set.
+  expect(transcriptionConfig({OPENAI_API_KEY:KEY,OPENAI_BASE_URL:'http://127.0.0.1:9/v1',NODE_ENV:'production'})?.baseUrl).toBe('https://api.openai.com/v1');
+  expect(transcriptionConfig({OPENAI_API_KEY:KEY,OPENAI_BASE_URL:'http://127.0.0.1:9/v1',NODE_ENV:'production',CRM_TEST_DATABASE:'1'})?.baseUrl).toBe('http://127.0.0.1:9/v1');
  });
 });
 
@@ -33,7 +36,7 @@ describe('transcribeAudio',()=>{
   expect(await transcribeAudio({...base,audio:{size:TRANSCRIPTION_MAX_BYTES+1} as Blob,fetchImpl})).toEqual({ok:false,reason:'too_large'});
   expect(fetchImpl).not.toHaveBeenCalled();
  });
- it.each([[429,'rate_limited'],[400,'unsupported'],[415,'unsupported'],[413,'too_large'],[401,'provider_error'],[500,'provider_error'],[503,'provider_error']])('maps HTTP %i to %s',async(status,reason)=>{
+ it.each([[429,'provider_busy'],[400,'unsupported'],[415,'unsupported'],[413,'too_large'],[401,'provider_error'],[500,'provider_error'],[503,'provider_error']])('maps HTTP %i to %s',async(status,reason)=>{
   vi.spyOn(console,'error').mockImplementation(()=>{});
   expect(await transcribeAudio({...base,fetchImpl:async()=>json({error:{message:'x'}},status)})).toEqual({ok:false,reason});
  });
