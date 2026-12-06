@@ -10,7 +10,7 @@ export const MEDIA_VIEW_URL_SECONDS=300;
 
 /**
  * Spec 114 §7.4: the signed URL of an image copy, for a user who can READ its business. The row, the copy and a live (not deleted) business must
- * exist, else 404; no read access is a 403 (`assertAccess` throws CrmForbidden). The object key never leaves this function. `load`, `assertAccess` and
+ * exist, else 404; no read access is a 403 (`assertAccess` throws CrmForbidden). The key appears in no body, JSON or history; it is only inside the signed URL returned here (a presigned R2 GET path), which the endpoint sends as the `Location` of a 302. `load`, `assertAccess` and
  * `storage` are injectable for tests.
  */
 export async function messageMediaCopyUrl({id,user,load,assertAccess,storage}:{id:string;user:User;load:(id:string)=>Promise<{accountId:string;objectKey:string}|null>;assertAccess:(accountId:string,user:User)=>Promise<unknown>;storage:()=>R2Storage}):Promise<string>{

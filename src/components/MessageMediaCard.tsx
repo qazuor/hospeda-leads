@@ -1,6 +1,5 @@
 import {useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import {Modal} from '@mantine/core';
 import {FileText} from 'lucide-react';
 import {toast} from 'sonner';
 import {CrmApiError} from '../helpers/apiClient';
@@ -8,6 +7,7 @@ import {postMessageMediaMaterial,type MessageMediaView} from '../endpoints/messa
 import {messageMediaViewUrl} from '../endpoints/messageMediaView.schema';
 import {salesMaterialFileUrl} from '../endpoints/salesMaterials.schema';
 import {Button} from './Button';
+import {Dialog,DialogContent,DialogHeader,DialogTitle} from './Dialog';
 import {SalesMaterialPicker,type PickedSalesMaterial} from './SalesMaterialPicker';
 import styles from './MessageMediaCard.module.css';
 
@@ -18,13 +18,13 @@ const BUSY='Estamos guardando el material del mensaje.';
 export const audioTranscriptLabel=(seconds:number|null):string=>`🎤 Audio${seconds===null?'':` ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`} · transcripto`;
 /** True when this viewer can open the material file: sellers only reach the current version of an active material. */
 export const canOpenMaterial=({media,admin}:{media:MessageMediaView;admin:boolean}):boolean=>!!media.material?.versionId&&(admin||!media.material.archived);
-/** Spec 114 §7.4/§5.2: the stored copy of a customer's image, as a thumbnail that opens it larger. The signed redirect is the CRM route, so the browser never sees an object key. */
+/** Spec 114 §7.4/§5.2: the stored copy of a customer's image, as a thumbnail that opens it larger. The `src` is the CRM route (a signed redirect), so no body, JSON or history carries the object key; the key is only inside the signed `Location` URL the browser follows. */
 function CopyThumb({id}:{id:string}){
  const [open,setOpen]=useState(false),[failed,setFailed]=useState(false),url=messageMediaViewUrl({id});
  if(failed)return <span className={styles.hint} role="status">La copia de la imagen no está disponible.</span>;
  return <>
   <button type="button" className={styles.thumb} onClick={()=>setOpen(true)} aria-label="Ver la imagen más grande" data-testid="message-media-thumb"><img src={url} alt="Copia de la imagen del mensaje" loading="lazy" onError={()=>setFailed(true)}/></button>
-  <Modal opened={open} onClose={()=>setOpen(false)} title="Imagen del mensaje" size="xl" centered>{open&&<img src={url} alt="Imagen del mensaje" className={styles.large} data-testid="message-media-large" onError={()=>{setOpen(false);setFailed(true);}}/>}</Modal>
+  <Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader><DialogTitle>Imagen del mensaje</DialogTitle></DialogHeader>{open&&<img src={url} alt="Imagen del mensaje" className={styles.large} data-testid="message-media-large" onError={()=>{setOpen(false);setFailed(true);}}/>}</DialogContent></Dialog>
  </>;
 }
 /**
