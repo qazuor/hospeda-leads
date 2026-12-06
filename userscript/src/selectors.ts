@@ -112,7 +112,7 @@ export function parsePrePlainText(raw: string | null): { sentAt: string | null; 
 function metadata(row: HTMLElement): { sentAt: string | null; author: string | null; clock?: string } {
  const fromAttribute=parsePrePlainText(copyable(row).getAttribute("data-pre-plain-text"));if(fromAttribute.sentAt||fromAttribute.author)return fromAttribute;
  const meta=row.querySelector<HTMLElement>("[data-testid='msg-meta']"),title=meta?.querySelector<HTMLElement>("[title]")?.getAttribute("title")||"",time=title.match(/\d{1,2}:\d{2}/)?.[0]||meta?.textContent?.match(/\d{1,2}:\d{2}/)?.[0]||[...row.querySelectorAll<HTMLElement>("span")].map(span=>span.textContent?.trim()??"").find(text=>/^\d{1,2}:\d{2}$/.test(text))||null;
- const tail=row.querySelector("[data-icon^='tail-']")?.getAttribute("data-icon");return {sentAt:time?new Date(`${new Date().toDateString()} ${time}`).toISOString():null,author:row.querySelector("[aria-label$=':']")?.getAttribute("aria-label")?.replace(/:$/,'')||(ownAlbum(row)||tail==="tail-out"?"Tú":null),...(time?{clock:time}:{})};
+ const tail=row.querySelector("[data-icon^='tail-']")?.getAttribute("data-icon");return {sentAt:time?new Date(`${new Date().toDateString()} ${time}`).toISOString():null,author:row.querySelector("[aria-label$=':']")?.getAttribute("aria-label")?.replace(/:$/,'')||(tail==="tail-out"?"Tú":null),...(time?{clock:time}:{})};
 }
 
 const minutesOf=(clock:string)=>{const [hour,minute]=clock.split(":").map(Number);return hour*60+minute;};
@@ -151,10 +151,10 @@ function directionOf(row: HTMLElement, externalId: string, main: HTMLElement): "
   if (tail === "tail-in") return "in";
   if (row.classList.contains("message-out") || row.querySelector(".message-out")) return "out";
   if (row.classList.contains("message-in") || row.querySelector(".message-in")) return "in";
-  // Albums carry an `album-…` id, no tail and no msg-container: their label starts with «Tú» when sent, else the grid's side decides.
-  if (ownAlbum(row)) return "out";
+  // Albums carry an `album-…` id, no tail and no msg-container: the photo grid's side decides. The «Tú …» label is only a fallback when the
+  // layout cannot be measured, because it is free text: a contact saved as «Tú …» must not turn a received album into a sent one.
   const bubble = row.querySelector<HTMLElement>("[data-testid='msg-container'], [data-testid='media-album-grid-cell']")?.getBoundingClientRect(), panel = main.getBoundingClientRect();
-  if (!bubble || !bubble.width || !panel.width) return null;
+  if (!bubble || !bubble.width || !panel.width) return ownAlbum(row) ? "out" : null;
   return bubble.left - panel.left > panel.right - bubble.right ? "out" : "in";
 }
 
@@ -186,7 +186,9 @@ export function readChat(doc: Document = document): ChatRead {
       if (!externalId) return [];
       const direction = directionOf(row, externalId, main);
       if (!direction) return [];
-      const { sentAt, author, clock } = metadata(row);
+      const { sentAt, author: read, clock } = metadata(row);
+      // An album has no author node: it is «Tú» only once the layout (or the fallback) decided it was sent, never from its free-text label alone.
+      const author = read ?? (direction === "out" && row.matches("[data-testid='image-album']") ? "Tú" : null);
       const media=mediaOf(row),mediaInfo=media?mediaDetails(row):undefined;return [{ externalId, direction, text: textOf(row).slice(0, 10000), sentAt, author: author?.slice(0, 200) ?? null,...(media?{media}:{}),...(mediaInfo?{mediaInfo}:{}),...(clock?{clock}:{}) }];
     });
     const messages: ChatMessage[] = inheritDays(read).map(({ clock: _clock, ...message }) => message);

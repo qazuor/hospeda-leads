@@ -53,3 +53,13 @@ describe("album marked on the row itself (D7)", () => {
     expect(own?.mediaInfo).toBeUndefined();
   });
 });
+
+describe("album direction cannot be spoofed by a contact name", () => {
+  it("trusts the grid's side over a «Tú …» label (a contact saved as «Tú Casa»)", () => {
+    const doc = new DOMParser().parseFromString(albumVoice, "text/html");
+    doc.querySelector<HTMLElement>("#main")!.getBoundingClientRect = () => rect(0, 1000);
+    for (const cell of doc.querySelectorAll<HTMLElement>("[aria-label^='Tú'] [data-testid='media-album-grid-cell']")) cell.getBoundingClientRect = () => rect(20, 300);
+    const result = readChat(doc);
+    expect(result.ok && result.messages.find(message => message.externalId.startsWith("album-3EB0D1D2D3D4D5D6AAAA"))).toMatchObject({ direction: "in" });
+  });
+});
