@@ -1,31 +1,68 @@
-import {afterEach,describe,expect,it} from 'vitest';
-import {cleanup,render,screen} from '@testing-library/react';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {MantineProvider} from '@mantine/core';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import type {ReactElement} from 'react';
 import {MessageMediaCard} from './MessageMediaCard';
 import type {MessageMediaView} from '../endpoints/messageMediaMaterial.schema';
 
+const api=vi.hoisted(()=>({post:vi.fn(),success:vi.fn()}));
+vi.mock('sonner',()=>({toast:{success:api.success}}));
+vi.mock('../endpoints/messageMediaMaterial.schema',async importOriginal=>({...await importOriginal<typeof import('../endpoints/messageMediaMaterial.schema')>(),postMessageMediaMaterial:api.post}));
+// The real picker is covered by SalesMaterialPicker.spec: here it is a button that picks one material.
+vi.mock('./SalesMaterialPicker',()=>({SalesMaterialPicker:({opened,onPick,busy}:{opened:boolean;onPick:(m:{id:string;title:string})=>void;busy:boolean})=>opened?<div role="dialog"><button disabled={busy} onClick={()=>onPick({id:'m-2',title:'Otro'})}>pick Otro</button></div>:null}));
 const media=(over:Partial<MessageMediaView>={}):MessageMediaView=>({id:'a',kind:'image',fileName:null,durationSeconds:null,transcribed:false,hasCopy:false,matchSource:'dhash',revision:'r1',material:{id:'m',title:'Flyer 2027',kind:'deliverable',archived:false,versionId:'v-1'},...over});
-afterEach(cleanup);
+const unlinked=()=>media({material:null,matchSource:null});
+const show=(ui:ReactElement)=>render(<MantineProvider><QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider></MantineProvider>);
+beforeEach(()=>{window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener:vi.fn(),removeEventListener:vi.fn(),addListener:vi.fn(),removeListener:vi.fn()}))});
+afterEach(()=>{cleanup();vi.clearAllMocks()});
 describe('MessageMediaCard',()=>{
  it('shows the material title and an «Abrir material» link to the existing file route',()=>{
-  render(<MessageMediaCard media={media()} admin={false}/>);
+  show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite={false}/>);
   expect(screen.getByText('Flyer 2027')).toBeTruthy();
   expect(screen.getByRole('link',{name:'Abrir material'}).getAttribute('href')).toBe('/_api/sales_materials/file?versionId=v-1&disposition=inline');
+  expect(screen.queryByRole('button')).toBeNull();
  });
- it('adds nothing without a material (the placeholder text stays) unless the host gives an action',()=>{
-  const {container,rerender}=render(<MessageMediaCard media={media({material:null,matchSource:null})} admin/>);
-  expect(container.innerHTML).toBe('');
-  rerender(<MessageMediaCard media={media({material:null,matchSource:null})} admin><button>Elegir material</button></MessageMediaCard>);
+ it('adds nothing without a material for a read-only viewer (the placeholder text stays); a writer gets «Elegir material»',()=>{
+  show(<MessageMediaCard media={unlinked()} admin accountId="7" canWrite={false}/>);
+  expect(screen.queryByTestId('message-media-card')).toBeNull();cleanup();
+  show(<MessageMediaCard media={unlinked()} admin accountId="7" canWrite/>);
   expect(screen.getByText('Sin material asociado')).toBeTruthy();expect(screen.getByRole('button',{name:'Elegir material'})).toBeTruthy();
  });
  it('never renders for audio or for no media',()=>{
-  const {container,rerender}=render(<MessageMediaCard media={media({kind:'audio'})} admin/>);
-  expect(container.innerHTML).toBe('');
-  rerender(<MessageMediaCard media={null} admin/>);expect(container.innerHTML).toBe('');
+  show(<MessageMediaCard media={media({kind:'audio'})} admin accountId="7" canWrite/>);
+  expect(screen.queryByTestId('message-media-card')).toBeNull();cleanup();
+  show(<MessageMediaCard media={null} admin accountId="7" canWrite/>);expect(screen.queryByTestId('message-media-card')).toBeNull();
  });
  it('says an archived material is archived and hides «Abrir» from sellers only',()=>{
   const archived=media({material:{id:'m',title:'Viejo',kind:'deliverable',archived:true,versionId:'v-1'}});
-  const {rerender}=render(<MessageMediaCard media={archived} admin={false}/>);
-  expect(screen.getByText(/Material archivado/)).toBeTruthy();expect(screen.queryByRole('link',{name:'Abrir material'})).toBeNull();
-  rerender(<MessageMediaCard media={archived} admin/>);expect(screen.getByRole('link',{name:'Abrir material'})).toBeTruthy();
+  show(<MessageMediaCard media={archived} admin={false} accountId="7" canWrite={false}/>);
+  expect(screen.getByText(/Material archivado/)).toBeTruthy();expect(screen.queryByRole('link',{name:'Abrir material'})).toBeNull();cleanup();
+  show(<MessageMediaCard media={archived} admin accountId="7" canWrite={false}/>);expect(screen.getByRole('link',{name:'Abrir material'})).toBeTruthy();
+ });
+ it('«Cambiar material» sends the choice once with the revision it read, even on a double click',async()=>{
+  let done:(v:unknown)=>void=()=>{};api.post.mockReturnValue(new Promise(r=>{done=r}));
+  show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
+  fireEvent.click(screen.getByRole('button',{name:'Cambiar material'}));
+  const pick=screen.getByRole('button',{name:'pick Otro'});fireEvent.click(pick);fireEvent.click(pick);
+  expect(api.post).toHaveBeenCalledTimes(1);expect(api.post).toHaveBeenCalledWith({mediaId:'a',materialId:'m-2',revision:'r1'});
+  done({revision:'r2',material:{id:'m-2',title:'Otro'}});
+  await waitFor(()=>expect(api.success).toHaveBeenCalledWith('Material del mensaje guardado.'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+ });
+ it('keeps the picker open and offers a retry when saving fails',async()=>{
+  api.post.mockRejectedValueOnce(new Error('Ese material no está disponible.')).mockResolvedValue({revision:'r2',material:null});
+  show(<MessageMediaCard media={unlinked()} admin={false} accountId="7" canWrite/>);
+  fireEvent.click(screen.getByRole('button',{name:'Elegir material'}));fireEvent.click(screen.getByRole('button',{name:'pick Otro'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('Ese material no está disponible. Podés reintentar.');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'pick Otro'}));
+  await waitFor(()=>expect(api.post).toHaveBeenCalledTimes(2));
+ });
+ it('«Quitar» sends null',async()=>{
+  api.post.mockResolvedValue({revision:'r2',material:null});
+  show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
+  fireEvent.click(screen.getByRole('button',{name:'Quitar'}));
+  await waitFor(()=>expect(api.post).toHaveBeenCalledWith({mediaId:'a',materialId:null,revision:'r1'}));
  });
 });

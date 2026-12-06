@@ -24,7 +24,7 @@ export function dncSince({ items }: { items: readonly TimelineItem[] }): Date | 
  * «Historia» (spec 111 §Ficha): one timeline, newest first, with Todo / Mensajes / Contactos / Notas and «Ver más» (keyset pages of 40).
  * Status changes say their origin; admin names never appear. The note author (or an admin) can delete a note.
  */
-export function BusinessTimeline({ accountId, onLoaded, compact = false }: { accountId: string; onLoaded?: (items: TimelineItem[]) => void; compact?: boolean }) {
+export function BusinessTimeline({ accountId, onLoaded, compact = false, canWrite = false }: { accountId: string; onLoaded?: (items: TimelineItem[]) => void; compact?: boolean; /** Spec 114: the viewer can write on the business (chooses the material of a WhatsApp file). */ canWrite?: boolean }) {
   const queryClient = useQueryClient();
   const { authState } = useAuth();
   const admin = authState.type === 'authenticated' && authState.user.role === 'admin';
@@ -57,7 +57,7 @@ export function BusinessTimeline({ accountId, onLoaded, compact = false }: { acc
             <div className={styles.tlTop}><b>{line.title}</b>{line.tag && <span className={styles.tag} data-tone={line.tagTone}>{line.tag}</span>}<span className={styles.tlWhen}>{timelineWhen({ at: item.at })}</span></div>
             {line.subtitle && <p className={styles.tlSub}>{line.subtitle}</p>}
             {line.text && (line.bubble ? <div className={styles.bubble} data-dir={line.bubble}>{line.text}</div> : <p className={styles.tlText}>{line.text}</p>)}
-            {(item.kind === 'inbound' || item.kind === 'outbound') && <MessageMediaCard media={item.media} admin={admin}/>}
+            {(item.kind === 'inbound' || item.kind === 'outbound') && <MessageMediaCard media={item.media} admin={admin} accountId={accountId} canWrite={canWrite}/>}
             {item.kind === 'note' && item.canDelete && <Button size="sm" variant="ghost" className={styles.tlAction} disabled={deleting === item.noteId} disabledReason="Estamos borrando la nota." onClick={() => void removeNote(item.noteId)}>{deleting === item.noteId ? 'Borrando…' : 'Borrar nota'}</Button>}
           </div>
         </li>; })}</ol>}

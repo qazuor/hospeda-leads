@@ -115,7 +115,7 @@ export function InboxConversation({ accountId, phone, onBack, onAction }: { acco
               {(!before || formatDay(before.at) !== formatDay(event.at)) && <div className={styles.day}>{formatDay(event.at)}</div>}
               <article className={`${styles.bubble} ${event.kind === 'out' ? styles.out : styles.in} ${event.dismissed || event.voided ? styles.muted : ''}`} data-kind={event.kind} data-channel={event.channel} data-manual={event.isManualLog || undefined}>
                 <p>{event.text || event.summary || 'Sin contenido'}</p>
-                <MessageMediaCard media={event.media} admin={admin}/>
+                <MessageMediaCard media={event.media} admin={admin} accountId={accountId} canWrite={canWrite && (admin || !detail.data?.account.doNotContact)}/>
                 <small>{meta(event)}</small>
                 {actions(event)}
               </article>
