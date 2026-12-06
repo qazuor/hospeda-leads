@@ -1,6 +1,14 @@
+## Promoción a producción #428 — 06/12/2026
+
+`staging` → `main` con #428 (merge `c82fd3b4`), pedido por el propietario. Coolify desplegó solo; el arranque aplicó las migraciones 079–086 y `/_api/health/ready` responde 200. Respaldo previo de la base en el VPS: `~/backups/hospeda-crm/pre-promote-428-20261206-1847.dump`.
+
+- Entró: spec 113 (#407–#416), spec 114 con el script 2.1.0 (#417, #418, #420, #422–#426), #421 (user agent de Hospeda) y #419 (atajos de la ficha).
+- Sin variables nuevas en Coolify: la integración con Hospeda, las ganancias reales y la transcripción de audios quedan apagadas.
+- Smoke en producción pendiente del propietario (el CRM no tiene instancia de staging).
+
 ## Ficha de negocio — atajos «Cargar tarea» y «Cambiar responsable» — 06/12/2026
 
-En PR a `staging`, nada en `main`. Pedido del propietario: cambiar el responsable estaba escondido en «Editar».
+En producción desde el 06/12/2026 (#419, promovido con #428). Pedido del propietario: cambiar el responsable estaba escondido en «Editar».
 
 - Header de la ficha (escritorio): botón «Cargar tarea» junto a «Agregar nota»; abre el mismo diálogo que «Nueva tarea» del panel Tareas. Deshabilitado con motivo si el negocio no es propio. En celular sigue en la pestaña Tareas.
 - Admin: «Cambiar responsable» en «Más acciones» y botón «Cambiar» en la tarjeta Responsable (escritorio y celular). Diálogo propio que guarda solo el responsable vía `account_save`; el servidor ya valida el rol, mueve los negocios vinculados y las tareas pendientes. «Editar» conserva el campo.
@@ -8,7 +16,7 @@ En PR a `staging`, nada en `main`. Pedido del propietario: cambiar el responsabl
 
 ## Spec 114 — media de WhatsApp en el historial — 06/12/2026
 
-Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
+En producción desde el 06/12/2026 (promovida con #428, migraciones 084–086). La transcripción queda apagada hasta cargar `OPENAI_API_KEY` en Coolify. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
 
 - **#417:** spec.
 - **#418, fase 1 (datos):** migración 084 (`crm_message_media`, `crm_message_media_uploads`, `crm_message_transcriptions`, `crm_sales_material_versions.dhash`), dHash puro, selección automática `pickMaterial`, `mediaInfo` tolerante en el registro del script, anular un auto-registro borra su media, la fusión de negocios mueve la media. Suite `test:message-media` en CI.
@@ -36,7 +44,7 @@ Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114
 
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
 
-Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
+En producción desde el 06/12/2026 (promovida con #428, migraciones 079–083), apagada: faltan las variables `HOSPEDA_*` en Coolify y la API de producción de Hospeda todavía no expone `/api/v1/integrations/*` (responde 404). Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
 
 - **#407:** specs.
 - **#408, recepción:**
