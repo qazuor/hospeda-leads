@@ -22,9 +22,14 @@ export function mediaMaterialSummary({before,after}:{before:string|null;after:st
  */
 export async function setMessageMediaMaterial(db:Kysely<DB>,{input,user}:{input:MessageMediaMaterialInput;user:User}):Promise<MessageMediaMaterialResult>{
  return db.transaction().execute(async trx=>{
+  // Lock order: the business first (void and merge lock it before the media), then the media row.
+  const probe=(await sql<{accountId:string;kind:string}>`SELECT account_id::text AS "accountId",kind FROM crm_message_media WHERE id=${input.mediaId}::uuid`.execute(trx)).rows[0];
+  if(!probe)throw new WorkflowError('No encontramos ese mensaje. Puede que lo hayan anulado.',404);
+  if(probe.kind==='audio')throw new WorkflowError('Los audios no llevan material.',400,'MEDIA_AUDIO');
+  await assertBusinessAccess(trx,probe.accountId,user,true);
   const row=(await sql<{accountId:string;materialId:string|null;title:string|null;revision:string}>`SELECT mm.account_id::text AS "accountId",mm.material_id::text AS "materialId",s.title,mm.updated_at::text AS revision FROM crm_message_media mm LEFT JOIN crm_sales_materials s ON s.id=mm.material_id WHERE mm.id=${input.mediaId}::uuid FOR UPDATE OF mm`.execute(trx)).rows[0];
   if(!row)throw new WorkflowError('No encontramos ese mensaje. Puede que lo hayan anulado.',404);
-  await assertBusinessAccess(trx,row.accountId,user,true);
+  if(row.accountId!==probe.accountId)throw new WorkflowError(MEDIA_CHANGED_MESSAGE,409,'MEDIA_CHANGED');
   if(row.revision!==input.revision)throw new WorkflowError(MEDIA_CHANGED_MESSAGE,409,'MEDIA_CHANGED');
   let next:{id:string;title:string;version:number}|null=null;
   if(input.materialId){
