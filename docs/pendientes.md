@@ -13,8 +13,8 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
   - (d) Ajustar `DHASH_MAX_DISTANCE`/`DHASH_MIN_MARGIN` con imágenes reales tras «Calcular huellas».
   - (e) Seguimientos sin decidir: «Quitar» sobre una coincidencia automática (falta un valor «sin material» en el contrato), mostrar el material asociado tras registrar, materiales `social` en el selector de la tarjeta, el cambio manual en la línea de tiempo, álbumes con material (D7) y el atasco del backfill si 10 imágenes fallan siempre.
 - **Spec 113 (ganancias reales desde Hospeda), antes de usarla:**
-  - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`). Falta que Hospeda termine los PR 3 a 5 y pase la URL base de staging y los pasos para crear el cliente `crm`.
-  - (b) Smoke en `staging` con eventos de Hospeda staging: vínculo, transiciones, «Para decidir», «Mis ganancias», pagos y simulador con el catálogo real.
+  - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`).
+  - (b) ~~Smoke con eventos de Hospeda staging.~~ Hecho el 06/12 con el CRM local contra Hospeda staging (ver `estado-desarrollo.md`). Sin diferencias de contrato; el arreglo de sucesiones que salió del smoke (#432) está en `staging` y falta promoverlo a `main`. No se probaron con datos reales: push firmado (staging no tiene `webhookUrl`), reintegros, contracargos y «Para decidir».
   - (c) ~~Promover a `main`.~~ Hecho el 06/12 con #428 (migraciones 079–083), apagada.
   - (d) Bloqueado hasta que Hospeda publique la integración en producción (hoy `/api/v1/integrations/*` responde 404 en `api.hospeda.com.ar`) y cree el cliente `crm` allí. Después, en Coolify: `HOSPEDA_INTEGRATION_ENABLED=1`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_API_URL` y `HOSPEDA_EARNINGS_START_DATE`, que es la fecha del deploy (P2).
   - (e) Carga histórica y vinculación del backlog con el propietario (fase 3 de la spec).
