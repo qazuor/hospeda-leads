@@ -64,7 +64,6 @@ export function MessageMediaCard({media,admin,accountId,canWrite}:{media:Message
    {canWrite&&material&&<Button size="sm" variant="ghost" disabled={busy} disabledReason={BUSY} onClick={()=>void change(null)}>{busy&&removing?'Guardando…':'Quitar'}</Button>}
   </span>
   {error&&!picking&&<p role="alert" className={styles.error}>{error}</p>}
-  {canWrite&&<SalesMaterialPicker opened={picking} onClose={()=>{if(!busy)setPicking(false);}} onPick={pick} busy={busy} title={material?'Cambiar el material del mensaje':'Elegir el material del mensaje'} includedIds={material?[material.id]:[]} context={{accountId}}/>}
-  {error&&picking&&<p role="alert" className={styles.error}>{error}</p>}
+  {canWrite&&<SalesMaterialPicker opened={picking} onClose={()=>{if(!busy)setPicking(false);}} onPick={pick} busy={busy} title={material?'Cambiar el material del mensaje':'Elegir el material del mensaje'} includedIds={material?[material.id]:[]} context={{accountId}} error={picking?error:''}/>}
  </div>;
 }

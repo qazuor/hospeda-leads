@@ -11,7 +11,7 @@ const api=vi.hoisted(()=>({post:vi.fn(),success:vi.fn()}));
 vi.mock('sonner',()=>({toast:{success:api.success}}));
 vi.mock('../endpoints/messageMediaMaterial.schema',async importOriginal=>({...await importOriginal<typeof import('../endpoints/messageMediaMaterial.schema')>(),postMessageMediaMaterial:api.post}));
 // The real picker is covered by SalesMaterialPicker.spec: here it is a button that picks one material.
-vi.mock('./SalesMaterialPicker',()=>({SalesMaterialPicker:({opened,onPick,busy}:{opened:boolean;onPick:(m:{id:string;title:string})=>void;busy:boolean})=>opened?<div role="dialog"><button disabled={busy} onClick={()=>onPick({id:'m-2',title:'Otro'})}>pick Otro</button></div>:null}));
+vi.mock('./SalesMaterialPicker',()=>({SalesMaterialPicker:({opened,onPick,busy,error}:{opened:boolean;onPick:(m:{id:string;title:string})=>void;busy:boolean;error?:string})=>opened?<div role="dialog"><button disabled={busy} onClick={()=>onPick({id:'m-2',title:'Otro'})}>pick Otro</button>{error&&<p role="alert">{error}</p>}</div>:null}));
 const media=(over:Partial<MessageMediaView>={}):MessageMediaView=>({id:'a',kind:'image',fileName:null,durationSeconds:null,transcribed:false,hasCopy:false,matchSource:'dhash',revision:'r1',material:{id:'m',title:'Flyer 2027',kind:'deliverable',archived:false,versionId:'v-1'},...over});
 const unlinked=()=>media({material:null,matchSource:null});
 let client=new QueryClient();
