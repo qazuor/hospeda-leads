@@ -311,10 +311,10 @@ export async function sweepAbandonedSalesMaterialUploads(db:Kysely<DB>,{storage,
  return {locked:true,discarded,failed};
 }
 /** Every 6 hours (and once a minute after start) sweeps abandoned uploads. Without R2 configuration it does nothing. Returns a stop function. */
-export function scheduleSalesMaterialUploadSweep({db,intervalMs=6*60*60*1000,firstRunMs=60000,log=console.log}:{db:Kysely<DB>;intervalMs?:number;firstRunMs?:number;log?:(message:string)=>void}):()=>void{
+export function scheduleSalesMaterialUploadSweep({db,intervalMs=6*60*60*1000,firstRunMs=60000,log=console.log,sweepMedia=sweepMessageMediaUploads}:{db:Kysely<DB>;intervalMs?:number;firstRunMs?:number;log?:(message:string)=>void;sweepMedia?:(db:Kysely<DB>)=>Promise<{removed:number;failed:number}>}):()=>void{
  const run=async()=>{if(!r2Configured())return;try{const r=await sweepAbandonedSalesMaterialUploads(db);if(r.discarded||r.failed)log(`Sales material sweep: ${r.discarded} discarded, ${r.failed} failed`);}catch(error){log(`Sales material sweep failed: ${error instanceof Error?error.message:String(error)}`);}
   // Spec 114: the same tick also removes the unclaimed and discarded WhatsApp image copies.
-  try{const m=await sweepMessageMediaUploads(db);if(m.removed||m.failed)log(`Message media sweep: ${m.removed} removed, ${m.failed} failed`);}catch(error){log(`Message media sweep failed: ${error instanceof Error?error.message:String(error)}`);}
+  try{const m=await sweepMedia(db);if(m.removed||m.failed)log(`Message media sweep: ${m.removed} removed, ${m.failed} failed`);}catch(error){log(`Message media sweep failed: ${error instanceof Error?error.message:String(error)}`);}
  };
  const first=setTimeout(()=>void run(),firstRunMs);first.unref?.();
  const timer=setInterval(()=>void run(),intervalMs);timer.unref?.();
