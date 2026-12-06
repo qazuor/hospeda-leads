@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {salesMaterialCoverUrl,salesMaterialFileUrl,salesMaterialListQuery,salesMaterialMutation,salesMaterialShareRevokeInput,salesMaterialUploadInput} from './salesMaterials.schema';
+import {salesMaterialCoverUrl,salesMaterialDhashInput,salesMaterialFileUrl,salesMaterialListQuery,salesMaterialMutation,salesMaterialShareRevokeInput,salesMaterialUploadInput} from './salesMaterials.schema';
 
 const id='0b4fd1c8-0a5e-4f2b-9d1e-7d4b8c6a1f20',uploadId='5c0c1f86-2b1b-4b55-8d55-2a8f7f6b9e11';
 describe('salesMaterialMutation',()=>{
@@ -59,5 +59,22 @@ describe('salesMaterialShareRevokeInput (spec 89 §10)',()=>{
   expect(()=>salesMaterialShareRevokeInput.parse({shareId,reason:'no'})).toThrow();
   expect(()=>salesMaterialShareRevokeInput.parse({shareId,reason:'x'.repeat(501)})).toThrow();
   expect(()=>salesMaterialShareRevokeInput.parse({shareId:'7',reason:'Motivo'})).toThrow();
+ });
+});
+
+describe('spec 114 dhash',()=>{
+ const base={action:'create',id,title:'Folleto',description:'',kind:'deliverable',source:'file',categoryIds:[],version:{uploadId}};
+ it('accepts a 16 lowercase hex hash, null or none on create and version',()=>{
+  for(const dhash of ['0123456789abcdef',null,undefined])expect(salesMaterialMutation.safeParse({...base,dhash}).success).toBe(true);
+  expect(salesMaterialMutation.safeParse({action:'version',id,revision:1,version:{uploadId},dhash:'ffffffffffffffff'}).success).toBe(true);
+ });
+ it('rejects anything that is not 16 lowercase hex',()=>{
+  for(const dhash of ['0123456789ABCDEF','0123456789abcde','0123456789abcdef0','zzzzzzzzzzzzzzzz',''])expect(salesMaterialMutation.safeParse({...base,dhash}).success,dhash).toBe(false);
+ });
+ it('validates the backfill input strictly',()=>{
+  expect(salesMaterialDhashInput.safeParse({versionId:id,dhash:'0123456789abcdef'}).success).toBe(true);
+  expect(salesMaterialDhashInput.safeParse({versionId:id,dhash:'nope'}).success).toBe(false);
+  expect(salesMaterialDhashInput.safeParse({versionId:'x',dhash:'0123456789abcdef'}).success).toBe(false);
+  expect(salesMaterialDhashInput.safeParse({versionId:id,dhash:'0123456789abcdef',extra:1}).success).toBe(false);
  });
 });
