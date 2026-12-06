@@ -3,3 +3,4 @@
 .hint{color:var(--muted-foreground);font-size:13px}
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .error{margin:0;width:100%;color:var(--error);font-size:13px}
+.audio{margin:4px 0 0;color:var(--muted-foreground);font-size:13px}
