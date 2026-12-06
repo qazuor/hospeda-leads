@@ -189,7 +189,10 @@ export function readChat(doc: Document = document): ChatRead {
       const { sentAt, author: read, clock } = metadata(row);
       // An album has no author node: it is «Tú» only once the layout (or the fallback) decided it was sent, never from its free-text label alone.
       const author = read ?? (direction === "out" && row.matches("[data-testid='image-album']") ? "Tú" : null);
-      const media=mediaOf(row),mediaInfo=media?mediaDetails(row):undefined;return [{ externalId, direction, text: textOf(row).slice(0, 10000), sentAt, author: author?.slice(0, 200) ?? null,...(media?{media}:{}),...(mediaInfo?{mediaInfo}:{}),...(clock?{clock}:{}) }];
+      const media=mediaOf(row),mediaInfo=media?mediaDetails(row):undefined,text=textOf(row).slice(0, 10000);
+      // A deleted message («Eliminaste este mensaje») has no selectable text nor media: the server rejects it as empty, so it is never offered.
+      if (!text && !media) return [];
+      return [{ externalId, direction, text, sentAt, author: author?.slice(0, 200) ?? null,...(media?{media}:{}),...(mediaInfo?{mediaInfo}:{}),...(clock?{clock}:{}) }];
     });
     const messages: ChatMessage[] = inheritDays(read).map(({ clock: _clock, ...message }) => message);
     // Current ids no longer name the chat: several different senders among received messages means a group.
