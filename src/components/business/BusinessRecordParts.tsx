@@ -1,4 +1,4 @@
-import { AtSign, Clock, Ellipsis, Instagram, MessageCircle, NotebookPen, PenLine, Phone, Plus, type LucideIcon } from 'lucide-react';
+import { AtSign, CalendarPlus, Clock, Ellipsis, Instagram, MessageCircle, NotebookPen, PenLine, Phone, Plus, type LucideIcon } from 'lucide-react';
 import { referralModeOf, referralModeTag } from '../../helpers/referralMode';
 import { Button } from '../Button';
 import { CrmTag } from '../BusinessStatusChip';
@@ -27,18 +27,19 @@ export function ChannelButtons({ state, onChannel, add, onAdd, variant = 'labell
       : <Button key={channel} size="lg" variant="outline" className={styles.act + addClass} data-channel={channel} data-add={addLabel ? '' : undefined} aria-label={addLabel} title={addLabel} disabled={!!reason} disabledReason={reason} onClick={onClick}><Icon size={18} aria-hidden="true"/>{addLabel ? <><span className={styles.addFull}>{addLabel}</span><span className={styles.addShort} aria-hidden="true">+ {ADD_SHORT_LABELS[channel]}</span></> : label}</Button>; })}</>;
 }
 
-/** «Registrar comunicación» (primary) and «Agregar nota» / «Nota». */
-export function RecordPrimaryActions({ registerReason, noteReason, onRegister, onNote, shortNote = false }: { registerReason: string; noteReason: string; onRegister: () => void; onNote: () => void; shortNote?: boolean }) {
+/** «Registrar comunicación» (primary), «Agregar nota» / «Nota» and, when `onTask` is given (desktop header), «Cargar tarea». */
+export function RecordPrimaryActions({ registerReason, noteReason, onRegister, onNote, shortNote = false, onTask, taskReason = '' }: { registerReason: string; noteReason: string; onRegister: () => void; onNote: () => void; shortNote?: boolean; onTask?: () => void; taskReason?: string }) {
   return <>
     <Button size="lg" className={styles.actMain} disabled={!!registerReason} disabledReason={registerReason} onClick={onRegister}><PenLine size={18} aria-hidden="true"/>{VOCAB.registerCommunication}</Button>
     <Button size="lg" variant="outline" className={styles.actNote} disabled={!!noteReason} disabledReason={noteReason} onClick={onNote}><NotebookPen size={18} aria-hidden="true"/>{shortNote ? VOCAB.note : VOCAB.addNote}</Button>
+    {onTask && <Button size="lg" variant="outline" className={styles.actNote} disabled={!!taskReason} disabledReason={taskReason} onClick={onTask}><CalendarPlus size={18} aria-hidden="true"/>Cargar tarea</Button>}
   </>;
 }
 
 /** Entries of the «…» menu, already filtered by role and state. */
-export type RecordMenuActions = { onVerify?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; /** Admin, referred business: «Cerrar ayuda» / «Devolver al vendedor» and the switch to the other mode. */ referral?: { endLabel: string; onEnd: () => void; switchLabel: string; onSwitch: () => void }; onClearDnc?: () => void; onArchive?: () => void; onTrash?: () => void };
+export type RecordMenuActions = { onVerify?: () => void; /** Admin: «Cambiar responsable». */ onChangeResponsible?: () => void; onReportNotExists?: () => void; onRecordDnc?: () => void; onRefer?: () => void; /** Admin, referred business: «Cerrar ayuda» / «Devolver al vendedor» and the switch to the other mode. */ referral?: { endLabel: string; onEnd: () => void; switchLabel: string; onSwitch: () => void }; onClearDnc?: () => void; onArchive?: () => void; onTrash?: () => void };
 
-/** «…» menu (spec 111 §Ficha): verify, report «no existe», «Pidió no ser contactado», «Derivar al admin» and, for admins, «Quitar No contactar», archive and trash. */
+/** «…» menu (spec 111 §Ficha): verify, report «no existe», «Pidió no ser contactado», «Derivar al admin» and, for admins, «Cambiar responsable», «Quitar No contactar», archive and trash. */
 export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuActions; archived: boolean }) {
   const main = [
     actions.onVerify && <DropdownMenuItem key="verify" onSelect={actions.onVerify}>Marcar como verificado</DropdownMenuItem>,
@@ -49,6 +50,7 @@ export function RecordActionsMenu({ actions, archived }: { actions: RecordMenuAc
     actions.referral && <DropdownMenuItem key="switch-referral" onSelect={actions.referral.onSwitch}>{actions.referral.switchLabel}</DropdownMenuItem>,
   ].filter(Boolean);
   const admin = [
+    actions.onChangeResponsible && <DropdownMenuItem key="responsible" onSelect={actions.onChangeResponsible}>Cambiar responsable</DropdownMenuItem>,
     actions.onClearDnc && <DropdownMenuItem key="clear-dnc" onSelect={actions.onClearDnc}>Quitar «No contactar»</DropdownMenuItem>,
     actions.onArchive && <DropdownMenuItem key="archive" onSelect={actions.onArchive}>{archived ? 'Desarchivar' : 'Archivar'}</DropdownMenuItem>,
     actions.onTrash && <DropdownMenuItem key="trash" onSelect={actions.onTrash}>Mandar a la Papelera</DropdownMenuItem>,
