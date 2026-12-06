@@ -6,6 +6,13 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
+- **Spec 114 (media de WhatsApp en el historial):**
+  - (a) Fase 3: transcripción de audios con OpenAI (`gpt-transcribe`); pedir al propietario la API key para Coolify.
+  - (b) Fase 4: copia a R2 de imágenes sin material y barrido que borre también los objetos de subidas descartadas.
+  - (c) Fase 5: Playwright, publicar el script 2.1.0, docs de uso y variables en `COOLIFY_DEPLOY.md`.
+  - (d) Ajustar `DHASH_MAX_DISTANCE`/`DHASH_MIN_MARGIN` con imágenes reales tras «Calcular huellas».
+  - (e) Seguimientos sin decidir: «Quitar» sobre una coincidencia automática (falta un valor «sin material» en el contrato), mostrar el material asociado tras registrar, materiales `social` en el selector de la tarjeta, el cambio manual en la línea de tiempo, álbumes con material (D7) y el atasco del backfill si 10 imágenes fallan siempre.
+  - (f) `/closeIssue 114` (o el equivalente) al terminar.
 - **Spec 113 (ganancias reales desde Hospeda), antes de usarla:**
   - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`). Falta que Hospeda termine los PR 3 a 5 y pase la URL base de staging y los pasos para crear el cliente `crm`.
   - (b) Smoke en `staging` con eventos de Hospeda staging: vínculo, transiciones, «Para decidir», «Mis ganancias», pagos y simulador con el catálogo real.
