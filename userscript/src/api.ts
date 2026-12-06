@@ -1,4 +1,5 @@
 import { USERSCRIPT_VERSION } from "./version";
+import type { CopyUpload } from "./imageCopy";
 
 export type AttachMetadata={eligible:boolean;reason:string|null;fileName:string|null;mimeType:string|null;byteSize:number|null;kind:"document"|"image"|null};
 export type Media="document"|"image"|"video"|"audio"|null;
@@ -143,5 +144,28 @@ export function transcribeAudio(base:string,token:string,payload:{accountId:stri
     const fallback=response.status===401?"Token inválido o revocado. Configurá uno nuevo desde el menú del script.":response.status===426?"Actualizá el script desde el menú de Tampermonkey.":response.status===403?"No tenés permiso para ver este negocio.":response.status>=500?"El CRM no está disponible. Probá de nuevo en unos minutos.":"No se pudo transcribir el audio.";
     reject(new ApiError(body.error||fallback,response.status));
    },onerror:()=>reject(new ApiError("No se pudo conectar con el CRM.",0)),ontimeout:()=>reject(new ApiError("La transcripción tardó demasiado. Podés reintentar.",0))});
+ });
+}
+
+/**
+ * Spec 114 §7.3: uploads the compressed copy of an image through the CRM (multipart; the R2 bucket is not reachable from WhatsApp Web). A refusal
+ * the seller cannot fix by retrying is a typed result; an older CRM without the route (404) is `unavailable` and degrades quietly. No automatic retry.
+ */
+export function uploadMediaCopy(base:string,token:string,payload:{accountId:string;externalId:string;image:Blob}):Promise<CopyUpload>{
+ if(!requestAllowed())return Promise.reject(new ApiError("El script está apagado para esta cuenta.",409));
+ return new Promise((resolve,reject)=>{
+  const form=new FormData();form.set("accountId",payload.accountId);form.set("externalId",payload.externalId);form.set("file",payload.image,"image.jpg");
+  GM_xmlhttpRequest({method:"POST",url:`${base}/_api/userscript/media_upload`,headers:{Authorization:`Bearer ${token}`,"X-Hospeda-Userscript-Version":USERSCRIPT_VERSION},data:form,timeout:60_000,responseType:"json",
+   onload:response=>{
+    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {uploadId?:string;reason?:string;error?:string};
+    if(response.status>=200&&response.status<300&&typeof body.uploadId==="string"){resolve({ok:true,uploadId:body.uploadId});return;}
+    if(response.status===404){resolve({ok:false,reason:"unavailable"});return;}
+    // Only this route's own 413 says `too_large`; the global body limit of an older CRM answers 413 without a reason and means «no such route».
+    if(response.status===413){resolve({ok:false,reason:body.reason==="too_large"?"too_large":"unavailable"});return;}
+    if(response.status===415){resolve({ok:false,reason:"unsupported"});return;}
+    if(response.status===429){resolve({ok:false,reason:body.reason==="busy"?"busy":"rate_limited"});return;}
+    const fallback=response.status===401?"Token inválido o revocado. Configurá uno nuevo desde el menú del script.":response.status===426?"Actualizá el script desde el menú de Tampermonkey.":response.status===403?"No tenés permiso para ver este negocio.":response.status>=500?"El CRM no está disponible. Podés reintentar.":"No se pudo subir la copia.";
+    reject(new ApiError(body.error||fallback,response.status));
+   },onerror:()=>reject(new ApiError("No se pudo conectar con el CRM.",0)),ontimeout:()=>reject(new ApiError("La subida tardó demasiado. Podés reintentar.",0))});
  });
 }

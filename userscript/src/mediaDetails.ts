@@ -2,7 +2,7 @@ import { dhashFromImage } from "../../src/helpers/dhash";
 import type { Media } from "./api";
 
 /** Spec 114 §6.4: what the script reads from a media bubble and sends as `mediaInfo` (§7.1). */
-export type MediaInfo = { fileName?: string; durationSeconds?: number; dhash?: string; materialId?: string; transcribed?: boolean; transcriptionId?: string };
+export type MediaInfo = { fileName?: string; durationSeconds?: number; dhash?: string; materialId?: string; transcribed?: boolean; transcriptionId?: string; uploadId?: string };
 
 /** A quoted reply carries a copy of the original's media: nothing inside it describes this message. */
 export const QUOTED = "[data-testid^='quoted'], [aria-label*='citado' i]";

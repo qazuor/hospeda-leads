@@ -19,18 +19,19 @@ describe('scheduleSalesMaterialUploadSweep',()=>{
   vi.useFakeTimers();setR2StorageForTests({storage:null});
   const transaction=vi.fn(()=>({execute:vi.fn(async()=>null)}));
   const db={transaction} as unknown as Kysely<DB>;const log=vi.fn();
-  const stop=scheduleSalesMaterialUploadSweep({db,intervalMs:1000,firstRunMs:10,log});
+  const sweepMedia=vi.fn(async()=>({removed:0,failed:0}));
+  const stop=scheduleSalesMaterialUploadSweep({db,intervalMs:1000,firstRunMs:10,log,sweepMedia});
   await vi.advanceTimersByTimeAsync(2500);expect(transaction).not.toHaveBeenCalled();
   setR2StorageForTests({storage:{origin:'http://stub'} as never});
   await vi.advanceTimersByTimeAsync(1000);expect(transaction).toHaveBeenCalledTimes(1);
-  stop();await vi.advanceTimersByTimeAsync(5000);expect(transaction).toHaveBeenCalledTimes(1);expect(log).not.toHaveBeenCalled();
+  stop();await vi.advanceTimersByTimeAsync(5000);expect(transaction).toHaveBeenCalledTimes(1);expect(sweepMedia).toHaveBeenCalledTimes(1);expect(log).not.toHaveBeenCalled();
  });
  it('logs a failed run instead of crashing the server',async()=>{
   vi.useFakeTimers();setR2StorageForTests({storage:{origin:'http://stub'} as never});
   const db={transaction:()=>({execute:async()=>{throw new Error('db down')}})} as unknown as Kysely<DB>;const log=vi.fn();
-  const stop=scheduleSalesMaterialUploadSweep({db,intervalMs:1000,firstRunMs:10,log});
+  const stop=scheduleSalesMaterialUploadSweep({db,intervalMs:1000,firstRunMs:10,log,sweepMedia:async()=>{throw new Error('r2 down')}});
   await vi.advanceTimersByTimeAsync(20);stop();
-  expect(log).toHaveBeenCalledWith('Sales material sweep failed: db down');
+  expect(log).toHaveBeenCalledWith('Sales material sweep failed: db down');expect(log).toHaveBeenCalledWith('Message media sweep failed: r2 down');
  });
 });
 describe('readUrlSeconds',()=>{

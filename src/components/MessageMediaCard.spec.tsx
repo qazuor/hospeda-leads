@@ -90,4 +90,23 @@ describe('MessageMediaCard',()=>{
   show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
   fireEvent.click(screen.getByRole('button',{name:'Quitar'}));await screen.findByRole('alert');expect(spy).not.toHaveBeenCalled();
  });
+ it('shows a thumbnail of the stored copy through the signed route (never an object key) and opens it larger',async()=>{
+  show(<MessageMediaCard media={media({hasCopy:true,material:null,matchSource:null})} admin={false} accountId="7" canWrite={false}/>);
+  const thumb=screen.getByTestId('message-media-thumb');
+  expect(thumb.querySelector('img')!.getAttribute('src')).toBe('/_api/message_media/view?id=a');
+  expect(screen.queryByTestId('message-media-large')).toBeNull();
+  fireEvent.click(thumb);
+  expect((await screen.findByTestId('message-media-large')).getAttribute('src')).toBe('/_api/message_media/view?id=a');
+ });
+ it('offers «Asociar material» next to a copy without material, and no thumbnail without a copy or for other kinds',()=>{
+  show(<MessageMediaCard media={media({hasCopy:true,material:null,matchSource:null})} admin accountId="7" canWrite/>);
+  expect(screen.getByRole('button',{name:'Asociar material'})).toBeTruthy();cleanup();
+  show(<MessageMediaCard media={media({hasCopy:false})} admin accountId="7" canWrite/>);expect(screen.queryByTestId('message-media-thumb')).toBeNull();cleanup();
+  show(<MessageMediaCard media={media({kind:'document',hasCopy:true})} admin accountId="7" canWrite/>);expect(screen.queryByTestId('message-media-thumb')).toBeNull();
+ });
+ it('replaces a thumbnail that cannot load with a short notice',()=>{
+  show(<MessageMediaCard media={media({hasCopy:true})} admin accountId="7" canWrite/>);
+  fireEvent.error(screen.getByTestId('message-media-thumb').querySelector('img')!);
+  expect(screen.getByRole('status').textContent).toBe('La copia de la imagen no está disponible.');
+ });
 });

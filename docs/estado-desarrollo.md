@@ -14,6 +14,11 @@ Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114
   - Script: captura el `blob:` de la nota de voz reproducida (WhatsApp usa un `Audio` fuera del DOM), transcribe en la vista previa con cola de 2, guarda el resultado aunque se cierre la vista previa, «Reintentar» manual.
   - Historial: «🎤 Audio 0:12 · transcripto».
   - Variables `OPENAI_API_KEY` y `OPENAI_TRANSCRIBE_MODEL` (Coolify, todavía sin cargar).
+- **Fase 4 (copia de imágenes):**
+  - `POST /_api/userscript/media_upload`: la imagen pasa por el CRM (no PUT directo a R2: el CORS del bucket y el `@connect` del script solo permiten el CRM). JPEG ≤ 2 MB validado por firma, 120 por hora y 2 en curso por usuario (tope global 6), clave `message-media/<negocio>/<uuid>.jpg`. Migración 086: índice de la cuenta por hora.
+  - Barrido cada 6 h: borra de R2 las subidas vencidas (con 15 min de margen) y las descartadas por anulación.
+  - `GET /_api/message_media/view`: 302 a una URL firmada de 5 min, con lectura del negocio.
+  - Historial: miniatura y vista grande. Script: comprime (1280 px, calidad 0.8→0.5) solo las imágenes sin material, sube antes de registrar (cola de 2), «Reintentar» solo cuando puede servir; un CRM viejo se trata como «sin copia».
   - Pruebas: `test:message-media`, `test-userscript`, `test-userscript-material-file`, `test-inbox`, `test-sales-material`, typecheck, build y los specs unitarios tocados.
 
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026

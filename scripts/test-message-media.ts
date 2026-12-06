@@ -7,6 +7,10 @@ import {setServerSession} from '../src/helpers/getSetServerSession';
 import {assertBusinessAccess,CrmForbidden} from '../src/helpers/crmPermissions';
 import {tokenCreate,prepare,materialAdd,dispatch,register,voidRegistration} from '../src/endpoints/userscript';
 import {transcribe} from '../src/endpoints/userscriptTranscribe';
+import {mediaUpload} from '../src/endpoints/userscriptMediaUpload';
+import {handle as viewMedia} from '../src/endpoints/messageMediaView';
+import {sweepMessageMediaUploads} from '../src/helpers/messageMediaUpload';
+import {createR2Storage,r2Config,R2Unavailable} from '../src/helpers/r2';
 import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import superjson from 'superjson';
@@ -357,5 +361,124 @@ try{
   await quality({action:'merge_confirm',sourceId:String(source.id),destinationId:String(destination.id),token:preview.token,selections:Object.fromEntries(businessFields.map(f=>[f,'destination'])),reason:'Mismo negocio revisado',confirm:true});
   assert.equal((await sql<{accountId:string}>`SELECT mm.account_id::text AS "accountId" FROM crm_message_media mm JOIN crm_inbound_messages i ON i.id=mm.inbound_message_id WHERE i.external_id=${x}`.execute(db)).rows[0]?.accountId,String(destination.id));
  }
- console.log('PASS message media integration (spec 114 phases 1-3): rows, idempotency, share / file name / dHash / manual matches, internal and archived excluded, transcription proof, /transcribe (mock OpenAI, limit, permissions), image upload ownership, merge, manual change (permissions, eligibility, conflict, audit), media in the timeline, admin dHash backfill.');
+ // Phase 4 (spec 114 T-016..T-018): image copies through the CRM (§7.3), the sweep and the signed view (§7.4). R2 is a local mock that R2_ENDPOINT points to.
+ {
+  const objects=new Map<string,{body:Buffer;type:string}>(),keepEndpoint=process.env.R2_ENDPOINT;
+  const r2=createServer((request,response)=>{
+   const url=new URL(request.url!,'http://r2.test'),[,bucket,...rest]=url.pathname.split('/'),key=rest.map(decodeURIComponent).join('/');
+   const signed=url.searchParams.has('X-Amz-Signature')||String(request.headers.authorization??'').startsWith('AWS4-HMAC-SHA256');
+   if(bucket!=='crm-material'||!signed){response.writeHead(403).end();return;}
+   if(request.method==='PUT'){const chunks:Buffer[]=[];request.on('data',c=>chunks.push(c as Buffer));request.on('end',()=>{objects.set(key,{body:Buffer.concat(chunks),type:String(request.headers['content-type']??'')});response.writeHead(200).end();});return;}
+   if(request.method==='DELETE'){objects.delete(key);response.writeHead(204).end();return;}
+   const found=objects.get(key);if(!found){response.writeHead(404).end();return;}
+   response.writeHead(200,{'Content-Type':found.type,'Content-Length':found.body.length}).end(found.body);
+  });
+  await new Promise<void>(resolve=>r2.listen(0,'127.0.0.1',resolve));
+  const r2Origin=`http://127.0.0.1:${(r2.address() as AddressInfo).port}`;process.env.R2_ENDPOINT=r2Origin;
+  try{
+   const jpeg=(size=2048)=>{const bytes=Buffer.alloc(size,7);bytes.set([0xff,0xd8,0xff,0xe0]);return bytes;};
+   const headers=(auth:string)=>({Authorization:`Bearer ${auth}`,'X-Hospeda-Userscript-Version':'2.0.0'});
+   const up=async(auth:string,m:{accountId?:string;externalId?:string|null;file?:Buffer|null;type?:string}={})=>{
+    const form=new FormData();form.set('accountId',m.accountId??accountId);if(m.externalId!==null)form.set('externalId',m.externalId??`up_${randomUUID()}`);
+    if(m.file!==null)form.set('file',new Blob([new Uint8Array(m.file??jpeg())],{type:m.type??'image/jpeg'}),'image.jpg');
+    const res=await mediaUpload(new Request('http://localhost/_api/userscript/media_upload',{method:'POST',headers:headers(auth),body:form}));
+    return {status:res.status,body:await res.json() as {uploadId?:string;reason?:string;error?:string}};
+   };
+   const uploadRow=async(id:string)=>(await sql<{status:string;objectKey:string;bytes:number;mime:string;accountId:string;externalId:string;actorEmail:string;ttl:number}>`SELECT status,object_key AS "objectKey",bytes,mime,account_id::text AS "accountId",external_id AS "externalId",actor_email AS "actorEmail",extract(epoch FROM expires_at-created_at)::int AS ttl FROM crm_message_media_uploads WHERE id=${id}::uuid`.execute(db)).rows[0];
+   const view=(who:{cookie:string}|null,id:string)=>viewMedia(new Request(`http://localhost/_api/message_media/view?id=${id}`,{headers:who?{Cookie:who.cookie}:{}}));
+   const countFor=async(email:string)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_media_uploads WHERE actor_email=${email}`.execute(db)).rows[0]!.n);
+   // Upload OK: the CRM stores the JPEG in R2 under message-media/<accountId>/<uuid>.jpg and records a pending, 1-hour upload.
+   const externalId=`up_ok_${randomUUID()}`,ok=await up(token,{externalId});
+   assert.equal(ok.status,200,JSON.stringify(ok.body));assert.ok(ok.body.uploadId);
+   const row=(await uploadRow(ok.body.uploadId!))!;
+   assert.deepEqual({status:row.status,bytes:row.bytes,mime:row.mime,accountId:row.accountId,externalId:row.externalId,actor:row.actorEmail,ttl:row.ttl},{status:'pending',bytes:2048,mime:'image/jpeg',accountId,externalId,actor:seller.user.email,ttl:3600});
+   assert.match(row.objectKey,new RegExp(`^message-media/${accountId}/[0-9a-f-]{36}\\.jpg$`));
+   assert.equal(objects.get(row.objectKey)?.body.length,2048);assert.equal(objects.get(row.objectKey)?.type,'image/jpeg');
+   // Register consumes it: the media row keeps the copy and the upload is completed.
+   const [done]=await reg([{externalId,text:'[imagen]',media:'image',mediaInfo:{uploadId:ok.body.uploadId}}]);assert.equal(done!.status,'created');
+   assert.deepEqual({key:(await one(externalId)).copyObjectKey,bytes:(await one(externalId)).copyBytes},{key:row.objectKey,bytes:2048});assert.equal((await uploadRow(ok.body.uploadId!))!.status,'completed');
+   // Ownership: another user's upload (for their own business), an expired upload and another WhatsApp id are ignored and stay pending.
+   const otherAccount=await db.insertInto('crmAccounts').values({nombre:`Media other ${stamp}`,ciudad:'Colón',assignedUserEmail:other.user.email,status:'contacted'}).returningAll().executeTakeFirstOrThrow();
+   const theirs=await up(otherToken,{accountId:String(otherAccount.id),externalId:`mine_${randomUUID()}`});assert.equal(theirs.status,200);
+   const wrongId=await up(token,{externalId:`wb_${randomUUID()}`}),expired=await up(token,{externalId:`ex_${randomUUID()}`});
+   await sql`UPDATE crm_message_media_uploads SET expires_at=now()-interval '1 minute' WHERE id=${expired.body.uploadId!}::uuid`.execute(db);
+   const ownId=`own_${randomUUID()}`;
+   // `theirs` was uploaded for another business, so the seller registering the same WhatsApp id on his own business must not claim it either.
+   for(const [label,id,externalForRegister] of [['another user',theirs.body.uploadId!,(await uploadRow(theirs.body.uploadId!))!.externalId],['expired',expired.body.uploadId!,(await uploadRow(expired.body.uploadId!))!.externalId],['another WhatsApp id',wrongId.body.uploadId!,ownId]] as const){
+    const [r]=await reg([{externalId:externalForRegister,text:'[imagen]',media:'image',mediaInfo:{uploadId:id}}]);assert.equal(r!.status,'created',label);
+    assert.equal((await one(externalForRegister)).copyObjectKey,null,`${label} upload is ignored`);assert.equal((await uploadRow(id))!.status,'pending',`${label} upload stays pending`);
+   }
+   const lineB=await lineAccount('upload-business'),bId=`b_${randomUUID()}`,bUp=await up(token,{accountId:accountId,externalId:bId});assert.equal(bUp.status,200);
+   const [wb]=await reg([{externalId:bId,text:'[imagen]',media:'image',mediaInfo:{uploadId:bUp.body.uploadId}}],token,lineB.target);assert.equal(wb!.status,'created');assert.equal((await one(bId)).copyObjectKey,null,'an upload of another business is ignored');
+   // Permission and input limits.
+   // Sellers read every live business; an archived one is readable only by its owner and admins (assertAccountViewable).
+   assert.equal((await up(otherToken)).status,200,'another seller can read a live business');
+   await db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',account.id).execute();
+   try{assert.equal((await up(otherToken)).status,403,'no read access to an archived business');assert.equal((await up(token)).status,200,'the owner keeps read access');}finally{await db.updateTable('crmAccounts').set({archivedAt:null}).where('id','=',account.id).execute();}
+   assert.equal((await up('hcu_not-a-token')).status,401);
+   assert.equal((await up(token,{accountId:'999999999'})).status,404);
+   assert.equal((await up(token,{type:'image/png'})).status,415);assert.equal((await up(token,{file:Buffer.from('<html>not an image</html>')})).status,415,'magic bytes are checked, not the declared type');
+   const big=await up(token,{file:jpeg(2*1024*1024+10)});assert.deepEqual([big.status,big.body.reason],[413,'too_large']);
+   assert.equal((await up(token,{file:jpeg(2*1024*1024)})).status,200,'exactly 2 MB fits');
+   assert.equal((await up(token,{file:Buffer.alloc(0)})).status,400);assert.equal((await up(token,{file:null})).status,400);assert.equal((await up(token,{externalId:null})).status,400);assert.equal((await up(token,{accountId:'abc'})).status,400);
+   const notMultipart=await mediaUpload(new Request('http://localhost/_api/userscript/media_upload',{method:'POST',headers:{...headers(token),'Content-Type':'application/json'},body:'{}'}));assert.equal(notMultipart.status,400);
+   // R2 down: 503 and no row left behind.
+   const before=await countFor(seller.user.email);
+   process.env.R2_ENDPOINT='http://127.0.0.1:9';try{assert.equal((await up(token)).status,503);}finally{process.env.R2_ENDPOINT=r2Origin;}
+   assert.equal(await countFor(seller.user.email),before,'a failed PUT leaves no upload row');
+   // Rate limit: 120 uploads per user per hour (every status counts); the 121st is refused and records nothing; the window slides.
+   {
+    const limited=await identity('user'),limitedToken=await issue(limited.cookie,'Media limit'),mine=await db.insertInto('crmAccounts').values({nombre:`Media limit ${stamp}`,ciudad:'Colón',assignedUserEmail:limited.user.email,status:'contacted'}).returningAll().executeTakeFirstOrThrow();
+    await sql`INSERT INTO crm_message_media_uploads(id,object_key,account_id,external_id,actor_email,mime,bytes,expires_at) SELECT gen_random_uuid(),'message-media/limit/'||gen_random_uuid()||'.jpg',${mine.id}::bigint,'limit_'||n,${limited.user.email},'image/jpeg',100,now()+interval '1 hour' FROM generate_series(1,120) n`.execute(db);
+    try{
+     const refused=await up(limitedToken,{accountId:String(mine.id)});assert.deepEqual([refused.status,refused.body.reason],[429,'rate_limited']);
+     assert.equal(await countFor(limited.user.email),120);
+     await sql`UPDATE crm_message_media_uploads SET created_at=now()-interval '2 hours' WHERE actor_email=${limited.user.email} AND external_id='limit_1'`.execute(db);
+     assert.equal((await up(limitedToken,{accountId:String(mine.id)})).status,200,'the window slides');
+    }finally{await sql`DELETE FROM crm_message_media_uploads WHERE actor_email=${limited.user.email}`.execute(db);}
+   }
+   // Sweep: expired pending and old discarded uploads are deleted from R2 and removed; fresh discarded, live pending and completed ones stay. An R2 error keeps the row.
+   {
+    const real=createR2Storage({config:r2Config()!});
+    const seed=async(m:{status:string;expires:string;age?:string;stored?:boolean})=>{const id=randomUUID(),key=`message-media/${accountId}/sweep-${randomUUID()}.jpg`;if(m.stored!==false)objects.set(key,{body:jpeg(10),type:'image/jpeg'});await sql`INSERT INTO crm_message_media_uploads(id,object_key,account_id,external_id,actor_email,mime,bytes,status,created_at,expires_at) VALUES(${id}::uuid,${key},${accountId}::bigint,${`sweep_${id}`},${seller.user.email},'image/jpeg',10,${m.status},now()-${m.age??'0 minutes'}::interval,now()+${m.expires}::interval)`.execute(db);return {id,key};};
+    const expiredPending=await seed({status:'pending',expires:'-20 minutes',age:'2 hours'}),withinGrace=await seed({status:'pending',expires:'-5 minutes',age:'2 hours'}),discardedOld=await seed({status:'discarded',expires:'-30 minutes',age:'90 minutes'}),discardedFresh=await seed({status:'discarded',expires:'30 minutes',age:'10 minutes'}),live=await seed({status:'pending',expires:'30 minutes'}),completed=await seed({status:'completed',expires:'-30 minutes',age:'2 hours'}),gone=await seed({status:'pending',expires:'-20 minutes',age:'2 hours',stored:false}),blocked=await seed({status:'pending',expires:'-20 minutes',age:'2 hours'});
+    const failing={...real,remove:async(input:{key:string})=>{if(input.key===blocked.key)throw new R2Unavailable('R2 down');return real.remove(input);}};
+    const first=await sweepMessageMediaUploads(db,{storage:failing,limit:5000});assert.equal(first.failed,1);assert.ok(first.removed>=3);
+    for(const removed of [expiredPending,discardedOld,gone]){assert.equal(objects.has(removed.key),false);assert.equal(await uploadRow(removed.id),undefined,'the row is removed once the object is deleted');}
+    for(const kept of [discardedFresh,live,completed,withinGrace]){assert.ok(objects.has(kept.key),'object kept (live, fresh discarded, completed, or inside the 15-minute grace)');assert.ok(await uploadRow(kept.id),'row kept');}
+    assert.ok(objects.has(blocked.key)&&await uploadRow(blocked.id),'an R2 failure keeps the object and the row for the next sweep');
+    const second=await sweepMessageMediaUploads(db,{storage:real,limit:5000});assert.ok(second.removed>=1);assert.equal(objects.has(blocked.key),false);assert.equal(await uploadRow(blocked.id),undefined);
+    // A void discards the claimed copy (and deletes its media row); the sweep then deletes its object once the upload is old enough.
+    const voidedKey=(await one(externalId)).copyObjectKey!;
+    await sql`UPDATE crm_message_media_uploads SET status='discarded',created_at=now()-interval '2 hours' WHERE id=${ok.body.uploadId!}::uuid`.execute(db);
+    // NOT EXISTS guard: a discarded upload whose key a media row still references survives the sweep, object included.
+    await sweepMessageMediaUploads(db,{storage:real,limit:5000});assert.ok(objects.has(voidedKey),'a referenced copy is never deleted');assert.ok(await uploadRow(ok.body.uploadId!),'its upload row stays');
+    await sql`DELETE FROM crm_message_media WHERE copy_object_key=${voidedKey}`.execute(db);
+    await sweepMessageMediaUploads(db,{storage:real,limit:5000});assert.equal(objects.has(voidedKey),false,'the object of a voided copy is deleted');assert.equal(await uploadRow(ok.body.uploadId!),undefined);
+   }
+   // View (§7.4): a seller with read access gets a 302 to a short signed GET; no access is 403, a missing id 404, no session 401. The body never carries the key.
+   {
+    const viewId=`view_${randomUUID()}`,viewUp=await up(token,{externalId:viewId});const [vr]=await reg([{externalId:viewId,text:'[imagen]',media:'image',mediaInfo:{uploadId:viewUp.body.uploadId}}]);assert.equal(vr!.status,'created');
+    const mediaIdOf=async(external:string)=>(await sql<{id:string}>`SELECT mm.id::text AS id FROM crm_message_media mm JOIN crm_inbound_messages i ON i.id=mm.inbound_message_id WHERE i.external_id=${external}`.execute(db)).rows[0]!.id;
+    const mediaId=await mediaIdOf(viewId),key=(await one(viewId)).copyObjectKey!;
+    const admin=await identity('admin'),found=await view(seller,mediaId);
+    assert.equal(found.status,302);const location=new URL(found.headers.get('Location')!);
+    assert.equal(location.origin,r2Origin);assert.ok(location.searchParams.get('X-Amz-Signature'));assert.equal(location.searchParams.get('X-Amz-Expires'),'300');assert.equal(found.headers.get('Cache-Control'),'no-store');
+    assert.equal(await found.text(),'','the response body is empty');
+    assert.equal((await fetch(location)).status,200,'the signed URL serves the copy');
+    assert.equal((await view(admin,mediaId)).status,302);
+    assert.equal((await view(other,mediaId)).status,302,'any seller reads a live business');
+    await db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',account.id).execute();
+    try{const denied=await view(other,mediaId);assert.equal(denied.status,403);assert.ok(!(await denied.text()).includes(key));assert.equal(denied.headers.get('Location'),null);assert.equal((await view(seller,mediaId)).status,302,'the owner keeps read access');}finally{await db.updateTable('crmAccounts').set({archivedAt:null}).where('id','=',account.id).execute();}
+    assert.equal((await view(null,mediaId)).status,401);
+    assert.equal((await view(seller,randomUUID())).status,404);assert.equal((await view(seller,'not-a-uuid')).status,400);
+    const noCopy=`view_none_${randomUUID()}`;await reg([{externalId:noCopy,text:'[imagen]',media:'image'}]);
+    assert.equal((await view(seller,await mediaIdOf(noCopy))).status,404,'a message without a copy is 404');
+    await db.updateTable('crmAccounts').set({deletedAt:new Date()}).where('id','=',account.id).execute();
+    try{assert.equal((await view(seller,mediaId)).status,404,'a deleted business is 404');assert.equal((await view(admin,mediaId)).status,404);}finally{await db.updateTable('crmAccounts').set({deletedAt:null}).where('id','=',account.id).execute();}
+    assert.equal((await view(seller,mediaId)).status,302);
+   }
+  }finally{process.env.R2_ENDPOINT=keepEndpoint;await new Promise(resolve=>r2.close(resolve));}
+ }
+ console.log('PASS message media integration (spec 114 phases 1-4, image copies: upload through the CRM, sweep, signed view): rows, idempotency, share / file name / dHash / manual matches, internal and archived excluded, transcription proof, /transcribe (mock OpenAI, limit, permissions), image upload ownership, merge, manual change (permissions, eligibility, conflict, audit), media in the timeline, admin dHash backfill.');
 }finally{await db.destroy();}
