@@ -94,7 +94,7 @@ Verificado en `origin/staging` (`9fdc4f55`, 05/12/2026; script 2.0.0, migracione
    - Video o documento sin material: «Sin material asociado» y «Elegir material».
    - Audio reproducido: «🎤 Transcribiendo…» y después el texto; si falla, el error y «Reintentar».
    - Audio sin reproducir: «Reproducí el audio en WhatsApp para transcribirlo» y «Volver a leer».
-3. Toca «Registrar N mensajes». El script sube primero las copias de imágenes (sección 7.2) y después manda el lote con el bloque `media` de cada mensaje.
+3. Toca «Registrar N mensajes». El script sube primero las copias de imágenes (sección 7.3) y después manda el lote con el bloque `media` de cada mensaje.
 
 ### 5.2 En el CRM
 
@@ -255,9 +255,12 @@ mediaInfo: z.object({
 
 ### 7.3 `POST /_api/userscript/media_upload` (nuevo)
 
-- `scriptAuth`. JSON: `accountId`, `externalId`, `bytes` (≤ 2 MB), `mime` (`image/jpeg`). `assertBusinessAccess(…, write=false)`.
-- Crea `crm_message_media_uploads` con `expires_at = now() + 1 h` y devuelve `{ uploadId, url }` con un PUT firmado de R2 (`src/helpers/r2.ts`), prefijo `message-media/<accountId>/<uuid>.jpg`.
-- El script hace el PUT y después registra con `uploadId`. Una subida no confirmada vence; el barrido que ya limpia `crm_sales_material_uploads` se extiende para borrar estos objetos.
+- `scriptAuth`. `multipart/form-data`: `file` (`image/jpeg`, ≤ 2 MB), `accountId`, `externalId`. `assertBusinessAccess(…, write=false)`. Cuerpo máximo de la ruta: 2,5 MB.
+- **La imagen pasa por el CRM** (cambio del 06/12/2026 respecto de la primera versión de esta spec, que hacía un PUT firmado del script a R2). Motivo: el CORS del bucket de producción solo permite `https://crm.hospeda.com.ar`, y el `@connect` del script solo lista el CRM; sumar el host de R2 haría que Tampermonkey pida un permiso nuevo a cada vendedor. Es lo mismo que ya hace el material de la spec 105: el CRM hace de intermediario.
+- El servidor valida los bytes (firma JPEG `FF D8 FF`; el tipo declarado no alcanza), sube el objeto a R2 con `src/helpers/r2.ts` bajo `message-media/<accountId>/<uuid>.jpg`, crea `crm_message_media_uploads` con `expires_at = now() + 1 h` y devuelve `{ uploadId }`.
+- Límite: **120 subidas por hora por usuario** (cuenta todas las filas de `crm_message_media_uploads` del usuario, con cualquier estado), reservado bajo un lock advisory por usuario, más un tope de 2 subidas en curso por usuario que se verifica **antes** de leer el cuerpo. Pasado el límite → 429 con `reason: 'rate_limited'`. Tipo o firma inválidos → 415; más de 2 MB → 413 (`too_large`); R2 caído o sin configurar → 503 y no queda fila.
+- El script sube las copias y después registra con `uploadId`; `register` la pasa a `completed` y guarda `copy_object_key` en la fila de medios. Un negocio fusionado no cambia la clave del objeto: la copia sigue válida.
+- Limpieza: el barrido que ya limpia `crm_sales_material_uploads` también borra de R2, y después quita la fila, de las subidas que vencieron sin confirmar y de las `discarded` por una anulación (con al menos 1 hora de antigüedad, para que sigan contando en el límite). Las `completed` no se tocan. Un error de R2 deja la fila para el próximo barrido.
 
 ### 7.4 `GET /_api/message_media/view?id=` (nuevo, CRM)
 
@@ -337,7 +340,7 @@ mediaInfo: z.object({
 1. **Datos y contrato.** T-001 migración 084 + `schema.tsx`. T-002 verificar CORS de R2 para GET. T-003 `dhash.ts` + pruebas. T-004 `messageMediaMatch.ts` + pruebas. T-005 `registerSchema` con `mediaInfo` y escritura en `crm_message_media` (sin script todavía) + integración.
 2. **Material del vendedor.** T-006 dHash al subir material (cliente + confirmación). T-007 botón de admin «Calcular huellas» + endpoints. T-008 lectura `media` en ficha y bandeja. T-009 tarjeta de material y «Cambiar/Elegir material» en el CRM + endpoint 7.5. T-010 `mediaDetails` en el script (validar DOM real). T-011 renglón extra y «Cambiar» en la vista previa. Ajustar umbrales con imágenes reales.
 3. **Audio.** T-012 `transcription.ts` + configuración + pruebas. T-013 endpoint `transcribe` + tabla de control + límite. T-014 script: subir audio, mostrar texto, reintentar. T-015 etiqueta de audio en el historial.
-4. **Copia de imágenes.** T-016 `media_upload` + barrido. T-017 script: comprimir y subir. T-018 endpoint `view` + miniatura y vista grande en el CRM.
+4. **Copia de imágenes.** T-016 `media_upload` (la imagen pasa por el CRM, ver 7.3) + barrido de subidas vencidas y descartadas. T-017 script: comprimir en el navegador (canvas, JPEG, lado mayor 1280 px, calidad 0,8 a 0,5, tope 2 MB) y subir al registrar, con cola de 2. T-018 endpoint `view` + miniatura y vista grande en el CRM.
 5. **Cierre.** T-019 suite de integración en CI + Playwright. T-020 publicar script 2.1.0 (notas de versión, `userscript/README.md`). T-021 docs: `estado-desarrollo.md`, `pendientes.md`, `decisiones.md` (D1–D6), `guia-de-uso.md`, variables en `COOLIFY_DEPLOY.md`.
 
 Cada fase es un PR a `staging`. Las fases 3 y 4 dependen de la 1, no entre sí.
@@ -376,3 +379,9 @@ Pendiente de validar en real: el dHash de una imagen cargada (canvas sin contami
 ### Audio (fase 3, 06/12/2026)
 
 Al reproducir una nota de voz, WhatsApp Web no agrega ningún `<audio>` al DOM: llama `play()` sobre un `HTMLAudioElement` desconectado con `src` `blob:` (audio/ogg con `codecs=opus`), que se puede leer desde la página y sigue disponible después de pausar. El script engancha `HTMLMediaElement.prototype.play` por `unsafeWindow` y asigna el `blob:` a la fila cuyo botón «Reproducir mensaje de voz» (dentro de `ptt_audio_body`) se tocó.
+
+### Copia de imágenes (fase 4, 06/12/2026)
+
+- La copia viaja script → CRM → R2 (sección 7.3). El script no habla con R2 ni necesita permisos nuevos de Tampermonkey.
+- Solo se copia una imagen sin material asociado (ni automático ni elegido a mano). Si el vendedor elige un material después, no se sube copia. Si la subida falla, la vista previa muestra el error y «Reintentar»; tocar «Registrar» de nuevo registra ese mensaje sin copia. Un CRM viejo (404 en la ruta) se trata como «sin copia», sin error.
+- `GET /_api/message_media/view` responde 302 a una URL firmada de R2 de 5 minutos. La URL firmada contiene la clave del objeto (un UUID bajo `message-media/<negocio>/`): no se puede evitar con una URL firmada de R2. Lo que se garantiza es que el CRM nunca la devuelve en el cuerpo de una respuesta ni en un JSON de historial.
