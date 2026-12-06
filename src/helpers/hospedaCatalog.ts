@@ -1,7 +1,7 @@
 import {sql,type Kysely} from 'kysely';
 import {db} from './db';
 import type {DB,JsonValue} from './schema';
-import {hospedaPullConfig} from './hospedaConfig';
+import {hospedaPullConfig,hospedaRequestHeaders} from './hospedaConfig';
 import {hospedaCatalogSchema} from './hospedaContract';
 import {earningsCatalogFromHospeda,fallbackEarningsCatalog,type EarningsCatalog} from './earningsCatalog';
 
@@ -28,7 +28,7 @@ export async function fetchHospedaCatalog({fetchImpl=fetch,database=db}:{fetchIm
   const stored=await database.selectFrom('hospedaCatalog').select(['etag',sql<string>`catalog::text`.as('raw')]).where('id','=',true).executeTakeFirst();
   const storedValid=!!stored&&hospedaCatalogSchema.safeParse(JSON.parse(stored.raw)).success;
   const request=(etag:string|null)=>fetchImpl(`${config.apiUrl}/api/v1/integrations/catalog`,{signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-   headers:{'x-hospeda-integration-key':config.integrationKey,Accept:'application/json',...(etag?{'If-None-Match':etag}:{})}});
+   headers:{...hospedaRequestHeaders(config),...(etag?{'If-None-Match':etag}:{})}});
   const etag=storedValid?stored.etag:null;
   const response=await request(etag);
   if(response.status===304&&etag){
