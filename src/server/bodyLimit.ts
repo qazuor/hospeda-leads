@@ -15,6 +15,8 @@ export const ROUTE_BODY_LIMITS: Readonly<Record<string, number>> = {
   "/_api/data_quality": 3 * MiB,
   "/_api/settings_save": MiB,
   "/_api/inbound/instagram": MiB,
+  // Spec 114 §7.2: one voice note (<= 25 MB) plus the multipart envelope.
+  "/_api/userscript/transcribe": 26 * MiB,
 };
 
 /** Resolves the body cap for a request path. */
