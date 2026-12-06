@@ -7,6 +7,9 @@ import {setServerSession} from '../src/helpers/getSetServerSession';
 import {tokenCreate,prepare,materialAdd,dispatch,register,voidRegistration} from '../src/endpoints/userscript';
 import superjson from 'superjson';
 import {post as qualityPost} from '../src/endpoints/dataQuality';
+import {handle as changeMaterial} from '../src/endpoints/messageMediaMaterial';
+import {dhashPending,dhash as saveDhash} from '../src/endpoints/salesMaterials';
+import {businessTimeline} from '../src/helpers/businessHistoryServer';
 import {businessFields} from '../src/helpers/dataNormalization';
 import type {MergePreview} from '../src/endpoints/dataQuality.schema';
 
@@ -183,6 +186,55 @@ try{
   assert.equal(again!.id,messageId,'the same CRM message is completed again');assert.deepEqual(again!.media,{materialId:doc,title:`Folleto ${stamp}`,matchSource:'file_name'});
   const row=await one(second);assert.equal(row.kind,'document');assert.equal(row.copyObjectKey,null);assert.equal(row.dhash,null);
  }
+ // Phase 2 (spec 114 T-006..T-009): «Cambiar material» (§7.5), the admin-only dHash backfill (§6.3) and `media` in the history (§7.6).
+ {
+  const admin=await identity('admin');
+  const call=async<T>(handler:(r:Request)=>Promise<Response>,who:{cookie:string},body:unknown):Promise<{status:number;data:T&{error?:string}}>=>{const res=await handler(new Request('http://localhost/_api/x',{method:'POST',headers:{Cookie:who.cookie,'Content-Type':'application/json'},body:superjson.stringify(body)}));return {status:res.status,data:superjson.parse(await res.text())};};
+  const x=`p2_${randomUUID()}`;const [created]=await reg([{externalId:x,text:'[documento: sin-match.pdf]',media:'document',mediaInfo:{fileName:`sin-match-${stamp}.pdf`}}]);assert.equal(created!.status,'created');assert.equal(created!.media,null,'no automatic match');
+  const current=async()=>(await sql<{id:string;revision:string}>`SELECT mm.id::text AS id,mm.updated_at::text AS revision FROM crm_message_media mm JOIN crm_inbound_messages i ON i.id=mm.inbound_message_id WHERE i.external_id=${x}`.execute(db)).rows[0]!;
+  let media=await current();
+  // Permission: a seller who does not own the business cannot change it; no row is touched.
+  assert.equal((await call(changeMaterial,other,{mediaId:media.id,materialId:doc,revision:media.revision})).status,403);
+  assert.equal((await one(x)).materialId,null);
+  // Ineligible materials are refused: internal, archived, unknown.
+  for(const bad of [internal,archived,randomUUID()]){const r=await call(changeMaterial,seller,{mediaId:media.id,materialId:bad,revision:media.revision});assert.equal(r.status,400,`material ${bad}`);}
+  assert.equal((await one(x)).materialId,null);
+  // The owner chooses a material: manual, who, when, the current version; the audit line is written; no share is created.
+  const shares=async()=>(await sql<{n:number}>`SELECT count(*)::int AS n FROM crm_sales_material_shares WHERE material_id IN (${doc}::uuid,${img}::uuid)`.execute(db)).rows[0]!.n,sharesBefore=await shares();
+  const chosen=await call<{revision:string;material:{id:string;title:string}|null}>(changeMaterial,seller,{mediaId:media.id,materialId:doc,revision:media.revision});assert.equal(chosen.status,200,chosen.data.error);
+  assert.deepEqual(chosen.data.material,{id:doc,title:`Folleto ${stamp}`});
+  const row=await one(x);assert.deepEqual({materialId:row.materialId,materialVersion:row.materialVersion,matchSource:row.matchSource,matchedByEmail:row.matchedByEmail},{materialId:doc,materialVersion:1,matchSource:'manual',matchedByEmail:seller.user.email});assert.ok(row.matchedAt);
+  assert.equal(await shares(),sharesBefore,'associating afterwards is not a send');
+  assert.match((await sql<{summary:string}>`SELECT metadata->>'summary' AS summary FROM crm_commercial_journal WHERE account_id=${accountId}::bigint AND action='message_media_material' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.summary,/Material asociado al mensaje: Folleto/);
+  // A stale revision is a conflict; the fresh one changes it again, and null removes the association.
+  assert.equal((await call(changeMaterial,seller,{mediaId:media.id,materialId:img,revision:media.revision})).status,409);
+  media=await current();
+  assert.equal((await call(changeMaterial,seller,{mediaId:media.id,materialId:img,revision:media.revision})).status,200);assert.equal((await one(x)).materialId,img);
+  media=await current();
+  assert.equal((await call(changeMaterial,seller,{mediaId:media.id,materialId:null,revision:media.revision})).status,200);
+  const removed=await one(x);assert.deepEqual({materialId:removed.materialId,matchSource:removed.matchSource,matchedByEmail:removed.matchedByEmail},{materialId:null,matchSource:null,matchedByEmail:null});
+  // The history reads `media` with the material in one query (timeline), for both states.
+  media=await current();await call(changeMaterial,seller,{mediaId:media.id,materialId:doc,revision:media.revision});
+  const timeline=await businessTimeline(db,{family:[accountId],viewer:{email:seller.user.email,role:'user'}});
+  const item=timeline.items.find(i=>i.kind==='inbound'&&i.media?.id===media.id);assert.ok(item&&item.kind==='inbound','the media message is in the timeline');
+  assert.equal(item.media?.material?.title,`Folleto ${stamp}`);assert.equal(item.media?.matchSource,'manual');assert.equal(item.media?.hasCopy,false);
+  // dHash backfill: admin only, invalid hash rejected, only fills a missing hash, never overwrites.
+  const pendingImage=await material({title:`Sin huella ${stamp}`,fileName:`sin-huella-${stamp}.jpg`,mime:'image/jpeg',dhash:null});
+  const versionOf=async(materialId:string)=>(await sql<{id:string;dhash:string|null}>`SELECT id::text,dhash FROM crm_sales_material_versions WHERE material_id=${materialId}::uuid AND version=1`.execute(db)).rows[0]!;
+  const pendingVersion=await versionOf(pendingImage),hashedVersion=await versionOf(img),pdfVersion=await versionOf(doc);
+  const listAs=async(who:{cookie:string})=>{const res=await dhashPending(new Request('http://localhost/_api/sales_materials/dhash_pending',{headers:{Cookie:who.cookie}}));return {status:res.status,data:superjson.parse<{items:{versionId:string;viewUrl:string}[];remaining:number;error?:string}>(await res.text())};};
+  assert.equal((await listAs(seller)).status,403);
+  const listed=await listAs(admin);assert.equal(listed.status,200);
+  assert.ok(listed.data.items.some(i=>i.versionId===pendingVersion.id&&i.viewUrl.startsWith('http')),'a current image without a hash is listed with a signed URL');
+  assert.ok(!listed.data.items.some(i=>i.versionId===hashedVersion.id||i.versionId===pdfVersion.id),'hashed images and non-images are not listed');
+  assert.equal((await call(saveDhash,seller,{versionId:pendingVersion.id,dhash:'0123456789abcdef'})).status,403);
+  for(const invalid of ['0123456789ABCDEF','0123','zzzzzzzzzzzzzzzz'])assert.equal((await call(saveDhash,admin,{versionId:pendingVersion.id,dhash:invalid})).status,400,invalid);
+  assert.equal((await versionOf(pendingImage)).dhash,null);
+  assert.deepEqual((await call(saveDhash,admin,{versionId:pendingVersion.id,dhash:'0123456789abcdef'})).data,{saved:true});assert.equal((await versionOf(pendingImage)).dhash,'0123456789abcdef');
+  assert.deepEqual((await call(saveDhash,admin,{versionId:pendingVersion.id,dhash:'fedcba9876543210'})).data,{saved:false});assert.equal((await versionOf(pendingImage)).dhash,'0123456789abcdef','never overwritten');
+  assert.deepEqual((await call(saveDhash,admin,{versionId:pdfVersion.id,dhash:'0123456789abcdef'})).data,{saved:false});assert.equal((await versionOf(doc)).dhash,null,'a non-image keeps no hash');
+  assert.equal((await call(saveDhash,admin,{versionId:randomUUID(),dhash:'0123456789abcdef'})).status,404);
+ }
  // A business merge moves the media rows with their messages (the rows' account_id drives later permission checks).
  {
   const admin=await identity('admin');for(const u of [admin.user,seller.user])await db.insertInto('userPasswords').values({userId:u.id,passwordHash:'test-only'}).onConflict(oc=>oc.doNothing()).execute();
@@ -193,5 +245,5 @@ try{
   await quality({action:'merge_confirm',sourceId:String(source.id),destinationId:String(destination.id),token:preview.token,selections:Object.fromEntries(businessFields.map(f=>[f,'destination'])),reason:'Mismo negocio revisado',confirm:true});
   assert.equal((await sql<{accountId:string}>`SELECT mm.account_id::text AS "accountId" FROM crm_message_media mm JOIN crm_inbound_messages i ON i.id=mm.inbound_message_id WHERE i.external_id=${x}`.execute(db)).rows[0]?.accountId,String(destination.id));
  }
- console.log('PASS message media integration (spec 114 phase 1): rows, idempotency, share / file name / dHash / manual matches, internal and archived excluded, transcription proof, image upload ownership, merge.');
+ console.log('PASS message media integration (spec 114 phases 1-2): rows, idempotency, share / file name / dHash / manual matches, internal and archived excluded, transcription proof, image upload ownership, merge, manual change (permissions, eligibility, conflict, audit), media in the timeline, admin dHash backfill.');
 }finally{await db.destroy();}
