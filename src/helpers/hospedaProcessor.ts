@@ -62,6 +62,9 @@ const guardColumn:Readonly<Record<ClientGuard,string>>={trialOccurredAt:'trial_o
 type ClientValues=Omit<Updateable<HospedaClients>,'userId'|'vertical'|ClientGuard|'createdAt'|'updatedAt'>;
 
 /** Creates or updates one group of client columns, unless that group was already written by a newer event (`guard`). */
+/** Statuses of a successor that is still on its way to replace the current subscription. */
+const LIVE_SUCCESSOR_STATUSES=['PENDING_AUTHORIZATION','ACTIVE'] as const;
+
 async function upsertClient(trx:Trx,{userId,vertical,values,guard,occurredAt}:{userId:string;vertical:string;values:ClientValues;guard:ClientGuard;occurredAt:Date}):Promise<void> {
  const stamped={...values,[guard]:occurredAt};
  await trx.insertInto('hospedaClients').values({userId,vertical,...stamped}).onConflict(oc=>oc.columns(['userId','vertical'])
@@ -74,13 +77,19 @@ async function upsertClient(trx:Trx,{userId,vertical,values,guard,occurredAt}:{u
  * the client when a `plan_changed` makes it current. Its status events arrived while it was not current, so they only live in the event log.
  * No known state (or no readable status) → the status stays as it was. The payment method comes from the successor's `subscription.created`.
  */
-/** True when another PRINCIPAL subscription of the chain was created before `beforeSeq` and has not reached a terminal status yet. */
+/**
+ * True when the chain has a successor of `subscriptionId` that is still alive: a PRINCIPAL subscription created after it (by seq) and before
+ * `beforeSeq`, whose last known status is PENDING_AUTHORIZATION or ACTIVE. An allowlist on purpose: an unknown status never holds a loss.
+ * Hospeda closes the succession (plan_changed) in the same transaction as the old subscription's end, so a hold is never left open.
+ */
 async function hasLiveSuccessor(trx:Trx,{userId,chainId,subscriptionId,beforeSeq}:{userId:string;chainId:string;subscriptionId:string;beforeSeq:string}):Promise<boolean> {
- const terminal=sql.join(SUBSCRIPTION_LOST_STATUSES.map(s=>sql`${s}`));
+ const live=sql.join(LIVE_SUCCESSOR_STATUSES.map(s=>sql`${s}`));
  const row=(await sql<{one:number}>`SELECT 1 AS one FROM hospeda_events c WHERE c.subject_user_id=${userId} AND c.type='subscription.created' AND c.data->>'class'='PRINCIPAL'
    AND c.data->>'chainId'=${chainId} AND c.data->>'subscriptionId'<>${subscriptionId} AND c.seq<${beforeSeq}::bigint
-   AND NOT EXISTS(SELECT 1 FROM hospeda_events s WHERE s.subject_user_id=${userId} AND s.type='subscription.status_changed' AND s.seq<${beforeSeq}::bigint
-     AND s.data->>'subscriptionId'=c.data->>'subscriptionId' AND s.data->>'to' IN (${terminal})) LIMIT 1`.execute(trx)).rows[0];
+   AND c.seq>coalesce((SELECT max(o.seq) FROM hospeda_events o WHERE o.subject_user_id=${userId} AND o.type='subscription.created' AND o.data->>'subscriptionId'=${subscriptionId}
+     AND o.data->>'chainId'=${chainId} AND o.seq<${beforeSeq}::bigint),0)
+   AND coalesce((SELECT s.data->>'to' FROM hospeda_events s WHERE s.subject_user_id=${userId} AND s.type='subscription.status_changed' AND s.seq<${beforeSeq}::bigint
+     AND s.data->>'subscriptionId'=c.data->>'subscriptionId' AND s.data->>'chainId'=${chainId} ORDER BY s.seq DESC LIMIT 1),c.data->>'status') IN (${live}) LIMIT 1`.execute(trx)).rows[0];
  return !!row;
 }
 
