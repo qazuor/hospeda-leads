@@ -7,7 +7,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 # Pendientes y próximo trabajo
 
 - **Spec 114 (media de WhatsApp en el historial):**
-  - (a) Fase 3: transcripción de audios con OpenAI (`gpt-transcribe`); pedir al propietario la API key para Coolify.
+  - (a) Fase 3 en `staging`: al desplegar, cargar `OPENAI_API_KEY` en Coolify (la key ya existe, la guarda el propietario) y fijar un tope de gasto en OpenAI. Primera transcripción real en staging.
   - (b) Fase 4: copia a R2 de imágenes sin material y barrido que borre también los objetos de subidas descartadas.
   - (c) Fase 5: Playwright, publicar el script 2.1.0, docs de uso y variables en `COOLIFY_DEPLOY.md`.
   - (d) Ajustar `DHASH_MAX_DISTANCE`/`DHASH_MIN_MARGIN` con imágenes reales tras «Calcular huellas».
