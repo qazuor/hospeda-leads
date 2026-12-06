@@ -9,6 +9,7 @@ export const AUDIO_NOT_PLAYED = "Reproducí el audio en WhatsApp para transcribi
 const REASONS: Record<TranscribeFailure, string> = {
   disabled: "La transcripción no está disponible. El audio se registra sin transcribir.",
   rate_limited: "Llegaste al límite de transcripciones de esta hora. El audio se registra sin transcribir.",
+  provider_busy: "El servicio de transcripción está ocupado. Probá de nuevo en unos minutos.",
   too_large: "El audio es demasiado largo para transcribirlo.",
   unsupported: "No se pudo leer el formato del audio.",
   timeout: "La transcripción tardó demasiado.",
@@ -22,14 +23,51 @@ const CACHE_MS = 23 * 3600_000;
 const cache = new Map<string, { at: number; transcript: AudioTranscript }>();
 export const cachedTranscript = (key: string, now = Date.now()): AudioTranscript | null => { const hit = cache.get(key); if (!hit) return null; if (now - hit.at > CACHE_MS) { cache.delete(key); return null; } return hit.transcript; };
 export const rememberTranscript = (key: string, transcript: AudioTranscript, now = Date.now()): void => { cache.set(key, { at: now, transcript }); if (cache.size > 200) cache.delete(cache.keys().next().value!); };
-export const forgetTranscripts = (): void => cache.clear();
+export const forgetTranscripts = (): void => { cache.clear(); failures.clear(); };
+
+/** What the page does when a voice note plays (verified in WhatsApp Web, 06/12/2026): it calls `play()` on a DETACHED `<audio>` whose `currentSrc` is a `blob:` URL; no element enters the DOM. */
+const PLAYED_MAX = 60, CLICK_WINDOW_MS = 15_000, played = new Map<string, string>();
+const PTT_BUTTON = "[data-testid='ptt_audio_body'] button";
+let lastClick: { id: string; at: number } | null = null;
+const hooked = new WeakSet<object>();
+const pageWindow = (): Window & typeof globalThis => (typeof unsafeWindow !== "undefined" ? unsafeWindow : window);
+const rowIdOf = (node: Element | null): string | null => { const row = node?.closest("[data-id]"); return row && row.closest("#main") ? row.getAttribute("data-id") : null; };
+/** The row whose voice-note button currently reads «Pausar»: the one playing right now. */
+const playingRowId = (doc: Document): string | null => { for (const button of doc.querySelectorAll<HTMLElement>(PTT_BUTTON)) if (/pausar/i.test(button.getAttribute("aria-label") || "")) { const id = rowIdOf(button); if (id) return id; } return null; };
+export const rememberPlayed = (id: string, url: string): void => { played.delete(id); played.set(id, url); while (played.size > PLAYED_MAX) played.delete(played.keys().next().value!); };
+export const forgetPlayed = (): void => { played.clear(); lastClick = null; };
 
 /**
- * The `blob:` URL of a voice note the seller already played. WhatsApp renders no `<audio>` until the first play, then keeps one with a `blob:` source
- * in the message row; the lookup is tolerant (the element, its `<source>`, the row or its list item) and never looks at other messages' players.
- * Null means «not played yet», not an error.
+ * Starts recording which blob each voice note played from. Idempotent per window, calls the original `play()` untouched and never throws into the page:
+ * a capturing click on a row's voice-note button remembers that row, and the next `play()` of a `blob:` source is attributed to it (fallback: the row
+ * whose button reads «Pausar», checked at once and again shortly after, since WhatsApp updates the label after calling `play()`).
+ */
+export function installAudioCapture(win: Window & typeof globalThis = pageWindow()): void {
+  try {
+    if (hooked.has(win)) return; hooked.add(win);
+    const doc = win.document;
+    doc.addEventListener("click", event => { try { const id = event.target instanceof Element && event.target.closest(PTT_BUTTON) ? rowIdOf(event.target) : null; if (id) lastClick = { id, at: Date.now() }; } catch { /* never break the page */ } }, true);
+    const proto = win.HTMLMediaElement.prototype, original = proto.play;
+    proto.play = function (this: HTMLMediaElement): Promise<void> {
+      try {
+        const url = this.currentSrc || this.src;
+        if (url && url.startsWith("blob:")) {
+          const click = lastClick && Date.now() - lastClick.at < CLICK_WINDOW_MS ? lastClick.id : null, now = click ?? playingRowId(doc);
+          if (now) rememberPlayed(now, url);
+          else win.setTimeout(() => { try { const late = playingRowId(doc); if (late) rememberPlayed(late, url); } catch { /* ignore */ } }, 400);
+        }
+      } catch { /* never break the page */ }
+      return original.apply(this, arguments as unknown as []);
+    };
+  } catch { /* never break the page */ }
+}
+
+/**
+ * The `blob:` URL of a voice note the seller already played: what {@link installAudioCapture} recorded for that message, else (secondary path) an
+ * `<audio>` with a `blob:` source in the row or its list item. Null means «not played yet», not an error.
  */
 export function playedAudioUrl(externalId: string, doc: Document = document): string | null {
+  const known = played.get(externalId); if (known) return known;
   const row = [...doc.querySelectorAll<HTMLElement>("[data-id]")].find(node => node.getAttribute("data-id") === externalId);
   if (!row) return null;
   for (const scope of [row, row.closest("[role='row'], [role='listitem']")]) {
@@ -41,12 +79,22 @@ export function playedAudioUrl(externalId: string, doc: Document = document): st
   return null;
 }
 
-/** Reads the played audio as a Blob typed `audio/*` (WhatsApp serves `audio/ogg; codecs=opus`); a missing or odd type is declared ogg. Null when not played. */
-export async function readPlayedAudio(externalId: string, doc: Document = document, fetchImpl: typeof fetch = fetch): Promise<Blob | null> {
+/** Reads the played audio as a Blob typed `audio/*` (WhatsApp serves `audio/ogg; codecs=opus`); a missing or odd type is declared ogg. The page's own fetch is the fallback when the sandbox's cannot read the blob. Null when not played. */
+export async function readPlayedAudio(externalId: string, doc: Document = document, fetchImpl: typeof fetch = fetch, pageFetch: typeof fetch | null = typeof unsafeWindow !== "undefined" ? unsafeWindow.fetch.bind(unsafeWindow) : null): Promise<Blob | null> {
   const url = playedAudioUrl(externalId, doc); if (!url) return null;
-  const blob = await (await fetchImpl(url)).blob();
+  let blob: Blob;
+  try { blob = await (await fetchImpl(url)).blob(); } catch (error) { if (!pageFetch) throw error; blob = await (await pageFetch(url)).blob(); }
   return blob.type.startsWith("audio/") ? blob : new Blob([blob], { type: "audio/ogg" });
 }
+
+/** Runs at most `limit` tasks at once; the rest wait their turn (the CRM allows 2 transcriptions in flight per user). */
+export function limiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0; const waiting: (() => void)[] = [];
+  return async task => { if (active >= limit) await new Promise<void>(resolve => waiting.push(resolve)); active++; try { return await task(); } finally { active--; waiting.shift()?.(); } };
+}
+
+const DETERMINISTIC: readonly TranscribeFailure[] = ["empty", "unsupported", "too_large"];
+const failures = new Map<string, TranscribeFailure>();
 
 /**
  * Extra line of a voice note in the register preview (spec 114 §5.1). Outside the row's `<label>`, so its buttons never toggle the checkbox.
@@ -54,7 +102,7 @@ export async function readPlayedAudio(externalId: string, doc: Document = docume
  * Failures show the reason and «Reintentar» (never automatic; none for a disabled provider). It never blocks the register: an untranscribed audio goes as
  * the placeholder. `locate` returns the audio or null when it was not played; `transcribe` is the CRM call; `onText` repaints the row's text.
  */
-export function previewAudioLine({ message, cacheKey, locate, transcribe, onText }: { message: ChatMessage; cacheKey: string; locate: () => Promise<Blob | null>; transcribe: (audio: Blob) => Promise<TranscribeResponse>; onText: (text: string) => void }): { node: HTMLElement; setDisabled: (disabled: boolean) => void; transcript: () => AudioTranscript | null; start: () => void; dispose: () => void } {
+export function previewAudioLine({ message, cacheKey, locate, transcribe, onText, schedule = task => task() }: { message: ChatMessage; cacheKey: string; locate: () => Promise<Blob | null>; transcribe: (audio: Blob) => Promise<TranscribeResponse>; onText: (text: string) => void; schedule?: <T>(task: () => Promise<T>) => Promise<T> }): { node: HTMLElement; setDisabled: (disabled: boolean) => void; transcript: () => AudioTranscript | null; start: () => Promise<void>; dispose: () => void } {
   const node = document.createElement("div"); node.className = "medialine";
   type State = { kind: "idle" } | { kind: "working" } | { kind: "done" } | { kind: "error"; message: string; retry: boolean };
   let state: State = { kind: "idle" }, disabled = false, disposed = false, result: AudioTranscript | null = cachedTranscript(cacheKey);
@@ -63,34 +111,41 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
   const button = (text: string, onClick: () => void) => { const item = make("button", "btn small", text); item.type = "button"; item.disabled = disabled; item.addEventListener("click", onClick); return item; };
   const paint = () => {
     if (disposed) return;
-    const line = make("div", "mediachoice"), actions = make("span", "actions"), seconds = message.mediaInfo?.durationSeconds;
+    const line = make("div", "mediachoice"), actions = make("span", "actions");
     const label = state.kind === "working" ? "🎤 Transcribiendo…" : state.kind === "done" ? "🎤 Audio transcripto" : state.kind === "error" ? state.message : AUDIO_NOT_PLAYED;
     const text = make("span", "muted", label); text.setAttribute("aria-live", "polite"); line.append(text);
-    if (state.kind === "idle") actions.append(button("Volver a leer", () => void run()));
-    else if (state.kind === "error" && state.retry) actions.append(button("Reintentar", () => void run()));
+    if (state.kind === "idle") actions.append(button("Volver a leer", () => void run(true)));
+    else if (state.kind === "error" && state.retry) actions.append(button("Reintentar", () => void run(true)));
     line.append(actions); node.replaceChildren(line);
-    void seconds;
   };
-  const run = async () => {
+  const fail = (reason: TranscribeFailure) => { state = { kind: "error", message: transcriptionError(reason), retry: reason !== "disabled" }; paint(); };
+  /** `manual` is a click on «Reintentar» / «Volver a leer»: it bypasses the remembered deterministic failure; the automatic start never repeats one. */
+  const run = async (manual = false): Promise<void> => {
     if (state.kind === "working" || state.kind === "done" || disabled) return;
+    if (manual) failures.delete(cacheKey); else { const known = failures.get(cacheKey); if (known) { fail(known); return; } }
     state = { kind: "working" }; paint();
-    try {
-      const seconds = message.mediaInfo?.durationSeconds;
-      if (seconds != null && seconds > AUDIO_MAX_SECONDS) { state = { kind: "error", message: transcriptionError("too_large"), retry: false }; paint(); return; }
-      const audio = await locate();
-      if (disposed) return;
-      if (!audio) { state = { kind: "idle" }; paint(); return; }
-      if (audio.size > AUDIO_MAX_BYTES) { state = { kind: "error", message: transcriptionError("too_large"), retry: false }; paint(); return; }
-      const response = await transcribe(audio);
-      if (disposed) return;
-      if (response.ok) { result = { text: response.text, transcriptionId: response.transcriptionId }; rememberTranscript(cacheKey, result); state = { kind: "done" }; onText(response.text); paint(); return; }
-      state = { kind: "error", message: transcriptionError(response.reason), retry: response.reason !== "disabled" }; paint();
-    } catch (error) {
-      if (disposed) return;
-      state = { kind: "error", message: `${error instanceof Error && error.message ? error.message : "No se pudo transcribir el audio."} El audio se registra sin transcribir si seguís.`, retry: true }; paint();
-    }
+    await schedule(async () => {
+      try {
+        const seconds = message.mediaInfo?.durationSeconds;
+        if (seconds != null && seconds > AUDIO_MAX_SECONDS) { fail("too_large"); return; }
+        const audio = await locate();
+        if (disposed) return;
+        if (!audio) { state = { kind: "idle" }; paint(); return; }
+        if (audio.size > AUDIO_MAX_BYTES) { fail("too_large"); return; }
+        const response = await transcribe(audio);
+        // A transcript the CRM issued is kept even when the preview was closed meanwhile, so reopening it never pays twice; only the DOM work is skipped.
+        if (response.ok) { result = { text: response.text, transcriptionId: response.transcriptionId }; rememberTranscript(cacheKey, result); }
+        else if (DETERMINISTIC.includes(response.reason)) failures.set(cacheKey, response.reason);
+        if (disposed) return;
+        if (response.ok) { state = { kind: "done" }; onText(response.text); paint(); return; }
+        fail(response.reason);
+      } catch (error) {
+        if (disposed) return;
+        state = { kind: "error", message: `${error instanceof Error && error.message ? error.message : "No se pudo transcribir el audio."} El audio se registra sin transcribir si seguís.`, retry: true }; paint();
+      }
+    });
   };
   paint();
   if (result) onText(result.text);
-  return { node, setDisabled: value => { disabled = value; paint(); }, transcript: () => result, start: () => void run(), dispose: () => { disposed = true; } };
+  return { node, setDisabled: value => { disabled = value; paint(); }, transcript: () => result, start: () => run(), dispose: () => { disposed = true; } };
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscribeResponse } from "./api";
-import { cachedTranscript, forgetTranscripts, playedAudioUrl, previewAudioLine, readPlayedAudio, transcriptionError } from "./previewAudio";
+import { cachedTranscript, forgetPlayed, forgetTranscripts, installAudioCapture, limiter, playedAudioUrl, previewAudioLine, readPlayedAudio, rememberPlayed, transcriptionError } from "./previewAudio";
 import type { ChatMessage } from "./selectors";
 
 const msg = (over: Partial<ChatMessage> = {}): ChatMessage => ({ externalId: "AUD1", direction: "in", text: "[audio 0:12]", sentAt: null, author: null, media: "audio", mediaInfo: { durationSeconds: 12 }, ...over });
@@ -8,7 +8,7 @@ const OK: TranscribeResponse = { ok: true, text: "Hola, ¿tienen lugar?", transc
 const blob = new Blob([new Uint8Array(10)], { type: "audio/ogg; codecs=opus" });
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const buttons = (node: HTMLElement) => [...node.querySelectorAll("button")].map(item => item.textContent);
-beforeEach(() => { document.body.innerHTML = ""; forgetTranscripts(); });
+beforeEach(() => { document.body.innerHTML = ""; forgetTranscripts(); forgetPlayed(); });
 
 describe("playedAudioUrl / readPlayedAudio", () => {
   it("finds the blob audio of the same message only, and nothing before the first play", () => {
@@ -79,10 +79,66 @@ describe("previewAudioLine", () => {
     expect(transcribe).not.toHaveBeenCalled(); expect(line.node.textContent).toContain(transcriptionError("too_large"));
     let release: (value: TranscribeResponse) => void = () => {}; const slow = make({ transcribe: () => new Promise<TranscribeResponse>(resolve => { release = resolve; }) });
     slow.line.start(); await flush(); slow.line.dispose(); release(OK); await flush(); expect(slow.onText).not.toHaveBeenCalled();
+    expect(cachedTranscript("1:AUD1")).toEqual({ text: "Hola, ¿tienen lugar?", transcriptionId: OK.ok ? OK.transcriptionId : "" });
   });
   it("reuses a remembered transcript instead of paying for the same voice note again", async () => {
     const first = make(); first.line.start(); await flush(); expect(cachedTranscript("1:AUD1")).toEqual(first.line.transcript());
     const again = make(); expect(again.line.transcript()?.text).toBe("Hola, ¿tienen lugar?"); again.line.start(); await flush(); expect(again.transcribe).not.toHaveBeenCalled(); expect(again.onText).toHaveBeenCalled();
     expect(cachedTranscript("1:AUD1", Date.now() + 24 * 3600_000)).toBeNull();
+  });
+});
+
+describe("installAudioCapture (a detached Audio plays the note, verified in WhatsApp Web)", () => {
+  const row = (id: string, label = "Reproducir mensaje de voz") => `<div data-id="${id}"><div data-testid="ptt_audio_body"><button aria-label="${label}"></button></div></div>`;
+  const detached = (url: string) => { const audio = new Audio(); Object.defineProperty(audio, "currentSrc", { value: url }); return audio; };
+  it("attributes a detached play() to the row whose button was clicked, calls through, is idempotent and never throws", async () => {
+    const original = vi.fn(async () => {}); window.HTMLMediaElement.prototype.play = original;
+    installAudioCapture(window); const hooked = window.HTMLMediaElement.prototype.play; installAudioCapture(window); expect(window.HTMLMediaElement.prototype.play).toBe(hooked);
+    document.body.innerHTML = `<div id="main">${row("AUD1")}${row("AUD2")}</div>`;
+    expect(playedAudioUrl("AUD1")).toBeNull();
+    document.querySelector<HTMLElement>("[data-id='AUD1'] button")!.click();
+    await detached("blob:https://web.whatsapp.com/one").play();
+    expect(original).toHaveBeenCalledTimes(1); expect(playedAudioUrl("AUD1")).toBe("blob:https://web.whatsapp.com/one"); expect(playedAudioUrl("AUD2")).toBeNull();
+    // A non-blob source and a play without a known row record nothing and still call through.
+    forgetPlayed(); await detached("https://example.com/x.mp3").play(); await new Audio().play();
+    expect(original).toHaveBeenCalledTimes(3); expect(playedAudioUrl("AUD1")).toBeNull();
+  });
+  it("falls back to the row whose button reads «Pausar» when no click was seen", async () => {
+    document.body.innerHTML = `<div id="main">${row("AUD1")}${row("AUD2", "Pausar mensaje de voz")}</div>`;
+    await detached("blob:https://web.whatsapp.com/two").play();
+    expect(playedAudioUrl("AUD2")).toBe("blob:https://web.whatsapp.com/two"); expect(playedAudioUrl("AUD1")).toBeNull();
+  });
+  it("keeps a bounded map and reads the blob with the page fetch when the sandbox fetch fails", async () => {
+    for (let i = 0; i < 70; i++) rememberPlayed(`M${i}`, `blob:${i}`);
+    expect(playedAudioUrl("M0")).toBeNull(); expect(playedAudioUrl("M69")).toBe("blob:69");
+    const fromPage = await readPlayedAudio("M69", document, (async () => { throw new TypeError("blocked"); }) as unknown as typeof fetch, (async () => new Response(blob)) as unknown as typeof fetch);
+    expect(fromPage!.type).toContain("audio/ogg");
+    await expect(readPlayedAudio("M69", document, (async () => { throw new TypeError("blocked"); }) as unknown as typeof fetch, null)).rejects.toThrow("blocked");
+  });
+});
+
+describe("queue and remembered failures", () => {
+  it("limiter runs at most N tasks at once", async () => {
+    const run = limiter(2); let active = 0, peak = 0;
+    await Promise.all([1, 2, 3, 4, 5].map(() => run(async () => { active++; peak = Math.max(peak, active); await flush(); active--; })));
+    expect(peak).toBe(2);
+  });
+  it("lines share a queue so four played audios never exceed two uploads at once", async () => {
+    const schedule = limiter(2); let active = 0, peak = 0;
+    const lines = [1, 2, 3, 4].map(n => previewAudioLine({ message: msg({ externalId: `Q${n}` }), cacheKey: `q:${n}`, locate: async () => blob, onText: () => {}, schedule, transcribe: async () => { active++; peak = Math.max(peak, active); await flush(); active--; return OK; } }));
+    await Promise.all(lines.map(line => line.start())); expect(peak).toBe(2); expect(lines.every(line => line.transcript() !== null)).toBe(true);
+  });
+  it("does not upload again after a deterministic failure on reopening, but «Reintentar» does", async () => {
+    const transcribe = vi.fn<(audio: Blob) => Promise<TranscribeResponse>>().mockResolvedValueOnce({ ok: false, reason: "empty" }).mockResolvedValueOnce(OK);
+    const first = previewAudioLine({ message: msg(), cacheKey: "f:1", locate: async () => blob, transcribe, onText: () => {} }); await first.start();
+    expect(first.node.textContent).toContain(transcriptionError("empty")); first.dispose();
+    const second = previewAudioLine({ message: msg(), cacheKey: "f:1", locate: async () => blob, transcribe, onText: () => {} }); await second.start();
+    expect(transcribe).toHaveBeenCalledTimes(1); expect(second.node.textContent).toContain(transcriptionError("empty"));
+    second.node.querySelector("button")!.click(); await flush(); await flush(); expect(transcribe).toHaveBeenCalledTimes(2); expect(second.node.textContent).toContain("🎤 Audio transcripto");
+  });
+  it("does not remember transient failures", async () => {
+    const transcribe = vi.fn<(audio: Blob) => Promise<TranscribeResponse>>().mockResolvedValue({ ok: false, reason: "provider_busy" });
+    for (let i = 0; i < 2; i++) { const line = previewAudioLine({ message: msg(), cacheKey: "t:1", locate: async () => blob, transcribe, onText: () => {} }); await line.start(); line.dispose(); }
+    expect(transcribe).toHaveBeenCalledTimes(2);
   });
 });

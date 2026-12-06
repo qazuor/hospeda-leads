@@ -12,7 +12,7 @@ import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
 import { emptyMaterialListing } from "./materials";
 import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
-import { previewAudioLine, readPlayedAudio, type AudioTranscript } from "./previewAudio";
+import { limiter, previewAudioLine, readPlayedAudio, type AudioTranscript } from "./previewAudio";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
 const ID = "hospeda-userscript-banner";
@@ -304,7 +304,8 @@ export function withTranscript(message: ChatMessage, transcript: AudioTranscript
 function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOptions, selected: Match): void {
   const close = () => { disposers.forEach(dispose => dispose()); view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
   const header = el("div", "bar"), title = el("div", "title"); title.append(el("strong", undefined, "Registrar en el CRM"), el("span", undefined, `${selected.name} · ${selected.code}`)); header.append(title, icon("Cerrar vista previa", CLOSE, close));
-  const inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], transcripts = new Map<string, () => AudioTranscript | null>(), disposers: (() => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
+  // The CRM runs at most 2 transcriptions per user at once; more played audios wait their turn instead of tripping that cap.
+  const audioQueue = limiter(2), inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], transcripts = new Map<string, () => AudioTranscript | null>(), disposers: (() => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
   for (const message of messages) {
     const row = el("label", "row"), input = el("input"), content = el("span", "content"), meta = el("span", "meta"); input.type = "checkbox"; input.checked = true; inputs.push(input);
     meta.append(el("span", `dir ${message.direction}`, message.direction === "out" ? "Enviado" : "Recibido"), el("span", undefined, timeOf(message)));
@@ -312,8 +313,8 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
     if (message.media === "audio" && options.crmBase) {
       // Spec 114 §5.1: a played voice note is transcribed here, before registering; the line sits outside the label like the material line.
       const base = options.crmBase, token = () => GM_getValue<string>(TOKEN_KEY, "");
-      const audio = previewAudioLine({ message, cacheKey: `${selected.accountId}:${message.externalId}`, locate: () => readPlayedAudio(message.externalId), transcribe: blob => transcribeAudio(base, token(), { accountId: selected.accountId, externalId: message.externalId, durationSeconds: message.mediaInfo?.durationSeconds, audio: blob }), onText: text => { textNode.textContent = text.slice(0, 280); } });
-      lines.push(audio.setDisabled); transcripts.set(message.externalId, audio.transcript); disposers.push(audio.dispose); audio.start();
+      const audio = previewAudioLine({ message, cacheKey: `${selected.accountId}:${message.externalId}`, locate: () => readPlayedAudio(message.externalId), transcribe: blob => transcribeAudio(base, token(), { accountId: selected.accountId, externalId: message.externalId, durationSeconds: message.mediaInfo?.durationSeconds, audio: blob }), onText: text => { textNode.textContent = text.slice(0, 280); }, schedule: audioQueue });
+      lines.push(audio.setDisabled); transcripts.set(message.externalId, audio.transcript); disposers.push(audio.dispose); void audio.start();
       const item = el("div", "item"); item.append(row, audio.node); list.append(item); continue;
     }
     if (!hasMaterialLine(message)) { list.append(row); continue; }
