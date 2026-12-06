@@ -6,8 +6,8 @@ const CACHE_LIMIT = 1500;
 export function messageFingerprint(title: string, messages: { externalId: string }[]): string { return `${title}:${messages[0]?.externalId || ""}:${messages.at(-1)?.externalId || ""}:${messages.length}`; }
 export function getCachedIds(): string[] { return GM_getValue<string[]>(CACHE_KEY, []); }
 export function filterCached(messages: ChatMessage[], cached = getCachedIds()): ChatMessage[] { const ids = new Set(cached); return messages.filter(message => !ids.has(message.externalId)); }
-/** The server uses media only to classify an outgoing attachment; omit it for received rows and for older DOMs without a media marker. */
-export function registrationMessages(messages:ChatMessage[]):ChatMessage[]{return messages.map(message=>message.direction==="out"&&message.media?message:message.media?(({media:_media,...rest})=>rest)(message):message);}
+/** Spec 114: the server records the media of sent and received messages (`media` + `mediaInfo`); rows without a media marker (older DOMs) go as plain text. */
+export function registrationMessages(messages:ChatMessage[]):ChatMessage[]{return messages.map(message=>message.media?message:(({mediaInfo:_info,...rest})=>rest)(message));}
 export function batches<T>(items: T[], size = 50): T[][] { const result: T[][] = []; for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size)); return result; }
 export function mergeResults(cached: string[], results: RegisterResult[]): string[] { return [...new Set([...cached, ...results.filter(result => result.status !== "rejected").map(result => result.externalId)])].slice(-CACHE_LIMIT); }
 export function cacheAccepted(results:RegisterResult[]):void{GM_setValue(CACHE_KEY,mergeResults(getCachedIds(),results));}
