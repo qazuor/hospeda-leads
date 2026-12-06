@@ -228,17 +228,17 @@ try{
  await db.updateTable('hospedaSyncState').set({lastSeq:base,lastError:null}).where('id','=',true).execute();
  const pulledA=envelope({type:'user.created',seq:base+1,userId:uid('u-pull'),data:{...sampleData['user.created'],userId:uid('u-pull')}});
  const pulledB=envelope({type:'trial.started',seq:base+2,userId:uid('u-pull')});
- const requests:{url:string;key:string|null}[]=[];
+ const requests:{url:string;key:string|null;agent:string|null}[]=[];
  const pages=[{events:[first,pulledA],nextAfter:base+1,hasMore:true},{events:[pulledB,{broken:true}],nextAfter:base+2,hasMore:false}];
  const fakeFetch=(async(input:string|URL|Request,init?:RequestInit)=>{
-  requests.push({url:String(input),key:new Headers(init?.headers).get('x-hospeda-integration-key')});
+  requests.push({url:String(input),key:new Headers(init?.headers).get('x-hospeda-integration-key'),agent:new Headers(init?.headers).get('user-agent')});
   return Response.json(pages[requests.length-1]);
  }) as typeof fetch;
  const pulled=await pullHospedaEvents({fetchImpl:fakeFetch});
  assert.deepEqual(pulled,{ok:true,fetched:4,inserted:2,invalid:1,lastSeq:base+2});
  assert.deepEqual(requests,[
-  {url:`https://hospeda.example.test/api/v1/integrations/events?after=${base-500}&limit=500`,key:'pull-test-key'},
-  {url:`https://hospeda.example.test/api/v1/integrations/events?after=${base+1}&limit=500`,key:'pull-test-key'},
+  {url:`https://hospeda.example.test/api/v1/integrations/events?after=${base-500}&limit=500`,key:'pull-test-key',agent:'HospedaCRM/1.0 (+https://crm.hospeda.com.ar)'},
+  {url:`https://hospeda.example.test/api/v1/integrations/events?after=${base+1}&limit=500`,key:'pull-test-key',agent:'HospedaCRM/1.0 (+https://crm.hospeda.com.ar)'},
  ],'reads from last_seq - 500 and pages with nextAfter');
  assert.equal((await eventRow(pulledA.id)).receivedVia,'pull');
  assert.equal((await eventRow(first.id)).receivedVia,'push','an event received by push is not duplicated by the pull');
