@@ -781,6 +781,25 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 **Dónde ir:** Script de WhatsApp (/userscript)
 
+### Fotos, documentos y audios del chat
+
+**Cuándo usarlo:** Cuando registrás mensajes con un PDF, una imagen o una nota de voz.
+
+1. Si mandaste un material de venta, la vista previa muestra cuál es. Si no es el correcto, tocá «Cambiar» y elegí otro.
+2. Para una nota de voz, reproducila primero en WhatsApp. La vista previa la transcribe y muestra «🎤 Audio transcripto». Si falla, tocá «Reintentar».
+3. Una imagen que no es un material muestra «Se guardará una copia». Al confirmar, la copia se sube con el mensaje.
+
+**Qué queda al terminar:** En la historia del negocio ves la tarjeta del material, la miniatura de la imagen o el texto del audio con su duración, en lugar del texto fijo [imagen] o [audio].
+
+**Tené en cuenta:**
+
+- Si el material quedó mal asociado, en la historia del negocio tocá «Cambiar material» o, si no tiene, «Elegir material». Necesitás poder modificar el negocio.
+- Un audio que no reprodujiste queda como texto fijo con su duración, sin transcripción. La vista previa te avisa: «Reproducí el audio en WhatsApp para transcribirlo».
+- Un álbum de varias fotos queda como [álbum: N fotos], sin material ni copia.
+- La voz del cliente se transcribe con OpenAI. El audio no se guarda en el CRM; solo el texto.
+
+**Dónde ir:** Script de WhatsApp (/userscript)
+
 ### Ver el estado del CRM en la lista de chats
 
 **Cuándo usarlo:** Cuando querés saber de qué negocio es un chat sin abrirlo.
