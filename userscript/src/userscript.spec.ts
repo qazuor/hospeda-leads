@@ -382,6 +382,27 @@ describe("panel", () => {
     expect(submit.mock.calls[0]![2][0]).toEqual(photo);
     vi.stubGlobal("GM_xmlhttpRequest", undefined);
   });
+  it("spec 114 phase 3: a played voice note is transcribed in the preview and registers as text with the CRM's proof; an unplayed one registers as the placeholder", async () => {
+    gmValues.set("hospeda-userscript-token", "hcu_test");
+    const realFetch = globalThis.fetch, PROOF = "7a2e4d1f-6b65-4a7f-8a64-3a8b5c2d0e21", sent: FormData[] = [];
+    vi.stubGlobal("GM_xmlhttpRequest", (init: { data: FormData; url: string; onload: (response: unknown) => void }) => { sent.push(init.data); init.onload({ status: 200, response: { ok: true, text: "Hola, ¿tienen lugar?", transcriptionId: PROOF } }); return { abort() {} }; });
+    vi.stubGlobal("fetch", async () => ({ blob: async () => new Blob([new Uint8Array(8)], { type: "audio/ogg; codecs=opus" }) }));
+    document.body.innerHTML = `<div data-id="AUD1"><audio src="blob:https://web.whatsapp.com/x"></audio></div><div data-id="AUD2"><div data-testid="ptt_audio_body"></div></div>`;
+    const register = new RegisterController("https://crm.example", "hcu_test");
+    const submit = vi.spyOn(register, "submit").mockResolvedValue([{ externalId: "AUD1", status: "created" }]);
+    const played = { ...message("AUD1", "in", "[audio 0:12]"), media: "audio" as const, mediaInfo: { durationSeconds: 12 } }, unplayed = { ...message("AUD2", "in", "[audio 0:05]"), media: "audio" as const, mediaInfo: { durationSeconds: 5 } };
+    const host = renderBanner({ context: context(), selected: match, register, title: "Cabañas del Río · H1234", phone: null, crmBase: "https://crm.example", readMessages: () => [played, unplayed], isCurrentChat: () => true, onSelect: () => {} });
+    button(host, "Registrar mensajes")!.click();
+    const lines = [...shadow(host).querySelectorAll(".medialine")]; expect(lines).toHaveLength(2); expect(lines.every(line => !line.closest("label"))).toBe(true);
+    await vi.waitFor(() => expect(lines[0]!.textContent).toContain("🎤 Audio transcripto"));
+    expect(shadow(host).querySelector(".row .text")!.textContent).toBe("Hola, ¿tienen lugar?");
+    expect(lines[1]!.textContent).toContain("Reproducí el audio en WhatsApp para transcribirlo");
+    const input = shadow(host).querySelectorAll<HTMLInputElement>(".row input")[1]!; button(host, "Volver a leer")!.click(); expect(input.checked).toBe(true);
+    expect(sent).toHaveLength(1); expect(sent[0]!.get("accountId")).toBe("1234"); expect(sent[0]!.get("externalId")).toBe("AUD1"); expect(sent[0]!.get("durationSeconds")).toBe("12"); expect((sent[0]!.get("file") as File).size).toBe(8);
+    button(host, "Registrar 2 mensajes")!.click(); await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0]![2]).toEqual([{ ...played, text: "Hola, ¿tienen lugar?", mediaInfo: { durationSeconds: 12, transcribed: true, transcriptionId: PROOF } }, unplayed]);
+    vi.stubGlobal("GM_xmlhttpRequest", undefined); vi.stubGlobal("fetch", realFetch); document.body.innerHTML = "";
+  });
   it("waits hidden for WhatsApp's rail instead of floating first and jumping", () => {
     vi.useFakeTimers(); waitForRail(5000);
     const launcher = () => document.getElementById("hospeda-userscript-banner")!.shadowRoot!.querySelector<HTMLElement>(".launcher")!;

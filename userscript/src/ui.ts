@@ -1,4 +1,4 @@
-import { fetchMaterials, registerCommunicationUrl, type Match, type ContextResponse, type RegisterResult } from "./api";
+import { fetchMaterials, registerCommunicationUrl, transcribeAudio, type Match, type ContextResponse, type RegisterResult } from "./api";
 import type { ChatMessage } from "./selectors";
 import { filterCached, RegisterController, summarizeResults } from "./register";
 import { sentMatchesPrepared } from "./textMatch";
@@ -12,6 +12,7 @@ import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
 import { emptyMaterialListing } from "./materials";
 import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
+import { previewAudioLine, readPlayedAudio, type AudioTranscript } from "./previewAudio";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
 const ID = "hospeda-userscript-banner";
@@ -294,14 +295,27 @@ export function openWhatsappNotice(open: readonly { openedAt: string; body?: str
   return `Tenés ${count} desde el CRM para este número (el primero, ${first}). El mensaje enviado lo completa en el CRM y no se registra dos veces.`;
 }
 
+/** A transcribed voice note registers with its text as the message text and the CRM's proof (spec 114 §7.1); anything else goes untouched. */
+export function withTranscript(message: ChatMessage, transcript: AudioTranscript | null): ChatMessage {
+  if (message.media !== "audio" || !transcript) return message;
+  return { ...message, text: transcript.text.slice(0, 10000), mediaInfo: { ...message.mediaInfo, transcribed: true, transcriptionId: transcript.transcriptionId } };
+}
+
 function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOptions, selected: Match): void {
-  const close = () => { view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
+  const close = () => { disposers.forEach(dispose => dispose()); view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
   const header = el("div", "bar"), title = el("div", "title"); title.append(el("strong", undefined, "Registrar en el CRM"), el("span", undefined, `${selected.name} · ${selected.code}`)); header.append(title, icon("Cerrar vista previa", CLOSE, close));
-  const inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
+  const inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], transcripts = new Map<string, () => AudioTranscript | null>(), disposers: (() => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
   for (const message of messages) {
     const row = el("label", "row"), input = el("input"), content = el("span", "content"), meta = el("span", "meta"); input.type = "checkbox"; input.checked = true; inputs.push(input);
     meta.append(el("span", `dir ${message.direction}`, message.direction === "out" ? "Enviado" : "Recibido"), el("span", undefined, timeOf(message)));
-    content.append(meta, el("span", "text", message.text.slice(0, 280))); row.append(input, content);
+    const textNode = el("span", "text", message.text.slice(0, 280)); content.append(meta, textNode); row.append(input, content);
+    if (message.media === "audio" && options.crmBase) {
+      // Spec 114 §5.1: a played voice note is transcribed here, before registering; the line sits outside the label like the material line.
+      const base = options.crmBase, token = () => GM_getValue<string>(TOKEN_KEY, "");
+      const audio = previewAudioLine({ message, cacheKey: `${selected.accountId}:${message.externalId}`, locate: () => readPlayedAudio(message.externalId), transcribe: blob => transcribeAudio(base, token(), { accountId: selected.accountId, externalId: message.externalId, durationSeconds: message.mediaInfo?.durationSeconds, audio: blob }), onText: text => { textNode.textContent = text.slice(0, 280); } });
+      lines.push(audio.setDisabled); transcripts.set(message.externalId, audio.transcript); disposers.push(audio.dispose); audio.start();
+      const item = el("div", "item"); item.append(row, audio.node); list.append(item); continue;
+    }
     if (!hasMaterialLine(message)) { list.append(row); continue; }
     // Spec 114: the material line sits next to the label, never inside it, so its buttons do not toggle the checkbox.
     const search = options.crmBase ? (term: string) => fetchMaterials(options.crmBase!, GM_getValue<string>(TOKEN_KEY, ""), selected.accountId, term) : null;
@@ -322,9 +336,10 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
   confirm.addEventListener("click", async () => {
     const chosen = messages.filter((_, index) => inputs[index]!.checked); if (!chosen.length || options.register?.isSubmitting) return;
     if (options.isCurrentChat && !options.isCurrentChat()) { status.textContent = CHAT_CHANGED; return; }
+    const proofs = new Map(chosen.map(message => [message.externalId, transcripts.get(message.externalId)?.() ?? null] as const)); disposers.forEach(dispose => dispose());
     confirm.disabled = cancel.disabled = true; confirm.textContent = "Registrando…"; status.textContent = ""; lines.forEach(setDisabled => setDisabled(true));
     try {
-      const results: RegisterResult[] = await options.register!.submit(selected.accountId, { title: options.title || "", phone: options.phone || null }, chosen.map(message => choices.has(message.externalId) ? { ...message, mediaInfo: { ...message.mediaInfo, materialId: choices.get(message.externalId)!.id } } : message));
+      const results: RegisterResult[] = await options.register!.submit(selected.accountId, { title: options.title || "", phone: options.phone || null }, chosen.map(message => withTranscript(choices.has(message.externalId) ? { ...message, mediaInfo: { ...message.mediaInfo, materialId: choices.get(message.externalId)!.id } } : message, proofs.get(message.externalId) ?? null)));
       options.onRegistered?.();
       status.textContent = summarizeResults(results);
       for (const item of results.filter(result => result.status === "rejected")) { const original = messages.find(message => message.externalId === item.externalId); footer.insertBefore(el("p", "note warn", `${original ? timeOf(original) : "Sin hora"} · ${(original?.text || "").slice(0, 80)} · ${item.reason || "Motivo no informado"}`), actions); }

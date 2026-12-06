@@ -118,3 +118,28 @@ export const prepareInstagramTemplate=(base:string,token:string,payload:Instagra
 export type DispatchResult={messageId:string;status:string;alreadyConfirmed?:boolean};
 /** «Registrar comunicación» (spec 111): the business page in the CRM opens the dialog with WhatsApp already chosen. */
 export const registerCommunicationUrl=(match:{url:string}):string=>{const url=new URL(match.url);url.searchParams.set("register","whatsapp");return url.toString();};
+
+/** Spec 114 §7.2: why `transcribe` did not return text (the server's `TranscriptionFailure`). */
+export type TranscribeFailure="disabled"|"too_large"|"unsupported"|"rate_limited"|"provider_error"|"timeout"|"empty";
+export type TranscribeResponse={ok:true;text:string;transcriptionId:string}|{ok:false;reason:TranscribeFailure};
+const TRANSCRIBE_REASONS:readonly string[]=["disabled","too_large","unsupported","rate_limited","provider_error","timeout","empty"];
+/**
+ * Uploads one voice note (multipart, never JSON) and returns the CRM's typed answer. A provider failure is a normal `{ok:false,reason}` result
+ * (the audio then registers as the placeholder); only auth, permission and connection problems reject with an ApiError. No automatic retry.
+ */
+export function transcribeAudio(base:string,token:string,payload:{accountId:string;externalId:string;durationSeconds?:number|null;audio:Blob}):Promise<TranscribeResponse>{
+ if(!requestAllowed())return Promise.reject(new ApiError("El script está apagado para esta cuenta.",409));
+ return new Promise((resolve,reject)=>{
+  const form=new FormData();form.set("accountId",payload.accountId);form.set("externalId",payload.externalId);
+  if(payload.durationSeconds!=null)form.set("durationSeconds",String(Math.round(payload.durationSeconds)));
+  form.set("file",payload.audio,"voice.ogg");
+  GM_xmlhttpRequest({method:"POST",url:`${base}/_api/userscript/transcribe`,headers:{Authorization:`Bearer ${token}`,"X-Hospeda-Userscript-Version":USERSCRIPT_VERSION},data:form,timeout:90_000,responseType:"json",
+   onload:response=>{
+    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {ok?:boolean;text?:string;transcriptionId?:string;reason?:string;error?:string};
+    if(body.ok===true&&typeof body.text==="string"&&typeof body.transcriptionId==="string"){resolve({ok:true,text:body.text,transcriptionId:body.transcriptionId});return;}
+    if(body.ok===false&&typeof body.reason==="string"&&TRANSCRIBE_REASONS.includes(body.reason)){resolve({ok:false,reason:body.reason as TranscribeFailure});return;}
+    const fallback=response.status===401?"Token inválido o revocado. Configurá uno nuevo desde el menú del script.":response.status===426?"Actualizá el script desde el menú de Tampermonkey.":response.status===403?"No tenés permiso para ver este negocio.":response.status>=500?"El CRM no está disponible. Probá de nuevo en unos minutos.":"No se pudo transcribir el audio.";
+    reject(new ApiError(body.error||fallback,response.status));
+   },onerror:()=>reject(new ApiError("No se pudo conectar con el CRM.",0)),ontimeout:()=>reject(new ApiError("La transcripción tardó demasiado. Podés reintentar.",0))});
+ });
+}
