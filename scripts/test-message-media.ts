@@ -441,16 +441,19 @@ try{
    {
     const real=createR2Storage({config:r2Config()!});
     const seed=async(m:{status:string;expires:string;age?:string;stored?:boolean})=>{const id=randomUUID(),key=`message-media/${accountId}/sweep-${randomUUID()}.jpg`;if(m.stored!==false)objects.set(key,{body:jpeg(10),type:'image/jpeg'});await sql`INSERT INTO crm_message_media_uploads(id,object_key,account_id,external_id,actor_email,mime,bytes,status,created_at,expires_at) VALUES(${id}::uuid,${key},${accountId}::bigint,${`sweep_${id}`},${seller.user.email},'image/jpeg',10,${m.status},now()-${m.age??'0 minutes'}::interval,now()+${m.expires}::interval)`.execute(db);return {id,key};};
-    const expiredPending=await seed({status:'pending',expires:'-5 minutes',age:'2 hours'}),discardedOld=await seed({status:'discarded',expires:'-30 minutes',age:'90 minutes'}),discardedFresh=await seed({status:'discarded',expires:'30 minutes',age:'10 minutes'}),live=await seed({status:'pending',expires:'30 minutes'}),completed=await seed({status:'completed',expires:'-30 minutes',age:'2 hours'}),gone=await seed({status:'pending',expires:'-5 minutes',age:'2 hours',stored:false}),blocked=await seed({status:'pending',expires:'-5 minutes',age:'2 hours'});
+    const expiredPending=await seed({status:'pending',expires:'-20 minutes',age:'2 hours'}),withinGrace=await seed({status:'pending',expires:'-5 minutes',age:'2 hours'}),discardedOld=await seed({status:'discarded',expires:'-30 minutes',age:'90 minutes'}),discardedFresh=await seed({status:'discarded',expires:'30 minutes',age:'10 minutes'}),live=await seed({status:'pending',expires:'30 minutes'}),completed=await seed({status:'completed',expires:'-30 minutes',age:'2 hours'}),gone=await seed({status:'pending',expires:'-20 minutes',age:'2 hours',stored:false}),blocked=await seed({status:'pending',expires:'-20 minutes',age:'2 hours'});
     const failing={...real,remove:async(input:{key:string})=>{if(input.key===blocked.key)throw new R2Unavailable('R2 down');return real.remove(input);}};
     const first=await sweepMessageMediaUploads(db,{storage:failing,limit:5000});assert.equal(first.failed,1);assert.ok(first.removed>=3);
     for(const removed of [expiredPending,discardedOld,gone]){assert.equal(objects.has(removed.key),false);assert.equal(await uploadRow(removed.id),undefined,'the row is removed once the object is deleted');}
-    for(const kept of [discardedFresh,live,completed]){assert.ok(objects.has(kept.key),'object kept');assert.ok(await uploadRow(kept.id),'row kept');}
+    for(const kept of [discardedFresh,live,completed,withinGrace]){assert.ok(objects.has(kept.key),'object kept (live, fresh discarded, completed, or inside the 15-minute grace)');assert.ok(await uploadRow(kept.id),'row kept');}
     assert.ok(objects.has(blocked.key)&&await uploadRow(blocked.id),'an R2 failure keeps the object and the row for the next sweep');
     const second=await sweepMessageMediaUploads(db,{storage:real,limit:5000});assert.ok(second.removed>=1);assert.equal(objects.has(blocked.key),false);assert.equal(await uploadRow(blocked.id),undefined);
     // A void discards the claimed copy (and deletes its media row); the sweep then deletes its object once the upload is old enough.
     const voidedKey=(await one(externalId)).copyObjectKey!;
-    await sql`DELETE FROM crm_message_media WHERE copy_object_key=${voidedKey}`.execute(db);await sql`UPDATE crm_message_media_uploads SET status='discarded',created_at=now()-interval '2 hours' WHERE id=${ok.body.uploadId!}::uuid`.execute(db);
+    await sql`UPDATE crm_message_media_uploads SET status='discarded',created_at=now()-interval '2 hours' WHERE id=${ok.body.uploadId!}::uuid`.execute(db);
+    // NOT EXISTS guard: a discarded upload whose key a media row still references survives the sweep, object included.
+    await sweepMessageMediaUploads(db,{storage:real,limit:5000});assert.ok(objects.has(voidedKey),'a referenced copy is never deleted');assert.ok(await uploadRow(ok.body.uploadId!),'its upload row stays');
+    await sql`DELETE FROM crm_message_media WHERE copy_object_key=${voidedKey}`.execute(db);
     await sweepMessageMediaUploads(db,{storage:real,limit:5000});assert.equal(objects.has(voidedKey),false,'the object of a voided copy is deleted');assert.equal(await uploadRow(ok.body.uploadId!),undefined);
    }
    // View (§7.4): a seller with read access gets a 302 to a short signed GET; no access is 403, a missing id 404, no session 401. The body never carries the key.

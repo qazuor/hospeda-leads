@@ -10,6 +10,27 @@ export const MEDIA_UPLOAD_MAX_BYTES=2*1024*1024;
 export const MEDIA_UPLOAD_HOURLY_LIMIT=120;
 /** Uploads one user can have running at once (taken before the body is buffered). */
 export const MEDIA_UPLOAD_MAX_IN_FLIGHT=2;
+/** Upload bodies buffered at once by the whole process, whoever sends them (6 x 2 MB at most). */
+export const MEDIA_UPLOAD_MAX_GLOBAL_IN_FLIGHT=6;
+/** Grace after `expires_at` before the sweep deletes a pending upload, so a slow /register of a just-expired one never races the delete. */
+export const MEDIA_UPLOAD_SWEEP_GRACE_MINUTES=15;
+
+/**
+ * In-process counter of running upload requests: at most `perUser` per user and `global` overall. `acquire` returns a release function (call it once, in a `finally`)
+ * or null when over a cap. Taken BEFORE the body is buffered; the authoritative hourly limit is the one under the advisory lock.
+ */
+export function createInFlightCounter({perUser,global}:{perUser:number;global:number}):{acquire:(key:string)=>(()=>void)|null;total:()=>number}{
+ const running=new Map<string,number>();let total=0;
+ return {
+  total:()=>total,
+  acquire(key){
+   if(total>=global||(running.get(key)??0)>=perUser)return null;
+   running.set(key,(running.get(key)??0)+1);total++;
+   let released=false;
+   return ()=>{if(released)return;released=true;total--;const left=(running.get(key)??1)-1;if(left>0)running.set(key,left);else running.delete(key);};
+  },
+ };
+}
 /** How long an upload waits for /register to confirm it. */
 export const MEDIA_UPLOAD_TTL_HOURS=1;
 
@@ -34,19 +55,23 @@ export async function createMessageMediaUpload(db:Kysely<DB>,{accountId,external
  });
  if(!reserved)throw new MediaUploadRateLimited();
  try{await storage.put({key,contentType:'image/jpeg',body});}
- catch(error){await sql`DELETE FROM crm_message_media_uploads WHERE id=${id}::uuid AND status='pending'`.execute(db);throw error;}
+ catch(error){
+  // The PUT may have landed before the failure (timeout): drop the object best-effort, then the row.
+  try{await storage.remove({key});}catch{/* the row is deleted anyway; an orphan object is unreachable without its key */}
+  await sql`DELETE FROM crm_message_media_uploads WHERE id=${id}::uuid AND status='pending'`.execute(db);throw error;
+ }
  return {uploadId:id};
 }
 
 /**
- * Deletes from R2, then removes, the copies nobody claimed: pending uploads past their expiry and discarded ones (a void released the message; the
+ * Deletes from R2, then removes, the copies nobody claimed: pending uploads 15 minutes past their expiry and discarded ones (a void released the message; the
  * discarded row must be at least an hour old so it keeps counting for the hourly limit). Completed uploads are the copy of a message and are never touched.
  * Each row is handled in its own short transaction holding that row's lock (FOR UPDATE SKIP LOCKED), so a concurrent sweep skips it and /register
  * cannot confirm it meanwhile; an R2 failure leaves the row for the next sweep.
  */
 export async function sweepMessageMediaUploads(db:Kysely<DB>,{storage,limit=200}:{storage?:R2Storage;limit?:number}={}):Promise<{removed:number;failed:number}>{
  const store=storage??r2Storage();
- const due=sql`((status='pending' AND expires_at<now()) OR (status='discarded' AND created_at<now()-interval '1 hour'))`;
+ const due=sql`((status='pending' AND expires_at<now()-make_interval(mins=>${MEDIA_UPLOAD_SWEEP_GRACE_MINUTES}::int)) OR (status='discarded' AND created_at<now()-interval '1 hour'))`;
  const ids=(await sql<{id:string}>`SELECT id::text AS id FROM crm_message_media_uploads WHERE ${due} ORDER BY expires_at LIMIT ${limit}`.execute(db)).rows;
  let removed=0,failed=0;
  for(const {id} of ids){
