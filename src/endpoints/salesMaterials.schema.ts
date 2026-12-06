@@ -1,5 +1,6 @@
 import {z} from 'zod';import superjson from 'superjson';import {CrmApiError,apiJson,postJson} from '../helpers/apiClient';
 import type {SalesMaterialVerticalMatch} from '../helpers/salesMaterialRelevance';
+import {DHASH_PATTERN} from '../helpers/dhash';
 import {SALES_MATERIAL_MIMES,uploadDeclarationError,externalUrlError} from '../helpers/salesMaterialTypes';
 const uuid=z.string().uuid(),id=z.string().regex(/^[1-9]\d*$/),revision=z.number().int().min(1);
 const title=z.string().trim().min(3).max(200),description=z.string().trim().max(4000),kind=z.enum(['deliverable','internal','social']);
@@ -11,15 +12,18 @@ const categoryName=z.string().trim().min(2).max(100);
 const verticals=z.array(z.string().trim().min(1).max(100)).max(20).default([]).transform(names=>[...new Set(names)]);
 /** Spec 101 D3/D4: «Abrir directo». Absent on `update` keeps the stored value; absent on `create` is off. */
 const openDirect=z.boolean().optional();
+/** Spec 114 §6.3: the 64-bit dHash (16 lowercase hex) of an image version, computed in the browser; absent or null for non-images or when it could not be read. */
+export const salesMaterialDhash=z.string().regex(DHASH_PATTERN,'La huella de la imagen no es válida.').nullable().optional();
+const dhash=salesMaterialDhash;
 /** An external https URL without credentials. */
 export const salesMaterialUrl=z.string().trim().max(2000).superRefine((value,ctx)=>{const error=externalUrlError({url:value});if(error)ctx.addIssue({code:'custom',message:error})});
 /** A version source: a completed upload or an external URL. */
 export const salesMaterialVersionSource=z.union([z.object({uploadId:uuid}).strict(),z.object({url:salesMaterialUrl}).strict()]);
 /** Admin mutations on sales material (POST /_api/sales_materials). */
 export const salesMaterialMutation=z.discriminatedUnion('action',[
-  z.object({action:z.literal('create'),id:uuid,title,description,internalNote:description.optional().default(''),kind,source:z.enum(['file','url']),categoryIds,verticals,version:salesMaterialVersionSource,openDirect}),
+  z.object({action:z.literal('create'),id:uuid,title,description,internalNote:description.optional().default(''),kind,source:z.enum(['file','url']),categoryIds,verticals,version:salesMaterialVersionSource,openDirect,dhash}),
   z.object({action:z.literal('update'),id:uuid,revision,title,description,/** Absent keeps the stored note (a tab still on the previous build must not erase it). */internalNote:description.optional(),kind,categoryIds,verticals,openDirect}),
- z.object({action:z.literal('version'),id:uuid,revision,version:salesMaterialVersionSource}),
+ z.object({action:z.literal('version'),id:uuid,revision,version:salesMaterialVersionSource,dhash}),
  z.object({action:z.literal('cover'),id:uuid,revision,uploadId:uuid.nullable(),/** Spec 95: a cover generated in the browser; never replaces a cover uploaded by hand. */auto:z.boolean().optional(),/** Spec 102: with `auto`, an explicit request («Generar desde el archivo») may replace a cover removed by hand (`none`); ignored without `auto`. */replaceRemoved:z.boolean().optional()}),
  z.object({action:z.literal('archive'),id:uuid,revision}),
  z.object({action:z.literal('restore'),id:uuid,revision}),
@@ -85,3 +89,15 @@ export type SalesMaterialShareRevokeInput=z.infer<typeof salesMaterialShareRevok
 export type MessageMaterial={shareId:string;messageId:string;materialId:string;title:string;channel:'email'|'whatsapp'|'instagram';source:'file'|'url';fileName:string|null;byteSize:number|null;available:boolean;preparedVersion:number|null;sentVersion:number|null;attach:boolean;attachedVersion:number|null;attachBlockedReason:string|null;createdByEmail:string;createdAt:Date;revokedAt:Date|null;revokedByEmail:string|null;revokeReason:string|null;technicalAccessCount:number;lastTechnicalAccessAt:Date|null};
 /** Revokes a share link: the public page answers 410 from then on. */
 export async function revokeSalesMaterialShare(input:SalesMaterialShareRevokeInput):Promise<{ok:true}>{return postJson('/_api/sales_materials/share_revoke',salesMaterialShareRevokeInput.parse(input));}
+
+/** Spec 114 §6.3 backfill: an image version without a hash (GET /_api/sales_materials/dhash_pending, admin only). `viewUrl` is a short-lived signed GET of the object. */
+export type SalesMaterialDhashPending={versionId:string;materialId:string;fileName:string|null;viewUrl:string};
+/** Pending image versions (at most `limit` per call) plus how many remain after them. */
+export type SalesMaterialDhashPendingList={items:SalesMaterialDhashPending[];remaining:number};
+/** Saves one computed hash (POST /_api/sales_materials/dhash, admin only). */
+export const salesMaterialDhashInput=z.object({versionId:uuid,dhash:z.string().regex(DHASH_PATTERN,'La huella de la imagen no es válida.')}).strict();
+export type SalesMaterialDhashInput=z.infer<typeof salesMaterialDhashInput>;
+/** Lists the current image versions that still need a hash. */
+export async function getSalesMaterialDhashPending():Promise<SalesMaterialDhashPendingList>{return apiJson<SalesMaterialDhashPendingList>('/_api/sales_materials/dhash_pending');}
+/** Stores a hash; `saved` is false when the version already had one (never overwritten) or is not an image. */
+export async function postSalesMaterialDhash(input:SalesMaterialDhashInput):Promise<{saved:boolean}>{return postJson('/_api/sales_materials/dhash',salesMaterialDhashInput.parse(input));}

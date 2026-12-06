@@ -1,4 +1,4 @@
-import { registerCommunicationUrl, type Match, type ContextResponse, type RegisterResult } from "./api";
+import { fetchMaterials, registerCommunicationUrl, transcribeAudio, uploadMediaCopy, type Match, type ContextResponse, type RegisterResult } from "./api";
 import type { ChatMessage } from "./selectors";
 import { filterCached, RegisterController, summarizeResults } from "./register";
 import { sentMatchesPrepared } from "./textMatch";
@@ -10,6 +10,10 @@ import { openCompose, type ComposeMode } from "./compose";
 import { openAutoList } from "./autoList";
 import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
+import { emptyMaterialListing } from "./materials";
+import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
+import { createImageCopy, imageOfMessage, runCopyPhase, type ImageCopy } from "./imageCopy";
+import { limiter, previewAudioLine, readPlayedAudio, type AudioTranscript } from "./previewAudio";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
 const ID = "hospeda-userscript-banner";
@@ -292,15 +296,48 @@ export function openWhatsappNotice(open: readonly { openedAt: string; body?: str
   return `Tenés ${count} desde el CRM para este número (el primero, ${first}). El mensaje enviado lo completa en el CRM y no se registra dos veces.`;
 }
 
+/** A transcribed voice note registers with its text as the message text and the CRM's proof (spec 114 §7.1); anything else goes untouched. */
+export function withTranscript(message: ChatMessage, transcript: AudioTranscript | null): ChatMessage {
+  if (message.media !== "audio" || !transcript) return message;
+  return { ...message, text: transcript.text.slice(0, 10000), mediaInfo: { ...message.mediaInfo, transcribed: true, transcriptionId: transcript.transcriptionId } };
+}
+
+/** An image whose copy the CRM stored registers with the proof of that upload (spec 114 §7.1); anything else goes untouched. */
+export function withCopy(message: ChatMessage, uploadId: string | null): ChatMessage {
+  if (message.media !== "image" || !uploadId) return message;
+  return { ...message, mediaInfo: { ...message.mediaInfo, uploadId } };
+}
+
 function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOptions, selected: Match): void {
-  const close = () => { view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
+  const close = () => { disposers.forEach(dispose => dispose()); copyDisposers.forEach(dispose => dispose()); view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
   const header = el("div", "bar"), title = el("div", "title"); title.append(el("strong", undefined, "Registrar en el CRM"), el("span", undefined, `${selected.name} · ${selected.code}`)); header.append(title, icon("Cerrar vista previa", CLOSE, close));
-  const inputs: HTMLInputElement[] = [], list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
+  // The CRM runs at most 2 transcriptions per user at once; more played audios wait their turn instead of tripping that cap.
+  const audioQueue = limiter(2), compressQueue = limiter(1), uploadQueue = limiter(2), copies = new Map<string, { copy: ImageCopy; wanted: () => boolean }>(), copyDisposers: (() => void)[] = [], inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], transcripts = new Map<string, () => AudioTranscript | null>(), disposers: (() => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
   for (const message of messages) {
     const row = el("label", "row"), input = el("input"), content = el("span", "content"), meta = el("span", "meta"); input.type = "checkbox"; input.checked = true; inputs.push(input);
     meta.append(el("span", `dir ${message.direction}`, message.direction === "out" ? "Enviado" : "Recibido"), el("span", undefined, timeOf(message)));
-    content.append(meta, el("span", "text", message.text.slice(0, 280))); row.append(input, content); list.append(row);
+    const textNode = el("span", "text", message.text.slice(0, 280)); content.append(meta, textNode); row.append(input, content);
+    if (message.media === "audio" && options.crmBase) {
+      // Spec 114 §5.1: a played voice note is transcribed here, before registering; the line sits outside the label like the material line.
+      const base = options.crmBase, token = () => GM_getValue<string>(TOKEN_KEY, "");
+      const audio = previewAudioLine({ message, cacheKey: `${selected.accountId}:${message.externalId}`, locate: () => readPlayedAudio(message.externalId), transcribe: blob => transcribeAudio(base, token(), { accountId: selected.accountId, externalId: message.externalId, durationSeconds: message.mediaInfo?.durationSeconds, audio: blob }), onText: text => { textNode.textContent = text.slice(0, 280); }, schedule: audioQueue });
+      lines.push(audio.setDisabled); transcripts.set(message.externalId, audio.transcript); disposers.push(audio.dispose); void audio.start();
+      const item = el("div", "item"); item.append(row, audio.node); list.append(item); continue;
+    }
+    if (!hasMaterialLine(message)) { list.append(row); continue; }
+    // Spec 114: the material line sits next to the label, never inside it, so its buttons do not toggle the checkbox.
+    const search = options.crmBase ? (term: string) => fetchMaterials(options.crmBase!, GM_getValue<string>(TOKEN_KEY, ""), selected.accountId, term) : null;
+    // Spec 114 §5.1 (D6): an image with no material gets a compressed copy, prepared now and uploaded when the seller taps «Registrar».
+    const base = options.crmBase, copy = message.media === "image" && base ? createImageCopy({ locate: () => imageOfMessage(message.externalId), upload: blob => uploadMediaCopy(base, GM_getValue<string>(TOKEN_KEY, ""), { accountId: selected.accountId, externalId: message.externalId, image: blob }), schedule: compressQueue }) : undefined;
+    const line = previewMediaLine({ message, search, shared: materialListing, copy, onChange: choice => { if (choice) choices.set(message.externalId, choice); else choices.delete(message.externalId); } });
+    if (copy) { copies.set(message.externalId, { copy, wanted: line.copyWanted }); copyDisposers.push(copy.dispose); }
+    lines.push(line.setDisabled); updates.push(line.update); const item = el("div", "item"); item.append(row, line.node); list.append(item);
   }
+  // The catalog (no search) is fetched once per preview: the lines match against it with the CRM's own rules, and the picker reuses it.
+  if (updates.length && options.crmBase) void fetchMaterials(options.crmBase, GM_getValue<string>(TOKEN_KEY, ""), selected.accountId, "").then(response => {
+    if (response.blocked) return;
+    materialListing.catalog = response.materials; materialListing.listing = { search: "", materials: response.materials, truncated: !!response.truncated, error: "" }; updates.forEach(update => update());
+  }, () => {});
   const sent = messages.filter(message => message.direction === "out").length, head = el("div", "selectall"), all = el("label"), toggle = el("input"), counter = el("span");
   toggle.type = "checkbox"; toggle.checked = true; all.append(toggle, counter); const chips = el("span", "chips"); chips.append(el("span", "chip sent", plural(sent, "enviado", "enviados")), el("span", "chip received", plural(messages.length - sent, "recibido", "recibidos"))); head.append(all, chips);
   const footer = el("div", "footer"), status = el("p", "muted"), actions = el("div", "actions"), cancel = el("button", "btn", "Cancelar"), confirm = el("button", "btn primary"); status.setAttribute("aria-live", "polite"); cancel.type = confirm.type = "button";
@@ -310,14 +347,25 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
   confirm.addEventListener("click", async () => {
     const chosen = messages.filter((_, index) => inputs[index]!.checked); if (!chosen.length || options.register?.isSubmitting) return;
     if (options.isCurrentChat && !options.isCurrentChat()) { status.textContent = CHAT_CHANGED; return; }
-    confirm.disabled = cancel.disabled = true; confirm.textContent = "Registrando…"; status.textContent = "";
+    const proofs = new Map(chosen.map(message => [message.externalId, transcripts.get(message.externalId)?.() ?? null] as const));
+    confirm.disabled = cancel.disabled = true; confirm.textContent = "Registrando…"; status.textContent = ""; lines.forEach(setDisabled => setDisabled(true));
     try {
-      const results: RegisterResult[] = await options.register!.submit(selected.accountId, { title: options.title || "", phone: options.phone || null }, chosen);
+      // Copies first (queue of 2). A failure stops here once, so the seller sees it and can «Reintentar»; tapping «Registrar» again goes on without that copy.
+      // The audio work is stopped only when the batch is really sent, so a failed copy never kills an in-flight transcription.
+      const wantsCopies = chosen.some(message => copies.get(message.externalId)?.wanted());
+      if (wantsCopies) status.textContent = "Subiendo las copias de las imágenes…";
+      const { uploaded, failed } = await runCopyPhase({ chosen, copies, queue: uploadQueue, beforeRegister: () => disposers.forEach(dispose => dispose()) });
+      if (failed.length) {
+        status.textContent = `No se pudo subir la copia de ${plural(failed.length, "imagen", "imágenes")}. Tocá «Reintentar» en cada una, o «Registrar» de nuevo para registrar sin copia.`;
+        cancel.disabled = false; lines.forEach(setDisabled => setDisabled(false)); sync(); return;
+      }
+      if (wantsCopies) status.textContent = "";
+      const results: RegisterResult[] = await options.register!.submit(selected.accountId, { title: options.title || "", phone: options.phone || null }, chosen.map(message => withCopy(withTranscript(choices.has(message.externalId) ? { ...message, mediaInfo: { ...message.mediaInfo, materialId: choices.get(message.externalId)!.id } } : message, proofs.get(message.externalId) ?? null), uploaded.get(message.externalId) ?? null)));
       options.onRegistered?.();
       status.textContent = summarizeResults(results);
       for (const item of results.filter(result => result.status === "rejected")) { const original = messages.find(message => message.externalId === item.externalId); footer.insertBefore(el("p", "note warn", `${original ? timeOf(original) : "Sin hora"} · ${(original?.text || "").slice(0, 80)} · ${item.reason || "Motivo no informado"}`), actions); }
       inputs.forEach(input => input.disabled = true); toggle.disabled = true; confirm.remove(); cancel.disabled = false; cancel.textContent = "Cerrar";
-    } catch (error) { status.textContent = `${error instanceof Error ? error.message : "Error al registrar."} Podés reintentar.`; cancel.disabled = false; sync(); }
+    } catch (error) { status.textContent = `${error instanceof Error ? error.message : "Error al registrar."} Podés reintentar.`; cancel.disabled = false; lines.forEach(setDisabled => setDisabled(false)); sync(); }
   });
   actions.append(cancel, confirm); footer.append(status);
   const notice = openWhatsappNotice(selected.openWhatsapp, messages); if (notice) { const note = el("p", "note info", notice); note.setAttribute("role", "note"); footer.append(note); }

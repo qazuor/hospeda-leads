@@ -6,6 +6,29 @@ En PR a `staging`, nada en `main`. Pedido del propietario: cambiar el responsabl
 - Admin: «Cambiar responsable» en «Más acciones» y botón «Cambiar» en la tarjeta Responsable (escritorio y celular). Diálogo propio que guarda solo el responsable vía `account_save`; el servidor ya valida el rol, mueve los negocios vinculados y las tareas pendientes. «Editar» conserva el campo.
 - Validación: typecheck y `vitest run src/components/business` (101 tests, 5 nuevos).
 
+## Spec 114 — media de WhatsApp en el historial — 06/12/2026
+
+Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
+
+- **#417:** spec.
+- **#418, fase 1 (datos):** migración 084 (`crm_message_media`, `crm_message_media_uploads`, `crm_message_transcriptions`, `crm_sales_material_versions.dhash`), dHash puro, selección automática `pickMaterial`, `mediaInfo` tolerante en el registro del script, anular un auto-registro borra su media, la fusión de negocios mueve la media. Suite `test:message-media` en CI.
+- **Fase 2 (material del vendedor):**
+  - dHash al subir una imagen de material y botón de admin «Calcular huellas» para las existentes (lotes de 10 URL firmadas).
+  - Tarjeta del material en la ficha y la Bandeja, con «Elegir / Cambiar / Quitar material» (`POST /_api/message_media/material`: escritura sobre el negocio, revisión con 409, auditoría «Material de un mensaje»).
+  - Script: nombre del PDF, duración del audio (slider), álbum como «[álbum: N fotos]» sin material (D7), emoji y stickers ya no son imagen, citas ignoradas. La vista previa calcula la coincidencia con el mismo `pickMaterial` (el listado de materiales trae nombre de archivo y dHash) y ofrece «Cambiar». Versión del script sin subir (2.1.0 se publica en la fase 5).
+  - CORS del bucket R2 de producción verificado: GET desde `crm.hospeda.com.ar` ya permitido.
+- **Fase 3 (audio):**
+  - `transcription.ts` (OpenAI `gpt-transcribe`, fetch nativo, 60 s) y `POST /_api/userscript/transcribe` (multipart ≤ 25 MB, lectura del negocio alcanza, 60 por hora y 2 en curso por usuario reservados antes de llamar al proveedor; migración 085 con `status` pending/succeeded/failed; solo un intento `succeeded` es prueba en el registro).
+  - Script: captura el `blob:` de la nota de voz reproducida (WhatsApp usa un `Audio` fuera del DOM), transcribe en la vista previa con cola de 2, guarda el resultado aunque se cierre la vista previa, «Reintentar» manual.
+  - Historial: «🎤 Audio 0:12 · transcripto».
+  - Variables `OPENAI_API_KEY` y `OPENAI_TRANSCRIBE_MODEL` (Coolify, todavía sin cargar).
+- **Fase 4 (copia de imágenes):**
+  - `POST /_api/userscript/media_upload`: la imagen pasa por el CRM (no PUT directo a R2: el CORS del bucket y el `@connect` del script solo permiten el CRM). JPEG ≤ 2 MB validado por firma, 120 por hora y 2 en curso por usuario (tope global 6), clave `message-media/<negocio>/<uuid>.jpg`. Migración 086: índice de la cuenta por hora.
+  - Barrido cada 6 h: borra de R2 las subidas vencidas (con 15 min de margen) y las descartadas por anulación.
+  - `GET /_api/message_media/view`: 302 a una URL firmada de 5 min, con lectura del negocio.
+  - Historial: miniatura y vista grande. Script: comprime (1280 px, calidad 0.8→0.5) solo las imágenes sin material, sube antes de registrar (cola de 2), «Reintentar» solo cuando puede servir; un CRM viejo se trata como «sin copia».
+  - Pruebas: `test:message-media`, `test-userscript`, `test-userscript-material-file`, `test-inbox`, `test-sales-material`, typecheck, build y los specs unitarios tocados.
+
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
 
 Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).

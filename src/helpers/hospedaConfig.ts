@@ -22,6 +22,12 @@ export function hospedaPullConfig(env:NodeJS.ProcessEnv=process.env):{apiUrl:str
  return {apiUrl,integrationKey};
 }
 
+/** Fixed User-Agent for every request to Hospeda: staging and production sit behind Cloudflare, which may challenge Node's default `node`. */
+export const HOSPEDA_USER_AGENT='HospedaCRM/1.0 (+https://crm.hospeda.com.ar)';
+
+/** Headers for the feed and the catalog: integration key, JSON and the fixed User-Agent. */
+export const hospedaRequestHeaders=({integrationKey}:{integrationKey:string}):Record<string,string>=>({'x-hospeda-integration-key':integrationKey,Accept:'application/json','User-Agent':HOSPEDA_USER_AGENT});
+
 /**
  * Spec 113 P2: first Argentina day whose credited payments generate earnings (`HOSPEDA_EARNINGS_START_DATE`, `YYYY-MM-DD`, the day of the
  * deploy that switches the integration on). Returns the instant that day starts in Argentina, or null when it is unset or invalid: then

@@ -88,3 +88,18 @@ describe('process storage',()=>{
   const stub={origin:'http://stub'} as R2Storage;setR2StorageForTests({storage:stub});expect(r2Configured()).toBe(true);expect(r2Storage()).toBe(stub);
  });
 });
+describe('put',()=>{
+ it('sends a signed PUT with the body, its content type and an unsigned payload (S3 over HTTPS)',async()=>{
+  const fetchImpl=vi.fn(async(_url:unknown,_init?:RequestInit)=>new Response(null,{status:200}));
+  const body=new Uint8Array([0xff,0xd8,0xff,1,2,3]);
+  await createR2Storage({config,now,fetchImpl}).put({key:'message-media/1/a.jpg',contentType:'image/jpeg',body});
+  const [url,init]=fetchImpl.mock.calls[0]!;
+  expect(String(url)).toBe('https://abc123.r2.cloudflarestorage.com/crm-material/message-media/1/a.jpg');
+  expect(init?.method).toBe('PUT');expect(init?.body).toBe(body);
+  const headers=new Headers(init?.headers);
+  expect(headers.get('content-type')).toBe('image/jpeg');expect(headers.get('authorization')).toMatch(/^AWS4-HMAC-SHA256 /);expect(headers.get('x-amz-content-sha256')).toBe('UNSIGNED-PAYLOAD');
+ });
+ it('fails as R2Unavailable on a non-2xx answer',async()=>{
+  await expect(createR2Storage({config,now,fetchImpl:vi.fn(async()=>new Response(null,{status:403}))}).put({key:'k',contentType:'image/jpeg',body:new Uint8Array([1])})).rejects.toBeInstanceOf(R2Unavailable);
+ });
+});

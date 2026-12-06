@@ -38,7 +38,7 @@ const actionLabel:Record<string,string>={
   interaction_voided:"Contacto anulado",auto_registration_voided:"Registro automático anulado",do_not_contact_activated:"Marcado No contactar",
   technical_restriction_added:"Restricción técnica de contacto",technical_restriction_lifted:"Restricción técnica levantada",
   material_file_attached:"Material adjuntado",material_link_revoked:"Link de material revocado",material_links_revoked:"Links de material revocados",
-  material_retry_without_attachments:"Material reenviado sin adjuntos",template_materials_resolved:"Material del modelo resuelto"
+  material_retry_without_attachments:"Material reenviado sin adjuntos",template_materials_resolved:"Material del modelo resuelto",message_media_material:"Material de un mensaje"
 };
 /** Label of a journal action; an unknown or retired key never shows raw (smoke N8). */
 export const historyActionLabel=(action:string):string=>actionLabel[action]??(action.startsWith('brevo_event_')?'Evento del proveedor de email':'Otro movimiento');

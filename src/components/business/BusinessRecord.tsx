@@ -186,7 +186,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
       <NextTask tasks={detail.nextTasks} today={model.today} onDone={model.completeTask} onPostpone={model.postpone} onMore={model.showTasks} doneBusy={model.completing} postponeReason={model.postponeReason} doneReason={own ? '' : lockedReason}/>
     </section>
     <div className={styles.columns}>
-      <BusinessTimeline accountId={id} onLoaded={onTimelineLoaded}/>
+      <BusinessTimeline accountId={id} onLoaded={onTimelineLoaded} canWrite={own && (admin || (!account.doNotContact && !account.archivedAt))}/>
       <div className={styles.side}>
         <BusinessDataPanel detail={detail} actions={{ onEditAccount: model.editAccount, onEditContact: model.editContact, onVerify: model.verify, verifying: model.verifying }}/>
         <BusinessTasksPanel accountId={id} admin={admin} canCreate={own} onNewTask={model.openNewTask} onPostpone={model.openPostponeWork}/>

@@ -1,6 +1,6 @@
 import {sql} from 'kysely';
 import {db} from './db';
-import {hospedaPullConfig} from './hospedaConfig';
+import {hospedaPullConfig,hospedaRequestHeaders} from './hospedaConfig';
 import {hospedaEnvelopeSchema,hospedaFeedSchema} from './hospedaContract';
 import {storeHospedaEvent} from './hospedaProcessor';
 
@@ -37,7 +37,7 @@ export async function pullHospedaEvents({fetchImpl=fetch}:{fetchImpl?:typeof fet
   let lastSeq=Number(state?.lastSeq??0),after=pullStartSeq({lastSeq}),fetched=0,inserted=0,invalid=0;
   for(let page=0;page<MAX_PAGES;page++){
    const url=`${config.apiUrl}/api/v1/integrations/events?after=${after}&limit=${HOSPEDA_PULL_PAGE_SIZE}`;
-   const response=await fetchImpl(url,{headers:{'x-hospeda-integration-key':config.integrationKey,Accept:'application/json'},signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+   const response=await fetchImpl(url,{headers:hospedaRequestHeaders(config),signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
    if(!response.ok)throw new Error(`El feed de Hospeda respondió ${response.status}`);
    let body:unknown;
    try{body=await response.json();}

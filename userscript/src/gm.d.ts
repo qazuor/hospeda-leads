@@ -2,7 +2,7 @@ interface GMRequestOptions {
   method: string;
   url: string;
   headers?: Record<string, string>;
-  data?: string;
+  data?: string | FormData;
   timeout?: number;
   responseType?: "json" | "arraybuffer";
   onload: (response: { status: number; response: unknown; responseText: string; responseHeaders?: string }) => void;

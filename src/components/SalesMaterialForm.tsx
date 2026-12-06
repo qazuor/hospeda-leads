@@ -8,6 +8,7 @@ import {CrmApiError} from '../helpers/apiClient';
 import {getSalesMaterials,postSalesMaterial,type SalesMaterial,type SalesMaterialCategory,type SalesMaterialLimits,type SalesMaterialKind} from '../endpoints/salesMaterials.schema';
 import {salesMaterialCategoryKey,SALES_MATERIAL_ACCEPT,SALES_MATERIAL_COVER_MIMES,externalUrlError,formatBytes,mimeForFile,uploadDeclarationError} from '../helpers/salesMaterialTypes';
 import {UploadCancelled,fixMisnamedFile,uploadSalesMaterialFile,type UploadProgress} from '../helpers/salesMaterialUpload';
+import {dhashForUpload} from '../helpers/materialDhash';
 import {autoCoverPlan,saveAutoCover,saveLinkAutoCover,saveMissingAutoCover} from '../helpers/salesMaterialAutoCover';
 import {CrmDialog} from './ui/CrmDialog';
 import {Button} from './Button';
@@ -143,7 +144,9 @@ export function SalesMaterialForm({mode,categories,verticals:catalog=[],limits,o
   const saveVersion=async(materialId:string,at:number,sourceFile:File|null,sourceUrl:string)=>{
    const version=material?.source==='file'?{uploadId:await upload(sourceFile!,'file',materialId)}:{url:sourceUrl.trim()};
    setPending(mode.type==='edit'?'Reemplazando el material…':'Guardando versión…');
-   const result=await postSalesMaterial({action:'version',id:materialId,revision:at,version});
+   // Spec 114: the image fingerprint travels with the confirmation; null (not an image, unreadable) never blocks the save.
+   const dhash=material?.source==='file'&&sourceFile?await dhashForUpload({file:sourceFile}):null;
+   const result=await postSalesMaterial({action:'version',id:materialId,revision:at,version,dhash});
    const next=result.revision??at+1;
    revision.current=next;
    if(material?.coverSource==null||material.coverSource==='auto')return material?.source==='file'?autoCover(sourceFile!,materialId,next):linkCover(materialId,next);
@@ -154,7 +157,8 @@ export function SalesMaterialForm({mode,categories,verticals:catalog=[],limits,o
     const id=createId.current;
     const version=source==='file'?{uploadId:await upload(file!,'file',id)}:{url:url.trim()};
     setPending('Guardando material…');
-    await postSalesMaterial({action:'create',id,title:title.trim(),description:description.trim(),internalNote:internalNote.trim(),kind,source,categoryIds,verticals,version,openDirect});saved='Material guardado.';
+    const dhash=source==='file'&&file?await dhashForUpload({file}):null;
+    await postSalesMaterial({action:'create',id,title:title.trim(),description:description.trim(),internalNote:internalNote.trim(),kind,source,categoryIds,verticals,version,openDirect,dhash});saved='Material guardado.';
     if(cover){const uploadId=await upload(cover,'cover',id);setPending('Guardando portada…');await postSalesMaterial({action:'cover',id,revision:1,uploadId});}
     else saved+=source==='file'?await autoCover(file!,id,1):await linkCover(id,1);
    }else if(mode.type==='edit'){

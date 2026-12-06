@@ -29,7 +29,7 @@ async function canWrite(e:Executor,accountId:string,user:User,ctx:MediaBatchCont
 
 /** A transcription is only accepted with a proof issued by /transcribe to this user, business and WhatsApp id in the last 24 hours. */
 async function provenTranscription(e:Executor,{accountId,externalId,transcriptionId,user}:{accountId:string;externalId:string;transcriptionId:string;user:User}):Promise<boolean>{
- return (await sql`SELECT 1 FROM crm_message_transcriptions WHERE id=${transcriptionId}::uuid AND user_email=${user.email} AND account_id=${accountId}::bigint AND external_id=${externalId} AND created_at>now()-interval '24 hours'`.execute(e)).rows.length>0;
+ return (await sql`SELECT 1 FROM crm_message_transcriptions WHERE id=${transcriptionId}::uuid AND user_email=${user.email} AND account_id=${accountId}::bigint AND external_id=${externalId} AND status='succeeded' AND created_at>now()-interval '24 hours'`.execute(e)).rows.length>0;
 }
 
 /**

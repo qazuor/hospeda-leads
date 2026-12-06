@@ -4,6 +4,7 @@ import {SENT_MESSAGE_STATUSES} from './businessContactSummary';
 import {isBusinessStatus,type CommunicationHow,type CommunicationOutcome} from './businessStatus';
 import type {TimelineFilter,TimelineItem,TimelineStatusOrigin} from '../endpoints/business_timeline_GET.schema';
 import {changedBusinessDataFields} from './businessDataFields';
+import {messageMediaFrom,messageMediaJsonSql} from './messageMediaRead';
 
 /**
  * Spec 111 (D12, §Ficha → Historia): one date-ordered timeline of a business (and the businesses merged into it). Incoming and outgoing
@@ -42,12 +43,12 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  const sent=sql.join(SENT_MESSAGE_STATUSES.map(status=>sql`${status}`));
  const events=sql`WITH events AS (
   SELECT 'inbound:'||i.id::text AS key,CASE WHEN i.is_outgoing THEN 'outbound' ELSE 'inbound' END AS kind,i.received_at AS at,i.captured_by_email AS actor_email,
-   jsonb_build_object('channel',CASE WHEN i.channel='social' THEN 'instagram' ELSE i.channel END,'text',left(i.text_body,2000),'subject',nullif(i.subject,''),'fromName',coalesce(nullif(i.from_name,''),i.from_address)) AS data
+   jsonb_build_object('channel',CASE WHEN i.channel='social' THEN 'instagram' ELSE i.channel END,'text',left(i.text_body,2000),'subject',nullif(i.subject,''),'fromName',coalesce(nullif(i.from_name,''),i.from_address),'media',${messageMediaJsonSql({direction:'in',owner:'i.id'})}) AS data
   FROM crm_inbound_messages i WHERE ${inFamily('i.account_id',family)} AND i.status NOT IN ('dismissed','voided','unmatched') AND i.is_automatic=false
   UNION ALL
   SELECT 'message:'||m.id::text,'outbound',coalesce(m.completed_at,m.created_at),coalesce(m.last_actor_email,m.owner_email),
    jsonb_build_object('channel',CASE WHEN m.channel='social' AND m.destination_detail='instagram' THEN 'instagram' WHEN m.channel IN ('whatsapp','email','call') THEN m.channel ELSE 'other' END,
-    'text',left(coalesce(m.text_body,nullif(m.body,''),m.template_snapshot->>'finalBody',''),2000),'subject',nullif(m.subject,''))
+    'text',left(coalesce(m.text_body,nullif(m.body,''),m.template_snapshot->>'finalBody',''),2000),'subject',nullif(m.subject,''),'media',${messageMediaJsonSql({direction:'out',owner:'m.id'})})
   FROM crm_messages m WHERE ${inFamily('m.account_id',family)} AND m.status IN (${sent})
   UNION ALL
   -- Smoke 3 C11: a channel opened from the CRM is an attempt, never a contact (the send was not confirmed).
@@ -115,8 +116,8 @@ export async function businessTimeline(database:Kysely<DB>,{family,filter='all',
  const toItem=(row:Row):TimelineItem|null=>{
   const base={id:row.key,at:row.at},d=row.data,viaAssistant=d.via==='mcp';
   switch(row.kind){
-   case 'inbound':return {...base,kind:'inbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),fromName:text(d.fromName)};
-   case 'outbound':return {...base,kind:'outbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),actorName:visibleName(row.actorEmail)};
+   case 'inbound':return {...base,kind:'inbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),fromName:text(d.fromName),media:messageMediaFrom({value:d.media})};
+   case 'outbound':return {...base,kind:'outbound',channel:text(d.channel)??'other',text:text(d.text)??'',subject:text(d.subject),actorName:visibleName(row.actorEmail),media:messageMediaFrom({value:d.media})};
    case 'communication':return {...base,kind:'communication',how:d.how as CommunicationHow,outcome:d.outcome as CommunicationOutcome,note:text(d.note),actorName:visibleName(row.actorEmail),byAdmin:byAdmin(row.actorEmail)};
    case 'note':return {...base,kind:'note',noteId:text(d.noteId)??'',body:text(d.body)??'',authorName:visibleName(row.actorEmail),byAdmin:byAdmin(row.actorEmail),canDelete:viewer.role==='admin'||row.actorEmail===viewer.email};
    case 'status_change':{

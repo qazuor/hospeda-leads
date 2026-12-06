@@ -18,6 +18,8 @@ export type R2Storage={
  read(input:{key:string;maxBytes:number}):Promise<{body:Uint8Array<ArrayBuffer>;contentType:string|null}|null>;
  /** Reads an object as a web stream and cancels if it exceeds `maxBytes`. */
  stream(input:{key:string;maxBytes:number}):Promise<{body:ReadableStream<Uint8Array>;size:number;contentType:string|null}|null>;
+ /** Server-side PUT of a small object (image copies uploaded through the CRM). */
+ put(input:{key:string;contentType:string;body:Uint8Array<ArrayBuffer>}):Promise<void>;
  /** Deletes an object; a 404 counts as deleted. */
  remove(input:{key:string}):Promise<void>;
 };
@@ -47,11 +49,11 @@ export const R2_TIMEOUT_MS=15000;
 export function createR2Storage({config,fetchImpl=fetch,now=()=>new Date(),timeoutMs=R2_TIMEOUT_MS}:{config:R2Config;fetchImpl?:Fetch;now?:()=>Date;timeoutMs?:number}):R2Storage{
  const objectUrl=(key:string)=>new URL(`${config.endpoint}/${encodeURIComponent(config.bucket)}/${encodeKey(key)}`);
  const datetime=()=>now().toISOString().replace(/[:-]|\.\d{3}/g,'');
- const signer=(input:{method:string;url:URL;headers?:Record<string,string>;signQuery?:boolean})=>new AwsV4Signer({method:input.method,url:input.url.toString(),headers:input.headers,accessKeyId:config.accessKeyId,secretAccessKey:config.secretAccessKey,service:'s3',region:'auto',datetime:datetime(),signQuery:input.signQuery,allHeaders:input.signQuery});
- async function call(method:string,key:string,headers:Record<string,string>={}){
-  const signed=await signer({method,url:objectUrl(key),headers}).sign();
+ const signer=(input:{method:string;url:URL;headers?:Record<string,string>;signQuery?:boolean;body?:Uint8Array<ArrayBuffer>})=>new AwsV4Signer({method:input.method,url:input.url.toString(),headers:input.headers,body:input.body,accessKeyId:config.accessKeyId,secretAccessKey:config.secretAccessKey,service:'s3',region:'auto',datetime:datetime(),signQuery:input.signQuery,allHeaders:input.signQuery});
+ async function call(method:string,key:string,headers:Record<string,string>={},body?:Uint8Array<ArrayBuffer>){
+  const signed=await signer({method,url:objectUrl(key),headers,body}).sign();
   const signal=AbortSignal.timeout(timeoutMs);
-  try{return await fetchImpl(signed.url.toString(),{method,headers:signed.headers,signal})}catch(e){throw new R2Unavailable(e instanceof Error?e.message:String(e))}
+  try{return await fetchImpl(signed.url.toString(),{method,headers:signed.headers,signal,body})}catch(e){throw new R2Unavailable(e instanceof Error?e.message:String(e))}
  }
  const bytes=async(r:Response)=>{try{return new Uint8Array(await r.arrayBuffer())}catch(e){throw new R2Unavailable(e instanceof Error?e.message:String(e))}};
  const expiry=(seconds:number)=>String(Math.max(1,Math.min(604800,Math.floor(seconds))));
@@ -63,6 +65,7 @@ export function createR2Storage({config,fetchImpl=fetch,now=()=>new Date(),timeo
   async readPrefix({key,bytes:prefix}){const r=await call('GET',key,{Range:`bytes=0-${Math.max(0,prefix-1)}`});if(r.status===404||r.status===416)return new Uint8Array();if(!r.ok)throw new R2Unavailable('GET '+r.status);return (await bytes(r)).subarray(0,prefix);},
   async read({key,maxBytes}){const h=await this.head({key});if(!h)return null;if(h.size>maxBytes)throw new Error('El archivo supera el tamaño permitido.');const r=await call('GET',key);if(r.status===404)return null;if(!r.ok)throw new R2Unavailable('GET '+r.status);return {body:await bytes(r),contentType:r.headers.get('Content-Type')};},
   async stream({key,maxBytes}){const r=await call('GET',key);if(r.status===404)return null;if(!r.ok||!r.body)throw new R2Unavailable('GET '+r.status);let size=0;const body=r.body.pipeThrough(new TransformStream<Uint8Array,Uint8Array>({transform(chunk,controller){size+=chunk.byteLength;if(size>maxBytes){controller.error(new Error('R2 object exceeded stream limit'));return;}controller.enqueue(chunk);}}));return {body,size:Number(r.headers.get('Content-Length'))||0,contentType:r.headers.get('Content-Type')};},
+  async put({key,contentType,body}){const r=await call('PUT',key,{'Content-Type':contentType,'Content-Length':String(body.byteLength)},body);if(!r.ok)throw new R2Unavailable('PUT '+r.status);},
   async remove({key}){const r=await call('DELETE',key);if(r.status===404||r.ok)return;throw new R2Unavailable('DELETE '+r.status);}
  };
 }

@@ -1,5 +1,6 @@
 import {formatDateShort,relativeAgo} from '../../helpers/crmDates';
 import type {InboundMessage} from '../../endpoints/communication.schema';
+import type {MessageMediaView} from '../../endpoints/messageMediaMaterial.schema';
 
 /** Response shapes of the `/_api/inbox/*` endpoints as the Bandeja reads them (see `src/helpers/inboxQueries.ts`). */
 export type InboxChannel='email'|'whatsapp'|'call'|'social'|'other';
@@ -7,7 +8,7 @@ export type InboxChannel='email'|'whatsapp'|'call'|'social'|'other';
 export type InboxBusinessRow={accountId:string;accountName:string;lastActivityAt:string;lastChannel:InboxChannel;lastDirection:'in'|'out';lastPreview:string;pendingCount:number;unreadCount:number};
 /** One channel of a business conversation (`inbox_threads`). */
 export type InboxThreadRow={channel:InboxChannel;lastActivityAt:string;messageCount:number;pendingCount:number};
-export type InboxEvent={kind:'in'|'out';id:string;at:string;channel:InboxChannel;status:string;text:string;summary:string|null;authorEmail:string|null;fromName:string|null;fromAddress:string|null;pending:boolean;dismissed:boolean;isManualLog:boolean;replyAvailable?:boolean;replyRestricted?:boolean;subject?:string;isAutomatic?:boolean;linkedMessageId?:string|null;voided?:boolean;autoRegistrationId?:string|null;autoRegistrationUserEmail?:string|null;externalId?:string|null;destinationDetail?:string|null;ownerEmail?:string|null;confirmationSource?:'userscript'|'instagram'|'manual'|null;/** Social rows only meaningful: Instagram vs another network (spec 90). */isInstagram?:boolean};
+export type InboxEvent={kind:'in'|'out';id:string;at:string;channel:InboxChannel;status:string;text:string;summary:string|null;authorEmail:string|null;fromName:string|null;fromAddress:string|null;pending:boolean;dismissed:boolean;isManualLog:boolean;replyAvailable?:boolean;replyRestricted?:boolean;subject?:string;isAutomatic?:boolean;linkedMessageId?:string|null;voided?:boolean;autoRegistrationId?:string|null;autoRegistrationUserEmail?:string|null;externalId?:string|null;destinationDetail?:string|null;ownerEmail?:string|null;confirmationSource?:'userscript'|'instagram'|'manual'|null;/** Spec 114: the file a WhatsApp message carried. */media?:MessageMediaView|null;/** Social rows only meaningful: Instagram vs another network (spec 90). */isInstagram?:boolean};
 /** `inbox_threads` response: the conversations plus the business name, so the header never depends on the loaded list page. */
 export type InboxThreadsResponse={rows:InboxThreadRow[];accountName?:string};
 export type InboxPage<T>={rows:T[];nextCursor:string|null};

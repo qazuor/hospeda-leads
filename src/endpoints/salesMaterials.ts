@@ -1,8 +1,8 @@
 import superjson from 'superjson';import {z} from 'zod';
 import {db} from '../helpers/db';import {getServerUserSession} from '../helpers/getServerUserSession';import {NotAuthenticatedError} from '../helpers/getSetServerSession';import {crmError,fallbackStatus} from '../helpers/crmErrors';
 import {CrmForbidden} from '../helpers/crmPermissions';import {CommunicationConflict,CommunicationForbidden} from '../helpers/communicationService';import {R2NotConfigured,R2Unavailable} from '../helpers/r2';
-import {SalesMaterialNotFound,createSalesMaterialUpload,listSalesMaterials,mutateSalesMaterial,salesMaterialCover,salesMaterialFileLocation,salesMaterialLinkPreview} from '../helpers/salesMaterialService';
-import {salesMaterialLinkPreviewInput,salesMaterialListQuery,salesMaterialMutation,salesMaterialShareRevokeInput,salesMaterialUploadInput} from './salesMaterials.schema';
+import {SalesMaterialNotFound,createSalesMaterialUpload,listDhashPending,listSalesMaterials,saveVersionDhash,mutateSalesMaterial,salesMaterialCover,salesMaterialFileLocation,salesMaterialLinkPreview} from '../helpers/salesMaterialService';
+import {salesMaterialDhashInput,salesMaterialLinkPreviewInput,salesMaterialListQuery,salesMaterialMutation,salesMaterialShareRevokeInput,salesMaterialUploadInput} from './salesMaterials.schema';
 import {LinkPreviewError} from '../helpers/linkPreview';
 import {revokeSalesMaterialShare} from '../helpers/salesMaterialDraft';
 const response=(v:unknown,status=200)=>new Response(superjson.stringify(v),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
@@ -59,3 +59,7 @@ export async function linkPreview(request:Request){try{
  const image=await salesMaterialLinkPreview(db,{input,user});
  return new Response(new Uint8Array(image.body),{headers:{'Content-Type':image.contentType,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'}});
 }catch(e){return e instanceof LinkPreviewError?response({error:e.message,code:e.code},422):failure(e)}}
+/** GET /_api/sales_materials/dhash_pending: admin only; image versions without a hash, each with a short-lived signed GET (spec 114 §6.3). */
+export async function dhashPending(request:Request){try{const {user}=await getServerUserSession(request);return response(await listDhashPending(db,{user}));}catch(e){return failure(e)}}
+/** POST /_api/sales_materials/dhash: admin only; stores the hash the browser computed for one image version (spec 114 §6.3). */
+export async function dhash(request:Request){try{const {user}=await getServerUserSession(request);return response(await saveVersionDhash(db,{input:salesMaterialDhashInput.parse(await body(request)),user}));}catch(e){return failure(e)}}

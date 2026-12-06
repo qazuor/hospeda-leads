@@ -4,6 +4,9 @@ describe('audit changes',()=>{
  it('shows edited business fields and Boolean transitions, without technical payloads',()=>{
   expect(auditChanges({before:{nombre:'Anterior',do_not_contact:false,status:'reviewed',is_client:false},after:{nombre:'Nuevo',do_not_contact:true,status:'in_management',is_client:true,updated_at:'today',file_data:'binary'}})).toEqual(['Nombre: Anterior → Nuevo','No contactar: No → Sí','Estado del negocio: reviewed → in_management','Cliente: No → Sí']);
  });
+ it('shows the material change of a message by title, never by id',()=>{
+  expect(auditChanges({mediaId:'m',summary:'x',before:{materialId:'u1',title:'A'},after:{materialId:'u2',title:'B'}})).toEqual(['Título: A → B']);
+ });
  it('keeps deletion snapshots and reasons readable',()=>{
   expect(auditChanges({before:{title:'Visita'},after:null})).toEqual(['Título: Visita → Vacío']);
   expect(auditChanges({reason:'Error de carga'})).toEqual(['Motivo: Error de carga']);

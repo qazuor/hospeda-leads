@@ -411,8 +411,8 @@ export interface CrmMessageMediaUploads {
  id:string; objectKey:string; accountId:Int8; externalId:string; actorEmail:string; mime:"image/jpeg"; bytes:number;
  status:Generated<"pending"|"completed"|"discarded">; createdAt:Generated<Timestamp>; expiresAt:Timestamp;
 }
-/** Spec 114: one row per successful transcription (rate limit, cost, proof of origin). Never the text or the audio. */
-export interface CrmMessageTranscriptions { id:string; userEmail:string; accountId:Int8; externalId:string; durationSeconds:number|null; createdAt:Generated<Timestamp>; }
+/** Spec 114: one row per transcription attempt (rate limit, cost); only status 'succeeded' is proof of origin. Never the text or the audio. */
+export interface CrmMessageTranscriptions { id:string; userEmail:string; accountId:Int8; externalId:string; durationSeconds:number|null; status:Generated<'pending'|'succeeded'|'failed'>; createdAt:Generated<Timestamp>; }
 export interface DB {
  crmMessageMedia:CrmMessageMedia;
  crmMessageMediaUploads:CrmMessageMediaUploads;
