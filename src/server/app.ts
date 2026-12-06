@@ -26,6 +26,7 @@ import {verify as instagramVerify,post as instagramPOST,integrationGET as instag
 import {context as userscriptContext,status as userscriptStatus,register as userscriptRegister,tokenList as userscriptTokenList,tokenCreate as userscriptTokenCreate,tokenRevoke as userscriptTokenRevoke,templates as userscriptTemplates,materials as userscriptMaterials,materialAdd as userscriptMaterialAdd,materialRemove as userscriptMaterialRemove,materialFile as userscriptMaterialFile,prepare as userscriptPrepare,dispatch as userscriptDispatch,outcome as userscriptOutcome,preferences as userscriptPreferences,autoRegistrations as userscriptAutoRegistrations,voidRegistration as userscriptVoid,badges as userscriptBadges,instagramThread as userscriptInstagramThread,instagramThreadStale as userscriptInstagramThreadStale,instagramThreads as userscriptInstagramThreads,presence as userscriptPresence} from '../endpoints/userscript';
 import {get as resourcesGET,post as resourcesPOST,download as resourceDownload} from '../endpoints/resources';
 import {handle as messageMediaMaterialPOST} from '../endpoints/messageMediaMaterial';
+import {handle as messageMediaViewGET} from '../endpoints/messageMediaView';
 import {mediaUpload as userscriptMediaUpload} from '../endpoints/userscriptMediaUpload';
 import {get as salesMaterialsGET,post as salesMaterialsPOST,uploadUrl as salesMaterialUploadUrl,file as salesMaterialFile,cover as salesMaterialCover,shareRevoke as salesMaterialShareRevoke,linkPreview as salesMaterialLinkPreview,dhashPending as salesMaterialDhashPending,dhash as salesMaterialDhash} from '../endpoints/salesMaterials';
 import {page as materialSharePage,file as materialShareFile,cover as materialShareCover,notFound as materialShareNotFound} from '../endpoints/materialShare';
@@ -140,6 +141,7 @@ app.get('/_api/resources',c=>resourcesGET(c.req.raw));
 app.post('/_api/resources',c=>resourcesPOST(c.req.raw));
 app.get('/_api/resources/download',c=>resourceDownload(c.req.raw));
 app.post('/_api/message_media/material',c=>messageMediaMaterialPOST(c.req.raw));
+app.get('/_api/message_media/view',c=>messageMediaViewGET(c.req.raw));
 app.get('/_api/sales_materials',c=>salesMaterialsGET(c.req.raw));
 app.post('/_api/sales_materials',c=>salesMaterialsPOST(c.req.raw));
 app.post('/_api/sales_materials/upload_url',c=>salesMaterialUploadUrl(c.req.raw));
