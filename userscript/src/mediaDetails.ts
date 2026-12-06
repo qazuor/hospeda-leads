@@ -8,7 +8,8 @@ export type MediaInfo = { fileName?: string; durationSeconds?: number; dhash?: s
 export const QUOTED = "[data-testid^='quoted'], [aria-label*='citado' i]";
 const LOCATION = "[data-testid*='location'], [data-testid*='map']";
 /** Elements of the bubble itself matching `selector`, never those inside a quoted block. */
-const own = (row: Element, selector: string): Element[] => [...row.querySelectorAll(selector)].filter(node => !node.closest(QUOTED));
+// The row itself counts too: WhatsApp puts `data-testid='image-album'` (and its label) on the `[data-id]` row of an album, not inside it.
+const own = (row: Element, selector: string): Element[] => [...(row.matches(selector) ? [row] : []), ...row.querySelectorAll(selector)].filter(node => !node.closest(QUOTED));
 const hasOwn = (row: Element, selector: string): boolean => own(row, selector).length > 0;
 
 const STICKER = "[data-testid*='sticker']", ALBUM = "[data-testid='image-album']";
