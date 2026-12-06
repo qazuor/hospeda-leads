@@ -151,6 +151,8 @@ try{
   };
   const count=async(email=seller.user.email)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_transcriptions WHERE user_email=${email}`.execute(db)).rows[0]!.n);
   try{
+   // The suite shares one database across runs: start this user's attempt history empty so counts and the hourly window are exact.
+   await sql`DELETE FROM crm_message_transcriptions WHERE user_email=${seller.user.email}`.execute(db);
    // Success: trimmed text, a proof row without text, and /register accepts it for that WhatsApp id only.
    const externalId=`tr_ok_${randomUUID()}`,ok=await send({externalId});
    assert.equal(ok.status,200);assert.equal(ok.body.ok,true);assert.equal(ok.body.text,'Hola, ¿tienen lugar?');assert.ok(ok.body.transcriptionId);
@@ -181,9 +183,9 @@ try{
    assert.equal((await send({bytes:0})).status,415);
    assert.equal((await send({omitFile:true})).status,400);assert.equal((await send({duration:'601'})).status,400);assert.equal((await send({account:'abc'})).status,400);
    assert.equal(calls.length,sent,'invalid input never reaches the provider');
-   // Permissions: no token, another seller's business, unknown business.
+   // Permissions: no token, unknown business.
    assert.equal((await send({auth:'hcu_invalid'})).status,401);
-   assert.equal((await send({auth:otherToken})).status,403);
+   // Another seller with read access may transcribe (spec 7.2: read access is enough, transcribing is not contacting); register applies the usual rules.
    assert.equal((await send({account:'999999999999'})).status,404);
    // Hourly limit per user, from the table (60); old rows leave the window.
    const already=await count();
