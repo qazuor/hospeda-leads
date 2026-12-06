@@ -11,6 +11,7 @@ import { DNC_ACTION_REASON, mainPersonLabel, recordChannelState, type RecordChan
 import { Button } from '../Button';
 import { BusinessStatusChip } from '../BusinessStatusChip';
 import { QueryErrorNotice } from '../QueryErrorNotice';
+import { MessageMediaCard } from '../MessageMediaCard';
 import { CrmEmptyState } from '../ui/CrmEmptyState';
 import { InboundMessageActions, INBOUND_REPLY_RESTRICTED, canWriteInbound } from '../InboundMessageActions';
 import { AutoRegistrationVoidButton, canVoidAutoRegistration } from '../AutoRegistrationVoid';
@@ -114,6 +115,7 @@ export function InboxConversation({ accountId, phone, onBack, onAction }: { acco
               {(!before || formatDay(before.at) !== formatDay(event.at)) && <div className={styles.day}>{formatDay(event.at)}</div>}
               <article className={`${styles.bubble} ${event.kind === 'out' ? styles.out : styles.in} ${event.dismissed || event.voided ? styles.muted : ''}`} data-kind={event.kind} data-channel={event.channel} data-manual={event.isManualLog || undefined}>
                 <p>{event.text || event.summary || 'Sin contenido'}</p>
+                <MessageMediaCard media={event.media} admin={admin}/>
                 <small>{meta(event)}</small>
                 {actions(event)}
               </article>

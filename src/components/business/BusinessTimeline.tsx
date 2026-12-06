@@ -4,6 +4,8 @@ import { ArrowLeftRight, AtSign, Instagram, MapPin, MessageCircle, MoreHorizonta
 import { toast } from 'sonner';
 import { Button } from '../Button';
 import { QueryErrorNotice } from '../QueryErrorNotice';
+import { MessageMediaCard } from '../MessageMediaCard';
+import { useAuth } from '../../helpers/useAuth';
 import { getBusinessTimeline, timelineFilters, type TimelineFilter, type TimelineItem } from '../../endpoints/business_timeline_GET.schema';
 import { saveBusinessNote } from '../../endpoints/business_notes_POST.schema';
 import { timelineLine, timelineWhen, type TimelineTone } from '../../helpers/businessRecord';
@@ -24,6 +26,8 @@ export function dncSince({ items }: { items: readonly TimelineItem[] }): Date | 
  */
 export function BusinessTimeline({ accountId, onLoaded, compact = false }: { accountId: string; onLoaded?: (items: TimelineItem[]) => void; compact?: boolean }) {
   const queryClient = useQueryClient();
+  const { authState } = useAuth();
+  const admin = authState.type === 'authenticated' && authState.user.role === 'admin';
   const [filter, setFilter] = React.useState<TimelineFilter>('all');
   const query = useInfiniteQuery({
     queryKey: ['business-timeline', accountId, filter],
@@ -53,6 +57,7 @@ export function BusinessTimeline({ accountId, onLoaded, compact = false }: { acc
             <div className={styles.tlTop}><b>{line.title}</b>{line.tag && <span className={styles.tag} data-tone={line.tagTone}>{line.tag}</span>}<span className={styles.tlWhen}>{timelineWhen({ at: item.at })}</span></div>
             {line.subtitle && <p className={styles.tlSub}>{line.subtitle}</p>}
             {line.text && (line.bubble ? <div className={styles.bubble} data-dir={line.bubble}>{line.text}</div> : <p className={styles.tlText}>{line.text}</p>)}
+            {(item.kind === 'inbound' || item.kind === 'outbound') && <MessageMediaCard media={item.media} admin={admin}/>}
             {item.kind === 'note' && item.canDelete && <Button size="sm" variant="ghost" className={styles.tlAction} disabled={deleting === item.noteId} disabledReason="Estamos borrando la nota." onClick={() => void removeNote(item.noteId)}>{deleting === item.noteId ? 'Borrando…' : 'Borrar nota'}</Button>}
           </div>
         </li>; })}</ol>}
