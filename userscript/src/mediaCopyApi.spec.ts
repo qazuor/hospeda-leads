@@ -21,8 +21,16 @@ describe("uploadMediaCopy", () => {
     expect(sent[0]!.url).toBe("https://crm.test/_api/userscript/media_upload"); expect(sent[0]!.headers.Authorization).toBe("Bearer hcu_x");
     expect([sent[0]!.data.get("accountId"), sent[0]!.data.get("externalId"), (sent[0]!.data.get("file") as File).type]).toEqual(["7", "ID1", "image/jpeg"]);
   });
-  it("turns 404 (old CRM), 413, 415 and 429 into typed results", async () => {
-    for (const [status, reason] of [[404, "unavailable"], [413, "too_large"], [415, "unsupported"], [429, "rate_limited"]] as const) { stub({ status }); expect(await call()).toEqual({ ok: false, reason }); }
+  it("turns 404 and a reason-less 413 (the global body limit of an older CRM) into «unavailable», quietly", async () => {
+    for (const status of [404, 413]) { stub({ status }); expect(await call()).toEqual({ ok: false, reason: "unavailable" }); }
+    stub({ status: 413, response: { error: "La solicitud es demasiado grande." } }); expect(await call()).toEqual({ ok: false, reason: "unavailable" });
+  });
+  it("trusts a 413 only when the route says `too_large`, and tells «busy» from the hourly limit on 429", async () => {
+    stub({ status: 413, response: { reason: "too_large" } }); expect(await call()).toEqual({ ok: false, reason: "too_large" });
+    stub({ status: 415 }); expect(await call()).toEqual({ ok: false, reason: "unsupported" });
+    stub({ status: 429, response: { reason: "busy" } }); expect(await call()).toEqual({ ok: false, reason: "busy" });
+    stub({ status: 429, response: { reason: "rate_limited" } }); expect(await call()).toEqual({ ok: false, reason: "rate_limited" });
+    stub({ status: 429 }); expect(await call()).toEqual({ ok: false, reason: "rate_limited" });
   });
   it("rejects with the CRM message on other errors and on a lost connection", async () => {
     stub({ status: 500, response: { error: "Servicio ocupado." } }); await expect(call()).rejects.toMatchObject({ message: "Servicio ocupado.", status: 500 });

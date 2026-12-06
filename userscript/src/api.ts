@@ -160,9 +160,10 @@ export function uploadMediaCopy(base:string,token:string,payload:{accountId:stri
     const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {uploadId?:string;reason?:string;error?:string};
     if(response.status>=200&&response.status<300&&typeof body.uploadId==="string"){resolve({ok:true,uploadId:body.uploadId});return;}
     if(response.status===404){resolve({ok:false,reason:"unavailable"});return;}
-    if(response.status===413){resolve({ok:false,reason:"too_large"});return;}
+    // Only this route's own 413 says `too_large`; the global body limit of an older CRM answers 413 without a reason and means «no such route».
+    if(response.status===413){resolve({ok:false,reason:body.reason==="too_large"?"too_large":"unavailable"});return;}
     if(response.status===415){resolve({ok:false,reason:"unsupported"});return;}
-    if(response.status===429){resolve({ok:false,reason:"rate_limited"});return;}
+    if(response.status===429){resolve({ok:false,reason:body.reason==="busy"?"busy":"rate_limited"});return;}
     const fallback=response.status===401?"Token inválido o revocado. Configurá uno nuevo desde el menú del script.":response.status===426?"Actualizá el script desde el menú de Tampermonkey.":response.status===403?"No tenés permiso para ver este negocio.":response.status>=500?"El CRM no está disponible. Podés reintentar.":"No se pudo subir la copia.";
     reject(new ApiError(body.error||fallback,response.status));
    },onerror:()=>reject(new ApiError("No se pudo conectar con el CRM.",0)),ontimeout:()=>reject(new ApiError("La subida tardó demasiado. Podés reintentar.",0))});

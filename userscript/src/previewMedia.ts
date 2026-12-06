@@ -45,10 +45,10 @@ export function previewMediaLine({ message, search, shared, onChange, copy }: { 
   const paint = () => {
     const automatic = choice ? null : previewMatch({ message, materials: shared.catalog }), shown = choice ?? automatic;
     const line = make("div", "mediachoice"), actions = make("span", "actions");
-    const copyState = !shown && copy ? copy.state() : null, thumbnail = copyState && copyState.kind !== "none" && copyState.kind !== "preparing" ? copy!.thumbnailUrl() : null;
+    const copyState = !shown && copy ? copy.state() : null, thumbnail = copyState && copyState.kind !== "none" ? copy!.thumbnailUrl() : null;
     const info = make("span", "copyleft");
     if (thumbnail) { const picture = make("img", "copythumb"); picture.src = thumbnail; picture.alt = "Miniatura de la imagen"; info.append(picture); }
-    const label = shown ? `📄 ${shown.title} · material${choice ? " (elegido)" : ""}` : !copyState || copyState.kind === "none" || copyState.kind === "preparing" ? MEDIA_NONE : copyState.kind === "uploading" ? "Subiendo la copia…" : copyState.kind === "uploaded" ? "Copia subida" : copyState.kind === "error" ? copyState.message : COPY_WILL_SAVE;
+    const label = shown ? `📄 ${shown.title} · material${choice ? " (elegido)" : ""}` : !copyState || copyState.kind === "none" || copyState.kind === "idle" || copyState.kind === "preparing" ? MEDIA_NONE : copyState.kind === "uploading" ? "Subiendo la copia…" : copyState.kind === "uploaded" ? "Copia subida" : copyState.kind === "error" ? copyState.message : COPY_WILL_SAVE;
     const text = make("span", "muted", label); if (copyState) text.setAttribute("aria-live", "polite"); info.append(text); line.append(info);
     if (copyState?.kind === "error" && copyState.retry) actions.append(button("Reintentar", () => { void copy!.retry(); }));
     if (search) {
@@ -64,6 +64,8 @@ export function previewMediaLine({ message, search, shared, onChange, copy }: { 
       onClose: () => { picking = false; paint(); },
     }));
     node.replaceChildren(...parts);
+    // Lazy compression (spec 114 review): only once the catalog is known and nothing is associated; picking a material never compresses, removing it does.
+    if (copy && !shown && shared.catalog !== null && copy.state().kind === "idle") void copy.prepare();
   };
   copy?.subscribe(paint);
   paint();

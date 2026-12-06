@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { COPY_MAX_BYTES, COPY_QUALITIES, compressImage, compressJpeg, createImageCopy, fitSize, type CopyUpload, type JpegEncoder } from "./imageCopy";
+import { ApiError } from "./api";
+import { COPY_MAX_BYTES, COPY_QUALITIES, compressImage, compressJpeg, createImageCopy, fitSize, runCopyPhase, type CopyUpload, type JpegEncoder } from "./imageCopy";
 import { limiter } from "./previewAudio";
 import { COPY_WILL_SAVE, MEDIA_NONE, previewMediaLine } from "./previewMedia";
 import { withCopy } from "./ui";
@@ -50,13 +51,13 @@ describe("compressJpeg", () => {
 
 describe("createImageCopy", () => {
   const make = (over: { upload?: () => Promise<CopyUpload>; compress?: () => Promise<Blob | null>; located?: HTMLImageElement | null } = {}) => {
-    const upload = vi.fn(over.upload ?? (async (): Promise<CopyUpload> => ({ ok: true, uploadId: "u1" })));
-    const copy = createImageCopy({ locate: () => over.located === undefined ? image(10, 10) : over.located, compress: over.compress ?? (async () => blobOf(5)), upload, makeUrl: () => "blob:thumb", revokeUrl: vi.fn() });
-    return { copy, upload };
+    const upload = vi.fn(over.upload ?? (async (): Promise<CopyUpload> => ({ ok: true, uploadId: "u1" }))), compress = vi.fn(over.compress ?? (async () => blobOf(5)));
+    const copy = createImageCopy({ locate: () => over.located === undefined ? image(10, 10) : over.located, compress, upload, makeUrl: () => "blob:thumb", revokeUrl: vi.fn() });
+    return { copy, upload, compress };
   };
   it("prepares a thumbnail, uploads once at register and reuses the upload id", async () => {
-    const { copy, upload } = make();
-    expect(copy.state().kind).toBe("preparing"); await copy.prepare();
+    const { copy, upload, compress } = make();
+    expect(copy.state().kind).toBe("idle"); expect(compress).not.toHaveBeenCalled(); await copy.prepare();
     expect(copy.state().kind).toBe("ready"); expect(copy.thumbnailUrl()).toBe("blob:thumb");
     expect(await copy.upload()).toEqual({ uploadId: "u1", failed: false });
     expect(await copy.upload()).toEqual({ uploadId: "u1", failed: false });
@@ -79,9 +80,16 @@ describe("createImageCopy", () => {
     fail = false; await copy.retry();
     expect(copy.state().kind).toBe("uploaded"); expect(await copy.upload()).toEqual({ uploadId: "u2", failed: false });
   });
-  it("maps the CRM's refusals to a message; the hourly limit offers no retry", async () => {
-    const { copy } = make({ upload: async () => ({ ok: false, reason: "rate_limited" }) });
-    await copy.upload(); expect(copy.state()).toMatchObject({ kind: "error", retry: false, message: expect.stringContaining("límite") });
+  it("offers «Reintentar» only for network errors, 5xx and «busy»", async () => {
+    const stateOf = async (upload: () => Promise<CopyUpload>) => { const { copy } = make({ upload }); await copy.upload(); return copy.state(); };
+    expect(await stateOf(async () => ({ ok: false, reason: "rate_limited" }))).toMatchObject({ kind: "error", retry: false, message: expect.stringContaining("límite") });
+    expect(await stateOf(async () => ({ ok: false, reason: "too_large" }))).toMatchObject({ kind: "error", retry: false });
+    expect(await stateOf(async () => ({ ok: false, reason: "unsupported" }))).toMatchObject({ kind: "error", retry: false });
+    expect(await stateOf(async () => ({ ok: false, reason: "busy" }))).toMatchObject({ kind: "error", retry: true, message: expect.stringContaining("ocupado") });
+    expect(await stateOf(async () => { throw new ApiError("No se pudo conectar con el CRM.", 0); })).toMatchObject({ kind: "error", retry: true });
+    expect(await stateOf(async () => { throw new ApiError("Servicio ocupado.", 503); })).toMatchObject({ kind: "error", retry: true });
+    expect(await stateOf(async () => { throw new ApiError("No tenés permiso.", 403); })).toMatchObject({ kind: "error", retry: false });
+    expect(await stateOf(async () => { throw new ApiError("Token inválido.", 401); })).toMatchObject({ kind: "error", retry: false });
   });
   it("does not start a second upload while one runs, and the queue of 2 caps the concurrency", async () => {
     let active = 0, peak = 0; const queue = limiter(2);
@@ -96,14 +104,14 @@ describe("createImageCopy", () => {
 describe("previewMediaLine with a copy", () => {
   const message: ChatMessage = { externalId: "I1", direction: "in", text: "[imagen]", sentAt: null, author: null, media: "image" };
   const shared = { listing: { search: "", materials: null, truncated: false, error: "" }, catalog: [] as never[] };
-  const setup = (upload: () => Promise<CopyUpload>) => {
-    const copy = createImageCopy({ locate: () => image(10, 10), compress: async () => blobOf(5), upload, makeUrl: () => "blob:thumb", revokeUrl: () => {} });
+  const setup = (upload: () => Promise<CopyUpload>, src = "") => {
+    const copy = createImageCopy({ locate: () => ({ ...image(10, 10), src } as HTMLImageElement), compress: async () => blobOf(5), upload, makeUrl: () => "blob:thumb", revokeUrl: () => {} });
     const line = previewMediaLine({ message, search: async () => ({ materials: [], blocked: null }), shared, onChange: () => {}, copy });
     return { copy, line };
   };
-  it("says «Sin material asociado» while preparing, then shows the thumbnail with «Se guardará una copia» and «Elegir material»", async () => {
-    const { copy, line } = setup(async () => ({ ok: true, uploadId: "u" }));
-    expect(line.node.textContent).toContain(MEDIA_NONE);
+  it("says «Sin material asociado» (with the bubble's thumbnail) until the copy is compressed, then «Se guardará una copia» and «Elegir material»", async () => {
+    const { copy, line } = setup(async () => ({ ok: true, uploadId: "u" }), "blob:bubble");
+    expect(line.node.textContent).toContain(MEDIA_NONE); expect(line.node.querySelector("img.copythumb")!.getAttribute("src")).toBe("blob:bubble");
     await copy.prepare();
     expect(line.node.textContent).toContain(COPY_WILL_SAVE); expect(line.node.querySelector("img.copythumb")!.getAttribute("src")).toBe("blob:thumb");
     expect([...line.node.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Elegir material"]);
@@ -120,16 +128,26 @@ describe("previewMediaLine with a copy", () => {
     const { copy, line } = setup(async () => ({ ok: false, reason: "too_large" })); await copy.prepare(); line.setDisabled(true);
     expect([...line.node.querySelectorAll("button")].every(button => button.disabled)).toBe(true);
   });
+  it("compresses lazily: not before the catalog loads, not when a material matches, and again when a chosen material is removed", async () => {
+    const compress = vi.fn(async () => blobOf(5)), copy = createImageCopy({ locate: () => image(10, 10), compress, upload: async () => ({ ok: true, uploadId: "u" }), makeUrl: () => "blob:thumb", revokeUrl: () => {} });
+    const unloaded = { listing: shared.listing, catalog: null as never };
+    const line = previewMediaLine({ message, search: null, shared: unloaded, onChange: () => {}, copy });
+    await flush(); expect(compress).not.toHaveBeenCalled(); expect(copy.state().kind).toBe("idle");
+    unloaded.catalog = [{ id: "m", title: "Foto", categories: [], format: "jpg", formatLabel: "JPG", version: 1, fileName: null, dhash: "00ff00ff00ff00ff" }] as never;
+    const matching = previewMediaLine({ message: { ...message, mediaInfo: { dhash: "00ff00ff00ff00ff" } }, search: null, shared: unloaded, onChange: () => {}, copy });
+    matching.update(); await flush(); expect(compress).not.toHaveBeenCalled();
+    unloaded.catalog = [] as never; line.update(); await flush(); await flush(); expect(compress).toHaveBeenCalledTimes(1); expect(copy.state().kind).toBe("ready");
+  });
   it("wants no copy and shows the material when the automatic match found one", async () => {
     const copy = createImageCopy({ locate: () => image(10, 10), compress: async () => blobOf(5), upload: async () => ({ ok: true, uploadId: "u" }), makeUrl: () => "blob:thumb", revokeUrl: () => {} });
     const matching = { listing: shared.listing, catalog: [{ id: "m", title: "Foto", categories: [], format: "jpg", formatLabel: "JPG", version: 1, fileName: null, dhash: "00ff00ff00ff00ff" }] };
-    const line = previewMediaLine({ message: { ...message, mediaInfo: { dhash: "00ff00ff00ff00ff" } }, search: null, shared: matching, onChange: () => {}, copy }); await copy.prepare();
+    const line = previewMediaLine({ message: { ...message, mediaInfo: { dhash: "00ff00ff00ff00ff" } }, search: null, shared: matching, onChange: () => {}, copy });
     expect(line.copyWanted()).toBe(false); expect(line.node.textContent).toContain("Foto"); expect(line.node.querySelector("img")).toBeNull();
   });
   it("has no copy line for a picture that cannot be read", async () => {
     const copy = createImageCopy({ locate: () => null, upload: async () => ({ ok: true, uploadId: "u" }) });
     const line = previewMediaLine({ message, search: null, shared, onChange: () => {}, copy }); await copy.prepare();
-    expect(line.node.textContent).toBe(MEDIA_NONE);
+    expect(line.node.textContent).toBe(MEDIA_NONE); expect(line.node.querySelector("img")).toBeNull();
   });
 });
 
@@ -139,5 +157,24 @@ describe("withCopy", () => {
     expect(withCopy(image1, "u1").mediaInfo).toEqual({ dhash: "00ff00ff00ff00ff", uploadId: "u1" });
     expect(withCopy(image1, null)).toBe(image1);
     const doc: ChatMessage = { ...image1, media: "document" }; expect(withCopy(doc, "u1")).toBe(doc);
+  });
+});
+
+describe("runCopyPhase", () => {
+  const entry = (upload: () => Promise<CopyUpload>, wanted = true) => ({ copy: createImageCopy({ locate: () => image(10, 10), compress: async () => blobOf(5), upload, makeUrl: () => "blob:t", revokeUrl: () => {} }), wanted: () => wanted });
+  it("uploads the wanted copies, then stops the audio work right before the batch is sent", async () => {
+    const order: string[] = [], copies = new Map([["A", entry(async () => { order.push("upload"); return { ok: true, uploadId: "ua" }; })], ["B", entry(async () => ({ ok: true, uploadId: "ub" }), false)]]);
+    const result = await runCopyPhase({ chosen: [{ externalId: "A" }, { externalId: "B" }, { externalId: "C" }], copies, queue: task => task(), beforeRegister: () => order.push("audio-disposed") });
+    expect([...result.uploaded]).toEqual([["A", "ua"]]); expect(result.failed).toEqual([]); expect(order).toEqual(["upload", "audio-disposed"]);
+  });
+  it("keeps the audio work alive when a copy fails (the seller goes back to the preview), and goes on without that copy the second time", async () => {
+    const beforeRegister = vi.fn(), copies = new Map([["A", entry(async () => { throw new ApiError("No se pudo conectar con el CRM.", 0); })]]);
+    const first = await runCopyPhase({ chosen: [{ externalId: "A" }], copies, queue: task => task(), beforeRegister });
+    expect(first.failed).toEqual(["A"]); expect(beforeRegister).not.toHaveBeenCalled();
+    const second = await runCopyPhase({ chosen: [{ externalId: "A" }], copies, queue: task => task(), beforeRegister });
+    expect(second.failed).toEqual([]); expect(second.uploaded.size).toBe(0); expect(beforeRegister).toHaveBeenCalledTimes(1);
+  });
+  it("disposes the audio work at once when there are no copies to upload", async () => {
+    const beforeRegister = vi.fn(); await runCopyPhase({ chosen: [{ externalId: "A" }], copies: new Map(), queue: task => task(), beforeRegister }); expect(beforeRegister).toHaveBeenCalledTimes(1);
   });
 });

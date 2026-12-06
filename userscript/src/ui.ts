@@ -12,7 +12,7 @@ import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
 import { emptyMaterialListing } from "./materials";
 import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
-import { createImageCopy, imageOfMessage, type ImageCopy } from "./imageCopy";
+import { createImageCopy, imageOfMessage, runCopyPhase, type ImageCopy } from "./imageCopy";
 import { limiter, previewAudioLine, readPlayedAudio, type AudioTranscript } from "./previewAudio";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
@@ -330,7 +330,7 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
     // Spec 114 §5.1 (D6): an image with no material gets a compressed copy, prepared now and uploaded when the seller taps «Registrar».
     const base = options.crmBase, copy = message.media === "image" && base ? createImageCopy({ locate: () => imageOfMessage(message.externalId), upload: blob => uploadMediaCopy(base, GM_getValue<string>(TOKEN_KEY, ""), { accountId: selected.accountId, externalId: message.externalId, image: blob }), schedule: compressQueue }) : undefined;
     const line = previewMediaLine({ message, search, shared: materialListing, copy, onChange: choice => { if (choice) choices.set(message.externalId, choice); else choices.delete(message.externalId); } });
-    if (copy) { copies.set(message.externalId, { copy, wanted: line.copyWanted }); copyDisposers.push(copy.dispose); void copy.prepare(); }
+    if (copy) { copies.set(message.externalId, { copy, wanted: line.copyWanted }); copyDisposers.push(copy.dispose); }
     lines.push(line.setDisabled); updates.push(line.update); const item = el("div", "item"); item.append(row, line.node); list.append(item);
   }
   // The catalog (no search) is fetched once per preview: the lines match against it with the CRM's own rules, and the picker reuses it.
@@ -347,23 +347,19 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
   confirm.addEventListener("click", async () => {
     const chosen = messages.filter((_, index) => inputs[index]!.checked); if (!chosen.length || options.register?.isSubmitting) return;
     if (options.isCurrentChat && !options.isCurrentChat()) { status.textContent = CHAT_CHANGED; return; }
-    const proofs = new Map(chosen.map(message => [message.externalId, transcripts.get(message.externalId)?.() ?? null] as const)); disposers.forEach(dispose => dispose());
+    const proofs = new Map(chosen.map(message => [message.externalId, transcripts.get(message.externalId)?.() ?? null] as const));
     confirm.disabled = cancel.disabled = true; confirm.textContent = "Registrando…"; status.textContent = ""; lines.forEach(setDisabled => setDisabled(true));
     try {
       // Copies first (queue of 2). A failure stops here once, so the seller sees it and can «Reintentar»; tapping «Registrar» again goes on without that copy.
-      const wanted = chosen.filter(message => copies.get(message.externalId)?.wanted()), uploaded = new Map<string, string>();
-      if (wanted.length) {
-        status.textContent = "Subiendo las copias de las imágenes…";
-        const outcomes = await Promise.all(wanted.map(message => uploadQueue(() => copies.get(message.externalId)!.copy.upload())));
-        wanted.forEach((message, index) => { const id = outcomes[index]!.uploadId; if (id) uploaded.set(message.externalId, id); });
-        const failed = wanted.filter((_, index) => outcomes[index]!.failed);
-        if (failed.length) {
-          failed.forEach(message => copies.get(message.externalId)!.copy.acknowledge());
-          status.textContent = `No se pudo subir la copia de ${plural(failed.length, "imagen", "imágenes")}. Tocá «Reintentar» en cada una, o «Registrar» de nuevo para registrar sin copia.`;
-          cancel.disabled = false; lines.forEach(setDisabled => setDisabled(false)); sync(); return;
-        }
-        status.textContent = "";
+      // The audio work is stopped only when the batch is really sent, so a failed copy never kills an in-flight transcription.
+      const wantsCopies = chosen.some(message => copies.get(message.externalId)?.wanted());
+      if (wantsCopies) status.textContent = "Subiendo las copias de las imágenes…";
+      const { uploaded, failed } = await runCopyPhase({ chosen, copies, queue: uploadQueue, beforeRegister: () => disposers.forEach(dispose => dispose()) });
+      if (failed.length) {
+        status.textContent = `No se pudo subir la copia de ${plural(failed.length, "imagen", "imágenes")}. Tocá «Reintentar» en cada una, o «Registrar» de nuevo para registrar sin copia.`;
+        cancel.disabled = false; lines.forEach(setDisabled => setDisabled(false)); sync(); return;
       }
+      if (wantsCopies) status.textContent = "";
       const results: RegisterResult[] = await options.register!.submit(selected.accountId, { title: options.title || "", phone: options.phone || null }, chosen.map(message => withCopy(withTranscript(choices.has(message.externalId) ? { ...message, mediaInfo: { ...message.mediaInfo, materialId: choices.get(message.externalId)!.id } } : message, proofs.get(message.externalId) ?? null), uploaded.get(message.externalId) ?? null)));
       options.onRegistered?.();
       status.textContent = summarizeResults(results);
