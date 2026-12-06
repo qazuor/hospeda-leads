@@ -1,11 +1,13 @@
 import type { MaterialsResponse, ScriptMaterial } from "./api";
 import { materialPicker, type MaterialListing } from "./materials";
+import type { ImageCopy } from "./imageCopy";
 import type { ChatMessage } from "./selectors";
 import { pickMaterial, type MediaCandidate, type MediaKind } from "../../src/helpers/messageMediaMatch";
 
 /** The material the seller picked for a media message in the preview (sent as `mediaInfo.materialId`, spec 114 §6.4). */
 export type MaterialChoice = { id: string; title: string };
 export const MEDIA_NONE = "Sin material asociado";
+export const COPY_WILL_SAVE = "Se guardará una copia";
 
 /** The panel's deliverable materials as `pickMaterial` candidates (all are active, not deleted and not internal). */
 const candidatesOf = (materials: readonly ScriptMaterial[]): MediaCandidate[] => materials.map(item => ({ materialId: item.id, version: item.version ?? 1, fileName: item.fileName ?? null, title: item.title, dhash: item.dhash ?? null, kind: "deliverable", status: "active", deleted: false }));
@@ -32,8 +34,10 @@ export type PreviewMaterials = { listing: MaterialListing; catalog: readonly Scr
  * which wins. Only the manual choice goes to the CRM (`mediaInfo.materialId`, via `onChange`): the automatic one is never sent, or it would be
  * recorded as manual. «Quitar» exists only for a manual choice: the contract has no way to say «no material», so removing an automatic match
  * is not offered. `update` repaints after the catalog loads; `setDisabled` blocks the controls while the batch registers.
+ * An image with no material (automatic or manual) and a readable picture also shows its `copy` (spec 114 §5.1): a thumbnail and «Se guardará una copia»,
+ * the upload progress and, on failure, the error with «Reintentar». `copyWanted` tells the register step whether this message needs its copy uploaded.
  */
-export function previewMediaLine({ message, search, shared, onChange }: { message: ChatMessage; search: ((term: string) => Promise<MaterialsResponse>) | null; shared: PreviewMaterials; onChange: (choice: MaterialChoice | null) => void }): { node: HTMLElement; setDisabled: (disabled: boolean) => void; update: () => void } {
+export function previewMediaLine({ message, search, shared, onChange, copy }: { message: ChatMessage; search: ((term: string) => Promise<MaterialsResponse>) | null; shared: PreviewMaterials; onChange: (choice: MaterialChoice | null) => void; copy?: ImageCopy }): { node: HTMLElement; setDisabled: (disabled: boolean) => void; update: () => void; copyWanted: () => boolean } {
   const node = document.createElement("div"); node.className = "medialine";
   let choice: MaterialChoice | null = null, picking = false, disabled = false;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) => { const item = document.createElement(tag); if (className) item.className = className; if (text) item.textContent = text; return item; };
@@ -41,7 +45,12 @@ export function previewMediaLine({ message, search, shared, onChange }: { messag
   const paint = () => {
     const automatic = choice ? null : previewMatch({ message, materials: shared.catalog }), shown = choice ?? automatic;
     const line = make("div", "mediachoice"), actions = make("span", "actions");
-    line.append(make("span", "muted", shown ? `📄 ${shown.title} · material${choice ? " (elegido)" : ""}` : MEDIA_NONE));
+    const copyState = !shown && copy ? copy.state() : null, thumbnail = copyState && copyState.kind !== "none" && copyState.kind !== "preparing" ? copy!.thumbnailUrl() : null;
+    const info = make("span", "copyleft");
+    if (thumbnail) { const picture = make("img", "copythumb"); picture.src = thumbnail; picture.alt = "Miniatura de la imagen"; info.append(picture); }
+    const label = shown ? `📄 ${shown.title} · material${choice ? " (elegido)" : ""}` : !copyState || copyState.kind === "none" || copyState.kind === "preparing" ? MEDIA_NONE : copyState.kind === "uploading" ? "Subiendo la copia…" : copyState.kind === "uploaded" ? "Copia subida" : copyState.kind === "error" ? copyState.message : COPY_WILL_SAVE;
+    const text = make("span", "muted", label); if (copyState) text.setAttribute("aria-live", "polite"); info.append(text); line.append(info);
+    if (copyState?.kind === "error" && copyState.retry) actions.append(button("Reintentar", () => { void copy!.retry(); }));
     if (search) {
       actions.append(button(shown ? "Cambiar" : "Elegir material", () => { picking = true; paint(); }));
       if (choice) actions.append(button("Quitar", () => { choice = null; picking = false; onChange(null); paint(); }));
@@ -56,6 +65,7 @@ export function previewMediaLine({ message, search, shared, onChange }: { messag
     }));
     node.replaceChildren(...parts);
   };
+  copy?.subscribe(paint);
   paint();
-  return { node, setDisabled: value => { disabled = value; paint(); }, update: paint };
+  return { node, setDisabled: value => { disabled = value; paint(); }, update: paint, copyWanted: () => !choice && !previewMatch({ message, materials: shared.catalog }) };
 }
