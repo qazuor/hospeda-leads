@@ -108,11 +108,34 @@ export function parsePrePlainText(raw: string | null): { sentAt: string | null; 
   return { sentAt: valid ? date.toISOString() : null, author: author.trim() || null };
 }
 
-function metadata(row: HTMLElement): { sentAt: string | null; author: string | null } {
+/** `clock` is set when the row shows only a time (voice notes, documents, albums carry no `data-pre-plain-text`): its day comes from the neighbours. */
+function metadata(row: HTMLElement): { sentAt: string | null; author: string | null; clock?: string } {
  const fromAttribute=parsePrePlainText(copyable(row).getAttribute("data-pre-plain-text"));if(fromAttribute.sentAt||fromAttribute.author)return fromAttribute;
- const meta=row.querySelector<HTMLElement>("[data-testid='msg-meta']"),title=meta?.querySelector<HTMLElement>("[title]")?.getAttribute("title")||"",time=title.match(/\d{1,2}:\d{2}/)?.[0]||meta?.textContent?.match(/\d{1,2}:\d{2}/)?.[0]||null;
- const tail=row.querySelector("[data-icon^='tail-']")?.getAttribute("data-icon");return {sentAt:time?new Date(`${new Date().toDateString()} ${time}`).toISOString():null,author:row.querySelector("[aria-label$=':']")?.getAttribute("aria-label")?.replace(/:$/,'')||(tail==="tail-out"?"Tú":null)};
+ const meta=row.querySelector<HTMLElement>("[data-testid='msg-meta']"),title=meta?.querySelector<HTMLElement>("[title]")?.getAttribute("title")||"",time=title.match(/\d{1,2}:\d{2}/)?.[0]||meta?.textContent?.match(/\d{1,2}:\d{2}/)?.[0]||[...row.querySelectorAll<HTMLElement>("span")].map(span=>span.textContent?.trim()??"").find(text=>/^\d{1,2}:\d{2}$/.test(text))||null;
+ const tail=row.querySelector("[data-icon^='tail-']")?.getAttribute("data-icon");return {sentAt:time?new Date(`${new Date().toDateString()} ${time}`).toISOString():null,author:row.querySelector("[aria-label$=':']")?.getAttribute("aria-label")?.replace(/:$/,'')||(tail==="tail-out"?"Tú":null),...(time?{clock:time}:{})};
 }
+
+const minutesOf=(clock:string)=>{const [hour,minute]=clock.split(":").map(Number);return hour*60+minute;};
+const localMinutes=(iso:string)=>{const date=new Date(iso);return date.getHours()*60+date.getMinutes();};
+const withClock=(iso:string,clock:string)=>{const date=new Date(iso),[hour,minute]=clock.split(":").map(Number);date.setHours(hour,minute,0,0);return date.toISOString();};
+
+/**
+ * Rows that show only a time get the day of a dated neighbour instead of today's (a voice note from last week is not from today).
+ * The previous dated row wins when the time does not go backwards from it; otherwise the next dated row (the chat crossed a day). With no dated
+ * neighbour the row keeps today's date, as before.
+ */
+export function inheritDays<T extends { sentAt: string | null; clock?: string }>(rows: readonly T[]): T[] {
+ const dated=rows.map(row=>row.clock?null:row.sentAt);
+ return rows.map((row,index)=>{
+  if(!row.clock)return row;
+  const previous=dated.slice(0,index).reverse().find(Boolean)??null,next=dated.slice(index+1).find(Boolean)??null,mine=minutesOf(row.clock);
+  const base=previous&&(mine>=localMinutes(previous)||!next)?previous:next??previous;
+  return base?{...row,sentAt:withClock(base,row.clock)}:row;
+ });
+}
+
+/** An album the account sent: WhatsApp labels it «Tú Álbum de archivos multimedia N fotos» (or «You …» in English). */
+function ownAlbum(row: HTMLElement): boolean { return row.matches("[data-testid='image-album']") && /^\s*(Tú|You)\s/.test(row.getAttribute("aria-label") || ""); }
 
 const mediaOf=(row:HTMLElement):import("./api").Media=>mediaKindOf(row);
 
@@ -128,8 +151,10 @@ function directionOf(row: HTMLElement, externalId: string, main: HTMLElement): "
   if (tail === "tail-in") return "in";
   if (row.classList.contains("message-out") || row.querySelector(".message-out")) return "out";
   if (row.classList.contains("message-in") || row.querySelector(".message-in")) return "in";
-  const bubble = row.querySelector<HTMLElement>("[data-testid='msg-container']")?.getBoundingClientRect(), panel = main.getBoundingClientRect();
-  if (!bubble || !bubble.width || !panel.width) return null;
+  // Albums carry an `album-…` id, no tail and no msg-container: the photo grid's side decides. The «Tú …» label is only a fallback when the
+  // layout cannot be measured, because it is free text: a contact saved as «Tú …» must not turn a received album into a sent one.
+  const bubble = row.querySelector<HTMLElement>("[data-testid='msg-container'], [data-testid='media-album-grid-cell']")?.getBoundingClientRect(), panel = main.getBoundingClientRect();
+  if (!bubble || !bubble.width || !panel.width) return ownAlbum(row) ? "out" : null;
   return bubble.left - panel.left > panel.right - bubble.right ? "out" : "in";
 }
 
@@ -155,15 +180,18 @@ export function readChat(doc: Document = document): ChatRead {
     const numberTitle = /^\+?[\d\s().-]{8,}$/.test(title) ? title : null;
     const phoneId = ids.map(id => id.match(/^(?:true|false)_(\d+)@c\.us_/i)?.[1]).find(Boolean);
     const phone = normalizePhone(numberTitle || phoneId || "");
-    const messages: ChatMessage[] = rows.flatMap(row => {
+    const read = rows.flatMap(row => {
       // Without WhatsApp's message id there is no idempotency key: skip the row instead of failing the whole batch.
       const externalId = (row.getAttribute("data-id") || "").slice(0, 300);
       if (!externalId) return [];
       const direction = directionOf(row, externalId, main);
       if (!direction) return [];
-      const { sentAt, author } = metadata(row);
-      const media=mediaOf(row),mediaInfo=media?mediaDetails(row):undefined;return [{ externalId, direction, text: textOf(row).slice(0, 10000), sentAt, author: author?.slice(0, 200) ?? null,...(media?{media}:{}),...(mediaInfo?{mediaInfo}:{}) }];
+      const { sentAt, author: read, clock } = metadata(row);
+      // An album has no author node: it is «Tú» only once the layout (or the fallback) decided it was sent, never from its free-text label alone.
+      const author = read ?? (direction === "out" && row.matches("[data-testid='image-album']") ? "Tú" : null);
+      const media=mediaOf(row),mediaInfo=media?mediaDetails(row):undefined;return [{ externalId, direction, text: textOf(row).slice(0, 10000), sentAt, author: author?.slice(0, 200) ?? null,...(media?{media}:{}),...(mediaInfo?{mediaInfo}:{}),...(clock?{clock}:{}) }];
     });
+    const messages: ChatMessage[] = inheritDays(read).map(({ clock: _clock, ...message }) => message);
     // Current ids no longer name the chat: several different senders among received messages means a group.
     if (new Set(messages.filter(message => message.direction === "in" && message.author).map(message => message.author)).size > 1) return { ok: false, reason: "unsupported-group" };
     return { ok: true, title, phone, code: parseCode(title), group: false, messages };
