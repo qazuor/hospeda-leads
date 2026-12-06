@@ -1,3 +1,11 @@
+## Promoción #429 y cierre de la spec 114 — 06/12/2026
+
+`staging` → `main` con #429 (merge `40b7cb3c`), pedido por el propietario. Coolify redespliega solo. El despliegue no lo verificó el agente.
+
+- Entró: #427 (el script ya no ofrece mensajes borrados; el log de errores de OpenAI guarda solo `type` y `code`) y #430 (docs). Sin migraciones.
+- El propietario cargó `OPENAI_API_KEY` en Coolify antes de la promoción, así que la transcripción queda encendida con este despliegue.
+- Spec 114 cerrada. Segunda pasada de la prueba manual: álbum recibido de 23 fotos correcto (sección 13 de la spec). El server local y la base desechable de la prueba se apagaron y borraron. El bucket R2 `hospeda-crm-dev` y su token quedan para próximas pruebas.
+
 ## Promoción a producción #428 — 06/12/2026
 
 `staging` → `main` con #428 (merge `c82fd3b4`), pedido por el propietario. Coolify desplegó solo; el arranque aplicó las migraciones 079–086 y `/_api/health/ready` responde 200. Respaldo previo de la base en el VPS: `~/backups/hospeda-crm/pre-promote-428-20261206-1847.dump`.
@@ -16,7 +24,7 @@ En producción desde el 06/12/2026 (#419, promovido con #428). Pedido del propie
 
 ## Spec 114 — media de WhatsApp en el historial — 06/12/2026
 
-En producción desde el 06/12/2026 (promovida con #428, migraciones 084–086). La transcripción queda apagada hasta cargar `OPENAI_API_KEY` en Coolify. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
+Cerrada el 06/12/2026. En producción desde el 06/12/2026 (#428, migraciones 084–086; #427 con #429). Transcripción encendida con #429. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
 
 - **#417:** spec.
 - **#418, fase 1 (datos):** migración 084 (`crm_message_media`, `crm_message_media_uploads`, `crm_message_transcriptions`, `crm_sales_material_versions.dhash`), dHash puro, selección automática `pickMaterial`, `mediaInfo` tolerante en el registro del script, anular un auto-registro borra su media, la fusión de negocios mueve la media. Suite `test:message-media` en CI.
