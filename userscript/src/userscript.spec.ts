@@ -347,6 +347,25 @@ describe("panel", () => {
     expect(submit).toHaveBeenCalledWith("1234", { title: "Cabañas del Río · H1234", phone: "+5493442123456" }, [message("A1", "out", "Hola")]);
     expect(button(host, "Cerrar")).toBeTruthy();
   });
+  it("spec 114: a media row gets a material line outside the label; picking one is sent as mediaInfo.materialId without toggling the checkbox", async () => {
+    gmValues.set("hospeda-userscript-token", "hcu_test");
+    vi.stubGlobal("GM_xmlhttpRequest", (init: { onload: (response: unknown) => void }) => init.onload({ status: 200, response: { materials: [{ id: "6f1d3c0e-5a54-4f6e-9f53-2f7a4b1c9d10", title: "Presentación", categories: [], format: "pdf", formatLabel: "PDF" }], blocked: null } }));
+    const register = new RegisterController("https://crm.example", "hcu_test");
+    const submit = vi.spyOn(register, "submit").mockResolvedValue([{ externalId: "A1", status: "created" }]);
+    const doc = { ...message("A1", "out", "[documento: a.pdf]"), media: "document" as const, mediaInfo: { fileName: "a.pdf" } };
+    const host = renderBanner({ context: context(), selected: match, register, title: "Cabañas del Río · H1234", phone: null, crmBase: "https://crm.example", readMessages: () => [doc, message("A2", "in", "Hola")], isCurrentChat: () => true, onSelect: () => {} });
+    button(host, "Registrar mensajes")!.click();
+    const line = shadow(host).querySelector(".medialine")!;
+    expect(line.closest("label")).toBeNull(); expect(shadow(host).querySelectorAll(".medialine")).toHaveLength(1);
+    const input = shadow(host).querySelector<HTMLInputElement>(".row input")!;
+    button(host, "Elegir material")!.click(); expect(input.checked).toBe(true);
+    await vi.waitFor(() => expect(button(host, "Agregar")).toBeTruthy()); button(host, "Agregar")!.click();
+    expect(shadow(host).textContent).toContain("Presentación · elegido"); expect(button(host, "Cambiar")).toBeTruthy(); expect(input.checked).toBe(true);
+    button(host, "Registrar 2 mensajes")!.click(); await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0]![2][0]).toEqual({ ...doc, mediaInfo: { fileName: "a.pdf", materialId: "6f1d3c0e-5a54-4f6e-9f53-2f7a4b1c9d10" } });
+    expect(submit.mock.calls[0]![2][1]).toEqual(message("A2", "in", "Hola"));
+    vi.stubGlobal("GM_xmlhttpRequest", undefined);
+  });
   it("waits hidden for WhatsApp's rail instead of floating first and jumping", () => {
     vi.useFakeTimers(); waitForRail(5000);
     const launcher = () => document.getElementById("hospeda-userscript-banner")!.shadowRoot!.querySelector<HTMLElement>(".launcher")!;
