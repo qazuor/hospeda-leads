@@ -24,6 +24,7 @@ import { RegisterCommunicationDialog, AFTER_COMMUNICATION_KEYS } from './Registe
 import { BusinessTimeline, dncSince as findDncSince } from './BusinessTimeline';
 import { BusinessDataPanel, ResponsibleCard } from './BusinessDataPanel';
 import { BusinessTasksPanel, businessTasksKey, loadBusinessTasks, useCompleteTask } from './BusinessTasksPanel';
+import { ChangeResponsibleDialog } from './ChangeResponsibleDialog';
 import { BusinessTaskDialog, CallDialog, PostponeTaskDialog, ReasonDialog, callablePhones } from './BusinessRecordDialogs';
 import { ChannelButtons, NextTask, RecordActionsMenu, RecordBanners, RecordFlags, RecordPrimaryActions, type RecordMenuActions } from './BusinessRecordParts';
 import { BusinessMobileRecord } from './BusinessMobileRecord';
@@ -37,7 +38,7 @@ import styles from './Business.module.css';
 type Dialog =
   | { kind: 'register'; openedFrom: 'whatsapp' | 'call' | 'general'; fromTaskId?: string }
   | { kind: 'note' } | { kind: 'call' } | { kind: 'message'; channel: 'whatsapp' | 'instagram' | 'email' }
-  | { kind: 'editor'; target: EditorTarget } | { kind: 'postpone'; task: WorkTask } | { kind: 'task' }
+  | { kind: 'editor'; target: EditorTarget } | { kind: 'postpone'; task: WorkTask } | { kind: 'task' } | { kind: 'responsible' }
   | { kind: 'not_exists' } | { kind: 'dnc' } | { kind: 'dnc_clear' } | { kind: 'refer' } | { kind: 'referral'; mode: ReferralMode; action: 'end' | 'switch' };
 
 /** Everything both layouts of the record need: data, derived reasons and the actions that open dialogs. */
@@ -128,6 +129,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     onRefer: !admin && !account.referredToLeandro && !account.deletedAt && !account.archivedAt ? () => setDialog({ kind: 'refer' }) : undefined,
     referral: admin && referralMode && !account.deletedAt ? { endLabel: endReferralLabel({ mode: referralMode }), onEnd: () => setDialog({ kind: 'referral', mode: referralMode, action: 'end' }),
       switchLabel: switchReferralLabel({ mode: referralMode }), onSwitch: () => setDialog({ kind: 'referral', mode: referralMode, action: 'switch' }) } : undefined,
+    onChangeResponsible: admin && !account.deletedAt && !account.mergedIntoId ? () => setDialog({ kind: 'responsible' }) : undefined,
     onClearDnc: admin && account.doNotContact && !account.deletedAt ? () => setDialog({ kind: 'dnc_clear' }) : undefined,
     onArchive: admin ? () => setDialog({ kind: 'editor', target: { kind: 'archive' } }) : undefined,
     onTrash: admin ? () => setDialog({ kind: 'editor', target: { kind: 'delete_account' } }) : undefined,
@@ -155,6 +157,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     {dialog?.kind === 'editor' && <CommercialEditor target={dialog.target} detail={detail} onClose={close} onTrashed={() => navigate('/accounts', { replace: true })}/>}
     {dialog?.kind === 'postpone' && <PostponeTaskDialog task={dialog.task} onClose={close}/>}
     {dialog?.kind === 'task' && <BusinessTaskDialog business={business} onClose={close}/>}
+    {dialog?.kind === 'responsible' && <ChangeResponsibleDialog detail={detail} onClose={close}/>}
     {dialog?.kind === 'not_exists' && <ReasonDialog title="Avisar que no existe" description={`${account.nombre} ${account.code} · Un admin lo revisa y decide si lo archiva. El negocio no cambia mientras tanto.`} label="¿Qué viste? (opcional)" placeholder="Ej.: cerró, la dirección es un terreno" confirmLabel="Avisar" successMessage="Aviso enviado al admin" run={note => saveBusinessVerification({ action: 'report_not_exists', accountId: id, ...(note ? { note } : {}) })} onClose={close}/>}
     {dialog?.kind === 'dnc' && <ReasonDialog title="Pidió no ser contactado" description={`${account.nombre} ${account.code} · No se le van a poder mandar mensajes ni registrar comunicaciones, y se cancelan sus tareas pendientes. Solo un admin puede quitar esta marca.`} label="¿Qué dijo?" required confirmLabel="Marcar No contactar" successMessage="Marcado No contactar" run={reason => saveCommercial({ action: 'dnc_record', accountId: id, reason })} onClose={close}/>}
     {dialog?.kind === 'dnc_clear' && <ReasonDialog title="Quitar «No contactar»" description={`${account.nombre} ${account.code} · Se van a poder volver a mandar mensajes y registrar comunicaciones. Las tareas que se cancelaron no vuelven. Queda en la historia con el motivo.`} label="¿Por qué se quita?" required confirmLabel="Quitar «No contactar»" successMessage="Se quitó «No contactar»" run={reason => saveCommercial({ action: 'dnc_clear', accountId: id, reason })} onClose={close}/>}
@@ -177,7 +180,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
       </div>
       {!model.archivedReadOnly && <div className={styles.actions}>
         <div className={styles.channelRow}><ChannelButtons state={channelState} add={channelAdd} onAdd={addChannel} onChannel={openChannel}/></div>
-        <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote}/>
+        <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote} onTask={model.openNewTask} taskReason={own ? '' : lockedReason || 'Solo su responsable o un admin puede cargar tareas en este negocio.'}/>
       </div>}
       <RecordBanners detail={detail} dncSince={dncDay} mergedFromCode={mergedFromCode}/>
       <NextTask tasks={detail.nextTasks} today={model.today} onDone={model.completeTask} onPostpone={model.postpone} onMore={model.showTasks} doneBusy={model.completing} postponeReason={model.postponeReason} doneReason={own ? '' : lockedReason}/>
@@ -187,7 +190,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
       <div className={styles.side}>
         <BusinessDataPanel detail={detail} actions={{ onEditAccount: model.editAccount, onEditContact: model.editContact, onVerify: model.verify, verifying: model.verifying }}/>
         <BusinessTasksPanel accountId={id} admin={admin} canCreate={own} onNewTask={model.openNewTask} onPostpone={model.openPostponeWork}/>
-        <ResponsibleCard detail={detail}/>
+        <ResponsibleCard detail={detail} onChange={model.menu.onChangeResponsible}/>
       </div>
     </div>
   </main>{dialogs}</>;
