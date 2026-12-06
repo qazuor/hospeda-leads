@@ -1,9 +1,11 @@
 import {useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
+import {Modal} from '@mantine/core';
 import {FileText} from 'lucide-react';
 import {toast} from 'sonner';
 import {CrmApiError} from '../helpers/apiClient';
 import {postMessageMediaMaterial,type MessageMediaView} from '../endpoints/messageMediaMaterial.schema';
+import {messageMediaViewUrl} from '../endpoints/messageMediaView.schema';
 import {salesMaterialFileUrl} from '../endpoints/salesMaterials.schema';
 import {Button} from './Button';
 import {SalesMaterialPicker,type PickedSalesMaterial} from './SalesMaterialPicker';
@@ -16,6 +18,15 @@ const BUSY='Estamos guardando el material del mensaje.';
 export const audioTranscriptLabel=(seconds:number|null):string=>`🎤 Audio${seconds===null?'':` ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`} · transcripto`;
 /** True when this viewer can open the material file: sellers only reach the current version of an active material. */
 export const canOpenMaterial=({media,admin}:{media:MessageMediaView;admin:boolean}):boolean=>!!media.material?.versionId&&(admin||!media.material.archived);
+/** Spec 114 §7.4/§5.2: the stored copy of a customer's image, as a thumbnail that opens it larger. The signed redirect is the CRM route, so the browser never sees an object key. */
+function CopyThumb({id}:{id:string}){
+ const [open,setOpen]=useState(false),[failed,setFailed]=useState(false),url=messageMediaViewUrl({id});
+ if(failed)return <span className={styles.hint} role="status">La copia de la imagen no está disponible.</span>;
+ return <>
+  <button type="button" className={styles.thumb} onClick={()=>setOpen(true)} aria-label="Ver la imagen más grande" data-testid="message-media-thumb"><img src={url} alt="Copia de la imagen del mensaje" loading="lazy" onError={()=>setFailed(true)}/></button>
+  <Modal opened={open} onClose={()=>setOpen(false)} title="Imagen del mensaje" size="xl" centered>{open&&<img src={url} alt="Imagen del mensaje" className={styles.large} data-testid="message-media-large" onError={()=>{setOpen(false);setFailed(true);}}/>}</Modal>
+ </>;
+}
 /**
  * Spec 114 §7.6/§7.5: under a WhatsApp message that carried a file. With a material: its title, «Abrir material» (the existing material file route, new tab)
  * and, with write access, «Cambiar material» / «Quitar». Without one: «Elegir material» (write access only); the message keeps its placeholder text
@@ -27,8 +38,8 @@ export function MessageMediaCard({media,admin,accountId,canWrite}:{media:Message
  if(!media)return null;
  // A transcribed voice note is plain text (the transcript) with a label; an untranscribed one keeps its «[audio m:ss]» text and gets nothing.
  if(media.kind==='audio')return media.transcribed?<p className={styles.audio} data-testid="audio-transcript-label">{audioTranscriptLabel(media.durationSeconds)}</p>:null;
- const material=media.material;
- if(!material&&!canWrite)return null;
+ const material=media.material,copy=media.hasCopy&&media.kind==='image';
+ if(!material&&!canWrite&&!copy)return null;
  async function change(materialId:string|null){
   if(lock.current||!media)return;lock.current=true;setBusy(true);setRemoving(materialId===null);setError('');
   const refresh=()=>Promise.all([qc.invalidateQueries({queryKey:['business-timeline',accountId]}),qc.invalidateQueries({queryKey:['inbox','thread',accountId]})]);
@@ -44,11 +55,12 @@ export function MessageMediaCard({media,admin,accountId,canWrite}:{media:Message
  }
  const pick=(picked:PickedSalesMaterial)=>void change(picked.id);
  return <div className={styles.card} data-testid="message-media-card">
+  {copy&&<CopyThumb id={media.id}/>}
   {material?<span className={styles.title}><FileText size={17} aria-hidden="true"/><span><b>{material.title}</b>{media.matchSource&&<><br/><span className={styles.hint}>{SOURCE_LABELS[media.matchSource]}{material.archived?' · Material archivado':''}</span></>}</span></span>
    :<span className={styles.title}><span className={styles.hint}>Sin material asociado</span></span>}
   <span className={styles.actions}>
    {canOpenMaterial({media,admin})&&<a href={salesMaterialFileUrl({versionId:material!.versionId!})} target="_blank" rel="noopener noreferrer">Abrir material</a>}
-   {canWrite&&<Button size="sm" variant="outline" disabled={busy} disabledReason={BUSY} onClick={()=>{setError('');setPicking(true);}}>{material?'Cambiar material':'Elegir material'}</Button>}
+   {canWrite&&<Button size="sm" variant="outline" disabled={busy} disabledReason={BUSY} onClick={()=>{setError('');setPicking(true);}}>{material?'Cambiar material':copy?'Asociar material':'Elegir material'}</Button>}
    {canWrite&&material&&<Button size="sm" variant="ghost" disabled={busy} disabledReason={BUSY} onClick={()=>void change(null)}>{busy&&removing?'Guardando…':'Quitar'}</Button>}
   </span>
   {error&&!picking&&<p role="alert" className={styles.error}>{error}</p>}
