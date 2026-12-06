@@ -1,3 +1,11 @@
+## Ficha de negocio — atajos «Cargar tarea» y «Cambiar responsable» — 06/12/2026
+
+En PR a `staging`, nada en `main`. Pedido del propietario: cambiar el responsable estaba escondido en «Editar».
+
+- Header de la ficha (escritorio): botón «Cargar tarea» junto a «Agregar nota»; abre el mismo diálogo que «Nueva tarea» del panel Tareas. Deshabilitado con motivo si el negocio no es propio. En celular sigue en la pestaña Tareas.
+- Admin: «Cambiar responsable» en «Más acciones» y botón «Cambiar» en la tarjeta Responsable (escritorio y celular). Diálogo propio que guarda solo el responsable vía `account_save`; el servidor ya valida el rol, mueve los negocios vinculados y las tareas pendientes. «Editar» conserva el campo.
+- Validación: typecheck y `vitest run src/components/business` (101 tests, 5 nuevos).
+
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
 
 Todo en `staging`, nada en `main` ni en producción. Specs: `docs/crm-roadmap/113-ganancias-reales.md` (decisiones del propietario I1–I8, R1–R7, P1–P15) y `docs/crm-roadmap/113-contrato-hospeda.md` (contrato genérico de eventos; el propietario se lo pasó al agente de Hospeda el 04/12).
