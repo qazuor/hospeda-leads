@@ -196,6 +196,20 @@ try{
   // Permission: a seller who does not own the business cannot change it; no row is touched.
   assert.equal((await call(changeMaterial,other,{mediaId:media.id,materialId:doc,revision:media.revision})).status,403);
   assert.equal((await one(x)).materialId,null);
+  // «No contactar» and archived businesses: a seller (even the owner) is refused, an admin may still change it. No row is touched by the refusals.
+  for(const [label,on,off] of [['No contactar',{doNotContact:true},{doNotContact:false}],['archived',{archivedAt:new Date()},{archivedAt:null}]] as const){
+   await db.updateTable('crmAccounts').set(on).where('id','=',account.id).execute();
+   try{
+    media=await current();
+    assert.equal((await call(changeMaterial,seller,{mediaId:media.id,materialId:doc,revision:media.revision})).status,403,`${label}: seller`);assert.equal((await one(x)).materialId,null);
+    const added=await call(changeMaterial,admin,{mediaId:media.id,materialId:doc,revision:media.revision});assert.equal(added.status,200,`${label}: admin ${added.data.error}`);assert.equal((await one(x)).materialId,doc);
+    const fresh=await current();assert.equal((await call(changeMaterial,admin,{mediaId:fresh.id,materialId:null,revision:fresh.revision})).status,200);assert.equal((await one(x)).materialId,null);
+   }finally{await db.updateTable('crmAccounts').set(off).where('id','=',account.id).execute();}
+  }
+  media=await current();
+  // Audio never carries a material (its text is the transcript).
+  const audio=(await sql<{id:string;revision:string}>`SELECT id::text AS id,updated_at::text AS revision FROM crm_message_media WHERE account_id=${accountId}::bigint AND kind='audio' LIMIT 1`.execute(db)).rows[0];
+  if(audio)assert.equal((await call(changeMaterial,seller,{mediaId:audio.id,materialId:doc,revision:audio.revision})).status,400);
   // Ineligible materials are refused: internal, archived, unknown.
   for(const bad of [internal,archived,randomUUID()]){const r=await call(changeMaterial,seller,{mediaId:media.id,materialId:bad,revision:media.revision});assert.equal(r.status,400,`material ${bad}`);}
   assert.equal((await one(x)).materialId,null);
