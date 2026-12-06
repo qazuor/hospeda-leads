@@ -4,7 +4,7 @@ import type {Kysely} from 'kysely';
 import type {DB} from './schema';
 import {CrmForbidden} from './crmPermissions';
 import {setR2StorageForTests} from './r2';
-import {MEDIA_READ_URL_SECONDS,READ_URL_SECONDS,assertSalesMaterialAdmin,readUrlSeconds,scheduleSalesMaterialUploadSweep} from './salesMaterialService';
+import {DHASH_PENDING_BATCH,MEDIA_READ_URL_SECONDS,READ_URL_SECONDS,assertSalesMaterialAdmin,readUrlSeconds,scheduleSalesMaterialUploadSweep} from './salesMaterialService';
 
 afterEach(()=>{setR2StorageForTests({storage:undefined});vi.useRealTimers();});
 describe('assertSalesMaterialAdmin',()=>{
@@ -38,5 +38,10 @@ describe('readUrlSeconds',()=>{
   for(const mimeType of ['video/mp4','video/webm','audio/mpeg','audio/mp4','VIDEO/MP4'])expect(readUrlSeconds({mimeType}),mimeType).toBe(MEDIA_READ_URL_SECONDS);
   for(const mimeType of ['application/pdf','image/png','application/vnd.openxmlformats-officedocument.wordprocessingml.document',null,undefined])expect(readUrlSeconds({mimeType}),String(mimeType)).toBe(READ_URL_SECONDS);
   expect(MEDIA_READ_URL_SECONDS).toBe(21600);expect(READ_URL_SECONDS).toBe(300);
+ });
+});
+describe('dHash backfill batch',()=>{
+ it('signs few URLs per page: they expire in READ_URL_SECONDS while the browser hashes them one by one',()=>{
+  expect(DHASH_PENDING_BATCH).toBeLessThanOrEqual(10);
  });
 });

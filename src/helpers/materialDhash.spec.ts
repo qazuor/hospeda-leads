@@ -28,14 +28,20 @@ describe('runDhashBackfill',()=>{
   const pages=[{items:[item(1),item(2)],remaining:0},{items:[],remaining:0}];
   const save=vi.fn(async()=>({saved:true})),progress=vi.fn();
   const result=await runDhashBackfill({list:async()=>pages.shift()!,compute:async()=>'0123456789abcdef',save,onProgress:progress});
-  expect(result).toEqual({saved:2,failed:0,remaining:0,stopped:false});
+  expect(result).toEqual({saved:2,failed:0,skipped:0,remaining:0,stopped:false});
   expect(save).toHaveBeenCalledTimes(2);expect(progress).toHaveBeenLastCalledWith({done:1,total:2});
+ });
+ it('counts a version the server did not save as skipped, not saved nor failed, and does not list it again',async()=>{
+  const list=vi.fn(async()=>({items:[item(1)],remaining:0}));
+  const result=await runDhashBackfill({list,compute:async()=>'0123456789abcdef',save:async()=>({saved:false})});
+  expect(result).toEqual({saved:0,failed:0,skipped:1,remaining:1,stopped:false});
+  expect(list).toHaveBeenCalledTimes(2);
  });
  it('counts unreadable and unsaved versions as failed and does not retry them',async()=>{
   const list=vi.fn(async()=>({items:[item(1),item(2)],remaining:0}));
   const save=vi.fn(async({versionId}:{versionId:string})=>{if(versionId==='v2')throw new Error('boom');return {saved:true}});
   const result=await runDhashBackfill({list,compute:async({source})=>source==='https://r2.test/1'?null:'0123456789abcdef',save});
-  expect(result).toEqual({saved:0,failed:2,remaining:2,stopped:false});
+  expect(result).toEqual({saved:0,failed:2,skipped:0,remaining:2,stopped:false});
   expect(list).toHaveBeenCalledTimes(2);
  });
  it('stops when the admin cancels',async()=>{

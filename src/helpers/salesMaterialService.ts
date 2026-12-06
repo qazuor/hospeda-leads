@@ -318,7 +318,7 @@ export function scheduleSalesMaterialUploadSweep({db,intervalMs=6*60*60*1000,fir
 }
 
 /** Spec 114 §6.3: how many image versions one backfill call hands out; the screen asks again until none remain. */
-export const DHASH_PENDING_BATCH=100;
+export const DHASH_PENDING_BATCH=10;
 /**
  * Spec 114 §6.3 (admin): current image versions of non-deleted file materials that have no hash yet, each with a short-lived signed GET the browser
  * uses to draw the image (the bucket must allow GET over CORS). Never returns object keys.
