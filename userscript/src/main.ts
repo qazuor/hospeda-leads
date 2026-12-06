@@ -13,6 +13,7 @@ import { showUpdatePrompt, throttled, UPDATE_PROMPT_ID } from "./updatePrompt";
 import { AutoRegisterController, autoEligibility } from "./autoRegister";
 import {ChatBadges,badgePreference,toggleBadgePreference} from './badges';
 import { siteFor } from "./site";
+import { installAudioCapture } from "./previewAudio";
 import { listenForInstagramHandoff } from "./instagramBridge";
 import { startInstagramApp } from "./instagramApp/start";
 import { gmInstagramStore } from "./instagramApp/storage";
@@ -163,6 +164,7 @@ function start(): void {
   // «Conectar este navegador». No WhatsApp logic.
   if (site === "crm") { announceInstalled(document); listenForInstagramHandoff(); const connection = watchConnection({ doc: document, readToken: token, fetchStatus: value => fetchStatus(BASE, value) }); listenForToken({ doc: document, verify: async value => { await fetchStatus(BASE, value); return true; }, save: value => GM_setValue(TOKEN_KEY, value), recheck: () => void connection.check() }); return; }
   setCrmRequestGuard(whatsappAccountGate);
+  installAudioCapture();
   setRenderGuard(() => !whatsappOff);
   autoPreference = GM_getValue<boolean>("hospeda-userscript-auto-register", true);
   registerMenu(); watchTheme();

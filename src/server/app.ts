@@ -42,6 +42,7 @@ import {get as businessImportGET,post as businessImportPOST} from '../endpoints/
 import {request as passwordRecoveryRequest,reset as passwordRecoveryReset} from "../endpoints/auth/password_recovery";
 import { Hono, type Context } from "hono";
 import { applyAssetMiddleware, applyStaticFallback } from "./staticAssets";
+import {transcribe as userscriptTranscribe} from '../endpoints/userscriptTranscribe';
 import { applyBodyLimit } from "./bodyLimit";
 import { applySecurity } from "./security";
 import { createHealthHandler, onError, requestContext } from "./observability";
@@ -121,6 +122,7 @@ app.get('/_api/userscript/materials',c=>userscriptMaterials(c.req.raw));
 app.post('/_api/userscript/material_add',c=>userscriptMaterialAdd(c.req.raw));
 app.post('/_api/userscript/material_remove',c=>userscriptMaterialRemove(c.req.raw));
 app.get('/_api/userscript/material_file',c=>userscriptMaterialFile(c.req.raw));
+app.post('/_api/userscript/transcribe',c=>userscriptTranscribe(c.req.raw));
 app.post('/_api/userscript/dispatch',c=>userscriptDispatch(c.req.raw));
 app.post('/_api/userscript/outcome',c=>userscriptOutcome(c.req.raw));
 app.post('/_api/userscript/instagram/thread',c=>userscriptInstagramThread(c.req.raw));

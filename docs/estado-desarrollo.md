@@ -9,6 +9,11 @@ Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114
   - Tarjeta del material en la ficha y la Bandeja, con «Elegir / Cambiar / Quitar material» (`POST /_api/message_media/material`: escritura sobre el negocio, revisión con 409, auditoría «Material de un mensaje»).
   - Script: nombre del PDF, duración del audio (slider), álbum como «[álbum: N fotos]» sin material (D7), emoji y stickers ya no son imagen, citas ignoradas. La vista previa calcula la coincidencia con el mismo `pickMaterial` (el listado de materiales trae nombre de archivo y dHash) y ofrece «Cambiar». Versión del script sin subir (2.1.0 se publica en la fase 5).
   - CORS del bucket R2 de producción verificado: GET desde `crm.hospeda.com.ar` ya permitido.
+- **Fase 3 (audio):**
+  - `transcription.ts` (OpenAI `gpt-transcribe`, fetch nativo, 60 s) y `POST /_api/userscript/transcribe` (multipart ≤ 25 MB, lectura del negocio alcanza, 60 por hora y 2 en curso por usuario reservados antes de llamar al proveedor; migración 085 con `status` pending/succeeded/failed; solo un intento `succeeded` es prueba en el registro).
+  - Script: captura el `blob:` de la nota de voz reproducida (WhatsApp usa un `Audio` fuera del DOM), transcribe en la vista previa con cola de 2, guarda el resultado aunque se cierre la vista previa, «Reintentar» manual.
+  - Historial: «🎤 Audio 0:12 · transcripto».
+  - Variables `OPENAI_API_KEY` y `OPENAI_TRANSCRIBE_MODEL` (Coolify, todavía sin cargar).
   - Pruebas: `test:message-media`, `test-userscript`, `test-userscript-material-file`, `test-inbox`, `test-sales-material`, typecheck, build y los specs unitarios tocados.
 
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026

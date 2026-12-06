@@ -212,10 +212,10 @@ export async function transcribeAudio(input: {
 }): Promise<{ readonly ok: true; readonly text: string } | { readonly ok: false; readonly reason: TranscriptionFailure }>;
 ```
 
-- `TranscriptionFailure`: `'disabled' | 'too_large' | 'unsupported' | 'rate_limited' | 'provider_error' | 'timeout' | 'empty'`.
+- `TranscriptionFailure`: `'disabled' | 'too_large' | 'unsupported' | 'rate_limited' | 'provider_busy' | 'provider_error' | 'timeout' | 'empty'`. `rate_limited` es solo el límite propio (60 por hora y 2 en curso por usuario); un 429 del proveedor es `provider_busy` (cambio del 06/12/2026, fase 3).
 - Envía `FormData` con `file`, `model` (`OPENAI_TRANSCRIBE_MODEL`, por defecto `gpt-transcribe`) y `language=es`. Timeout de 60 s con `AbortSignal.timeout`.
 - Respuesta validada con Zod (`{ text: string }`); texto recortado; vacío → `empty` (nunca se guarda un texto vacío como transcripción).
-- HTTP 429 → `rate_limited`; 400 de formato → `unsupported`; otro 4xx/5xx o red → `provider_error`. El cuerpo del error del proveedor se registra recortado en el log del servidor, nunca la clave ni el audio.
+- HTTP 429 → `provider_busy`; 400 de formato → `unsupported`; otro 4xx/5xx o red → `provider_error`. El cuerpo del error del proveedor se registra recortado en el log del servidor, nunca la clave ni el audio.
 - Configuración: `OPENAI_API_KEY` (sin ella, `disabled`), `OPENAI_TRANSCRIBE_MODEL` (opcional). Leídas en un `transcriptionConfig()` con validación Zod, siguiendo el patrón de `src/server/mcp/config.ts`. Documentarlas en `.env.example` y `docs/COOLIFY_DEPLOY.md`.
 
 ## 7. API
@@ -372,3 +372,7 @@ Pendiente de validar en real: el dHash de una imagen cargada (canvas sin contami
 - Se eligió una tabla `crm_message_media` común a enviados y recibidos en lugar de columnas en dos tablas o de usar `crm_inbound_messages.attachments` (que no existe del lado de los enviados).
 - Documentación externa verificada: https://developers.openai.com/api/docs/guides/speech-to-text y https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create (05/12/2026), changelog de deprecaciones del 26/08/2026.
 - Abierto para la implementación (no bloquea): el formato exacto del nombre en la tarjeta de documento y el CORS de R2.
+
+### Audio (fase 3, 06/12/2026)
+
+Al reproducir una nota de voz, WhatsApp Web no agrega ningún `<audio>` al DOM: llama `play()` sobre un `HTMLAudioElement` desconectado con `src` `blob:` (audio/ogg con `codecs=opus`), que se puede leer desde la página y sigue disponible después de pausar. El script engancha `HTMLMediaElement.prototype.play` por `unsafeWindow` y asigna el `blob:` a la fila cuyo botón «Reproducir mensaje de voz» (dentro de `ptt_audio_body`) se tocó.
