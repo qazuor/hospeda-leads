@@ -63,3 +63,15 @@ describe("album direction cannot be spoofed by a contact name", () => {
     expect(result.ok && result.messages.find(message => message.externalId.startsWith("album-3EB0D1D2D3D4D5D6AAAA"))).toMatchObject({ direction: "in" });
   });
 });
+
+describe("deleted messages", () => {
+  it("skips a row with no text nor media, such as «Eliminaste este mensaje»", () => {
+    const html = albumVoice.replace('<div tabindex="-1" role="row"><div tabindex="-1" data-id="3EB0D1D2D3D4D5D60005"', '<div tabindex="-1" role="row"><div tabindex="-1" data-id="3EB0D1D2D3D4D5D6DEL1" data-testid="conv-msg-3EB0D1D2D3D4D5D6DEL1"><div data-testid="msg-container"><span data-testid="tail-out" aria-hidden="true" data-icon="tail-out"></span><div><span>Eliminaste este mensaje.</span></div><div data-testid="msg-meta" role="button"><span dir="auto"><span>14:01</span></span></div></div></div></div><div tabindex="-1" role="row"><div tabindex="-1" data-id="3EB0D1D2D3D4D5D60005"');
+    expect(html).toContain("DEL1");
+    const result = readChat(new DOMParser().parseFromString(html, "text/html"));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.messages.some(message => message.externalId.includes("DEL1"))).toBe(false);
+    expect(result.messages.find(message => message.externalId === "3EB0D1D2D3D4D5D60005")?.text).toBe("Muchas gracias");
+  });
+});
