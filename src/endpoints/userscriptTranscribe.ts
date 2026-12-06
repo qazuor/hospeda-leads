@@ -9,8 +9,10 @@ import {transcribeAudio,transcriptionConfig,TRANSCRIPTION_MAX_BYTES} from '../he
 import type {TranscriptionFailure} from '../helpers/transcription';
 import {scriptAuth} from './userscript';
 
-/** Transcriptions per user per hour, counted in crm_message_transcriptions (successful ones only). */
+/** Transcription attempts per user per hour, counted in crm_message_transcriptions (failed ones included). */
 export const TRANSCRIBE_HOURLY_LIMIT=60;
+/** Transcriptions one user can have running at once. */
+export const TRANSCRIBE_MAX_IN_FLIGHT=2;
 /** Audio types the route accepts (parameters such as `; codecs=opus` are ignored). */
 export const TRANSCRIBE_AUDIO_TYPES:readonly string[]=['audio/ogg','audio/mpeg','audio/mp4','audio/webm','audio/wav'];
 /** The file name sent to OpenAI decides how it sniffs the format, so it is derived from the checked MIME type, never from the client. */
@@ -21,7 +23,7 @@ const STATUS:Readonly<Record<TranscriptionFailure,number>>={disabled:200,too_lar
 const plain=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const fail=(reason:TranscriptionFailure)=>plain({ok:false,reason},STATUS[reason]);
 
-/** Spec 114 §7.2. Read access to the business is enough: transcribing is not contacting. A failed attempt is not recorded nor counted. */
+/** Spec 114 §7.2. Read access to the business is enough: transcribing is not contacting. Every attempt is recorded before calling the provider; only a succeeded row is proof for /register. */
 export async function transcribe(request:Request):Promise<Response>{
  try{
   const auth=await scriptAuth(request);if(auth.response)return auth.response;
@@ -36,13 +38,24 @@ export async function transcribe(request:Request):Promise<Response>{
   if(file.size===0)return fail('unsupported');
   if(file.size>TRANSCRIPTION_MAX_BYTES)return fail('too_large');
   try{await assertBusinessAccess(db,fields.data.accountId,auth.user,false,false);}catch(e){return plain({error:e instanceof CrmForbidden?e.message:'No se encontró el negocio.'},e instanceof CrmForbidden?403:404);}
-  const used=Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_transcriptions WHERE user_email=${auth.user.email} AND created_at>now()-interval '1 hour'`.execute(db)).rows[0]?.n??0);
-  if(used>=TRANSCRIBE_HOURLY_LIMIT)return fail('rate_limited');
   const config=transcriptionConfig();if(!config)return fail('disabled');
-  const result=await transcribeAudio({audio:file,fileName:`voice.${EXTENSIONS[type]}`,language:'es',apiKey:config.apiKey,model:config.model,baseUrl:config.baseUrl});
-  if(!result.ok)return fail(result.reason);
+  // The slot is reserved before the provider is called: the advisory lock serializes concurrent requests of one user, every attempt counts
+  // (failed ones included, they cost too) and at most TRANSCRIBE_MAX_IN_FLIGHT run at once. A pending row older than 2 minutes is a crashed request.
   const id=randomUUID();
-  await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,duration_seconds) VALUES(${id}::uuid,${auth.user.email},${fields.data.accountId}::bigint,${fields.data.externalId},${fields.data.durationSeconds??null}::integer)`.execute(db);
+  const reserved=await db.transaction().execute(async tx=>{
+   await sql`SELECT pg_advisory_xact_lock(hashtext(${'transcribe:'+auth.user.email}))`.execute(tx);
+   const counts=(await sql<{used:string;inFlight:string}>`SELECT count(*)::text AS used,count(*) FILTER (WHERE status='pending' AND created_at>now()-interval '2 minutes')::text AS "inFlight" FROM crm_message_transcriptions WHERE user_email=${auth.user.email} AND created_at>now()-interval '1 hour'`.execute(tx)).rows[0]!;
+   if(Number(counts.used)>=TRANSCRIBE_HOURLY_LIMIT||Number(counts.inFlight)>=TRANSCRIBE_MAX_IN_FLIGHT)return false;
+   await sql`INSERT INTO crm_message_transcriptions(id,user_email,account_id,external_id,duration_seconds,status) VALUES(${id}::uuid,${auth.user.email},${fields.data.accountId}::bigint,${fields.data.externalId},${fields.data.durationSeconds??null}::integer,'pending')`.execute(tx);
+   return true;
+  });
+  if(!reserved)return fail('rate_limited');
+  const settle=(status:'succeeded'|'failed')=>sql`UPDATE crm_message_transcriptions SET status=${status} WHERE id=${id}::uuid`.execute(db);
+  let result:Awaited<ReturnType<typeof transcribeAudio>>;
+  try{result=await transcribeAudio({audio:file,fileName:`voice.${EXTENSIONS[type]}`,language:'es',apiKey:config.apiKey,model:config.model,baseUrl:config.baseUrl});}
+  catch(e){await settle('failed');throw e;}
+  await settle(result.ok?'succeeded':'failed');
+  if(!result.ok)return fail(result.reason);
   return plain({ok:true,text:result.text,transcriptionId:id});
  }catch(e){
   if(isTransientDbError(e))return plain({error:'Servicio ocupado, reintentá en unos segundos.'},503);

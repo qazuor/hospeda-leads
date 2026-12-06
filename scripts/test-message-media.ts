@@ -137,9 +137,9 @@ try{
  }
  // Spec 114 phase 3: /transcribe against a mocked OpenAI (OPENAI_BASE_URL is a test-only override), proof row, limits, permissions.
  {
-  const calls:{auth:string|undefined;length:number}[]=[];let mode:'ok'|'empty'|'rate'|'boom'='ok';
-  const openai=createServer((request,response)=>{const chunks:Buffer[]=[];request.on('data',c=>chunks.push(c as Buffer));request.on('end',()=>{calls.push({auth:request.headers.authorization,length:Buffer.concat(chunks).length});response.setHeader('Content-Type','application/json');
-   if(mode==='rate'){response.statusCode=429;response.end('{"error":"slow down"}');}else if(mode==='boom'){response.statusCode=500;response.end('{"error":"boom"}');}else response.end(JSON.stringify({text:mode==='empty'?'  ':'  Hola, ¿tienen lugar? \n'}));});});
+  const calls:{auth:string|undefined;length:number}[]=[];let mode:'ok'|'empty'|'rate'|'boom'='ok',delayMs=0;
+  const openai=createServer((request,response)=>{const chunks:Buffer[]=[];request.on('data',c=>chunks.push(c as Buffer));request.on('end',()=>setTimeout(()=>{calls.push({auth:request.headers.authorization,length:Buffer.concat(chunks).length});response.setHeader('Content-Type','application/json');
+   if(mode==='rate'){response.statusCode=429;response.end('{"error":"slow down"}');}else if(mode==='boom'){response.statusCode=500;response.end('{"error":"boom"}');}else response.end(JSON.stringify({text:mode==='empty'?'  ':'  Hola, ¿tienen lugar? \n'}));},delayMs));});
   await new Promise<void>(resolve=>openai.listen(0,'127.0.0.1',resolve));
   const keep={key:process.env.OPENAI_API_KEY,base:process.env.OPENAI_BASE_URL};
   Object.assign(process.env,{OPENAI_API_KEY:'sk-test-integration',OPENAI_BASE_URL:`http://127.0.0.1:${(openai.address() as AddressInfo).port}/v1`});
@@ -158,12 +158,21 @@ try{
    const stored=(await sql<Record<string,unknown>>`SELECT * FROM crm_message_transcriptions WHERE id=${ok.body.transcriptionId!}::uuid`.execute(db)).rows[0]!;
    assert.equal(stored.userEmail,seller.user.email);assert.equal(String(stored.accountId),accountId);assert.equal(stored.externalId,externalId);assert.equal(stored.durationSeconds,12);assert.ok(!JSON.stringify(stored).includes('Hola'),'no text stored');
    const [reg1]=await reg([{externalId,text:ok.body.text!,media:'audio',mediaInfo:{transcribed:true,transcriptionId:ok.body.transcriptionId,durationSeconds:12}}]);assert.equal(reg1!.status,'created');assert.equal((await one(externalId)).transcribed,true);
-   // Failures are typed and leave no proof row nor count toward the limit.
+   // Failures are typed.
    const before=await count();
    mode='empty';assert.deepEqual((await send()).body,{ok:false,reason:'empty'});
    mode='rate';assert.equal((await send()).body.reason,'rate_limited');
    mode='boom';assert.equal((await send()).body.reason,'provider_error');mode='ok';
-   assert.equal(await count(),before,'failed transcriptions are not recorded');
+   // Every attempt is reserved before the provider is called: failed ones count toward the limit but are never proof for /register.
+   assert.equal(await count(),before+3,'failed attempts are recorded and counted');
+   const failedRows=(await sql<{id:string;status:string}>`SELECT id::text AS id,status FROM crm_message_transcriptions WHERE user_email=${seller.user.email} AND status<>'succeeded'`.execute(db)).rows;
+   assert.equal(failedRows.length,3);assert.ok(failedRows.every(r=>r.status==='failed'),'settled as failed, none left pending');
+   const failedProof=`tr_failed_${randomUUID()}`;await sql`UPDATE crm_message_transcriptions SET external_id=${failedProof} WHERE id=${failedRows[0]!.id}::uuid`.execute(db);
+   const [regFailed]=await reg([{externalId:failedProof,text:'[audio 0:12]',media:'audio',mediaInfo:{transcribed:true,transcriptionId:failedRows[0]!.id,durationSeconds:12}}]);assert.equal(regFailed!.status,'created');assert.equal((await one(failedProof)).transcribed,false,'a failed attempt is not proof');
+   // Concurrency: at most 2 run at once per user (the rest answer rate_limited without calling the provider); slots are reserved under a lock.
+   delayMs=400;const concurrentBefore=calls.length,burst=await Promise.all([send(),send(),send(),send()]);delayMs=0;
+   assert.equal(burst.filter(r=>r.body.ok===true).length,2,'two in flight');assert.equal(burst.filter(r=>r.body.reason==='rate_limited').length,2);assert.equal(calls.length-concurrentBefore,2,'limited requests never reach the provider');
+   assert.equal((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_message_transcriptions WHERE user_email=${seller.user.email} AND status='pending'`.execute(db)).rows[0]!.n,'0','nothing left pending');
    // Input validation: type, size, empty file, missing fields; nothing reaches OpenAI.
    const sent=calls.length;
    const badType=await send({type:'image/png'});assert.equal(badType.status,415);assert.equal(badType.body.reason,'unsupported');
