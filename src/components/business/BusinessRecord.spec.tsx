@@ -222,6 +222,69 @@ describe('Quitar «No contactar» (spec 111 smoke M1)', () => {
   });
 });
 
+describe('Header shortcuts: «Cargar tarea» and «Cambiar responsable» (owner request 2026-12-06)', () => {
+  it('opens «Nueva tarea» from the header button', async () => {
+    // Arrange
+    show();
+    // Act
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar tarea' }));
+    // Assert
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('keeps «Cargar tarea» disabled on someone else\'s business', async () => {
+    // Arrange
+    api.detail.mockResolvedValue({ ...detail(), canModify: false, canAddNote: false });
+    // Act
+    show();
+    // Assert
+    expect((await screen.findByRole('button', { name: 'Cargar tarea' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  const adminDetail = () => ({ ...detail({ assignedUserEmail: 'seller@example.com' }), users: [{ email: 'seller@example.com', displayName: 'Ana', role: 'user' }, { email: 'beto@example.com', displayName: 'Beto', role: 'user' }] });
+
+  it('an admin changes the responsible from «Más acciones», saving only that field', async () => {
+    // Arrange
+    api.role = 'admin';
+    api.detail.mockResolvedValue(adminDetail());
+    const save = vi.spyOn(await import('../../endpoints/commercial.schema'), 'saveCommercial').mockResolvedValue({ id: '42' });
+    show();
+    // Act
+    fireEvent.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(await screen.findByText('Cambiar responsable'));
+    const dialog = await screen.findByRole('dialog');
+    const submit = within(dialog).getByRole('button', { name: 'Cambiar responsable' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Responsable' }), { target: { value: 'beto@example.com' } });
+    fireEvent.click(submit);
+    // Assert
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ action: 'account_save', id: '42', nombre: 'Hotel Sol', assignedUserEmail: 'beto@example.com' }));
+    save.mockRestore();
+  });
+
+  it('an admin opens it from «Cambiar» in the Responsable card too', async () => {
+    // Arrange
+    api.role = 'admin';
+    api.detail.mockResolvedValue(adminDetail());
+    show();
+    // Act
+    const card = await screen.findByRole('region', { name: 'Responsable' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Cambiar' }));
+    // Assert
+    expect(within(await screen.findByRole('dialog')).getByRole('combobox', { name: 'Responsable' })).toBeTruthy();
+  });
+
+  it('a seller sees neither entry point', async () => {
+    // Arrange + Act
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    await screen.findByText('Derivar al admin');
+    // Assert
+    expect(screen.queryByText('Cambiar responsable')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Responsable' })).queryByRole('button', { name: 'Cambiar' })).toBeNull();
+  });
+});
+
 describe('BusinessRecord (phone)', () => {
   it('renders the full header, the tabs and a hidden compact header and bar', async () => {
     api.phone = true;

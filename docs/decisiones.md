@@ -566,3 +566,16 @@ El propietario eligió «todas iguales»: se guardan pares sin principal/secunda
   - Venta: cuenta para el responsable del negocio aunque la registre el admin, también en negocios no derivados. Si el responsable no es un usuario activo con la invitación aceptada (o no hay), cuenta para quien la registra. El aviso de la decisión va al vendedor de la venta.
 - «Duplicados» (listar y «No son duplicados») es solo para admins. Al aprobar un «Es otro negocio» se marca solo el negocio que lo bloqueó, el que vio el admin.
 - El script nunca le muestra a un vendedor el nombre de otro vendedor ni del admin: ve «Otro vendedor», «El admin» o «Sin responsable».
+
+## Media de WhatsApp en el historial — spec 114, 06/12/2026
+
+Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md`):
+
+- **D1.** El material de venta que manda el vendedor se asocia, no se copia. Fuentes, en orden: envío registrado desde el panel, nombre del documento, parecido visual (dHash), elección manual.
+- **D2.** La asociación automática entra sin paso de confirmación. Se corrige con «Cambiar» en la vista previa o «Cambiar material» en la historia (escritura sobre el negocio, auditada).
+- **D3.** Los audios se transcriben con OpenAI (`gpt-transcribe`, variable `OPENAI_TRANSCRIBE_MODEL`). Se guarda el texto; el audio no se guarda.
+- **D4.** La transcripción ocurre en la vista previa, antes de registrar: sin cola ni almacenamiento del audio. Solo un intento `succeeded` del mismo usuario, negocio y mensaje marca el registro como transcripto.
+- **D5 y D6.** Toda imagen sin material asociado se copia a R2, la mande quien la mande. La copia pasa por el CRM (`POST /_api/userscript/media_upload`) y no por PUT directo, porque el CORS del bucket y el `@connect` del script solo permiten el CRM.
+- **D7.** Un álbum (varias fotos con un solo `data-id`) se registra como «[álbum: N fotos]», sin material, huella ni copia. Stickers y emoji dentro del texto no son imagen.
+- La vista previa calcula la coincidencia en el navegador con el mismo `pickMaterial` del servidor (el listado de materiales trae nombre de archivo y dHash); el script solo manda `materialId` cuando el vendedor eligió a mano.
+- Límites: 60 transcripciones por hora y 2 en curso por usuario; 120 copias por hora, 2 en curso por usuario y 6 en total. La fila se reserva antes de llamar al proveedor o a R2.

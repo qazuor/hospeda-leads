@@ -1,3 +1,11 @@
+## Ficha de negocio — atajos «Cargar tarea» y «Cambiar responsable» — 06/12/2026
+
+En PR a `staging`, nada en `main`. Pedido del propietario: cambiar el responsable estaba escondido en «Editar».
+
+- Header de la ficha (escritorio): botón «Cargar tarea» junto a «Agregar nota»; abre el mismo diálogo que «Nueva tarea» del panel Tareas. Deshabilitado con motivo si el negocio no es propio. En celular sigue en la pestaña Tareas.
+- Admin: «Cambiar responsable» en «Más acciones» y botón «Cambiar» en la tarjeta Responsable (escritorio y celular). Diálogo propio que guarda solo el responsable vía `account_save`; el servidor ya valida el rol, mueve los negocios vinculados y las tareas pendientes. «Editar» conserva el campo.
+- Validación: typecheck y `vitest run src/components/business` (101 tests, 5 nuevos).
+
 ## Spec 114 — media de WhatsApp en el historial — 06/12/2026
 
 Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
@@ -20,6 +28,11 @@ Todo en `staging`, nada en `main` ni en producción. Spec: `docs/crm-roadmap/114
   - `GET /_api/message_media/view`: 302 a una URL firmada de 5 min, con lectura del negocio.
   - Historial: miniatura y vista grande. Script: comprime (1280 px, calidad 0.8→0.5) solo las imágenes sin material, sube antes de registrar (cola de 2), «Reintentar» solo cuando puede servir; un CRM viejo se trata como «sin copia».
   - Pruebas: `test:message-media`, `test-userscript`, `test-userscript-material-file`, `test-inbox`, `test-sales-material`, typecheck, build y los specs unitarios tocados.
+- **Fase 5 (cierre, sin el script 2.1.0):**
+  - Playwright `tests/browser/message-media.e2e.ts`: tarjeta de material, miniatura con vista grande, etiqueta del audio y «Cambiar material» con carga, error y reintento.
+  - Arreglo: el error al elegir material se mostraba detrás del modal del selector (en la tarjeta y en el redactor). Ahora `SalesMaterialPicker` recibe `error` y lo muestra adentro.
+  - Docs: artículo «Fotos, documentos y audios del chat» en la guía, decisiones D1–D7 en `decisiones.md`. Las variables ya estaban en `COOLIFY_DEPLOY.md`.
+  - El script 2.1.0 (versión y notas) va en un PR aparte que se mergea después de la prueba manual en WhatsApp real: subir `USERSCRIPT_VERSION` hace que el CRM desplegado les pida actualizar a todos los vendedores.
 
 ## Spec 113 — ganancias reales desde Hospeda — 05/12/2026
 
