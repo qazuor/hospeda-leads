@@ -12,8 +12,8 @@ import styles from './MessageMediaCard.module.css';
 /** What a card says about how the material got there. Never claims anything about the file's delivery. */
 const SOURCE_LABELS:Readonly<Record<NonNullable<MessageMediaView['matchSource']>,string>>={share:'Enviado desde el CRM',file_name:'Por el nombre del archivo',dhash:'Por la imagen',manual:'Elegido a mano'};
 const BUSY='Estamos guardando el material del mensaje.';
-/** «Audio transcripto · 0:12»: the label under a message whose text is the transcript of a voice note (spec 114 §5.2). */
-export const audioTranscriptLabel=(seconds:number|null):string=>`🎤 Audio transcripto${seconds===null?'':` · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}`;
+/** «🎤 Audio 0:12 · transcripto»: the label under a message whose text is the transcript of a voice note (spec 114 §5.2). */
+export const audioTranscriptLabel=(seconds:number|null):string=>`🎤 Audio${seconds===null?'':` ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`} · transcripto`;
 /** True when this viewer can open the material file: sellers only reach the current version of an active material. */
 export const canOpenMaterial=({media,admin}:{media:MessageMediaView;admin:boolean}):boolean=>!!media.material?.versionId&&(admin||!media.material.archived);
 /**

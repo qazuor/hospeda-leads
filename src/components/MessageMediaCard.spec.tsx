@@ -35,8 +35,8 @@ describe('MessageMediaCard',()=>{
   show(<MessageMediaCard media={media({kind:'audio',transcribed:false})} admin accountId="7" canWrite/>);
   expect(screen.queryByTestId('message-media-card')).toBeNull();expect(screen.queryByTestId('audio-transcript-label')).toBeNull();cleanup();
   show(<MessageMediaCard media={media({kind:'audio',transcribed:true,durationSeconds:72})} admin accountId="7" canWrite/>);
-  expect(screen.queryByTestId('message-media-card')).toBeNull();expect(screen.getByTestId('audio-transcript-label').textContent).toBe('🎤 Audio transcripto · 1:12');cleanup();
-  show(<MessageMediaCard media={media({kind:'audio',transcribed:true,durationSeconds:null})} admin accountId="7" canWrite/>);expect(screen.getByTestId('audio-transcript-label').textContent).toBe('🎤 Audio transcripto');cleanup();
+  expect(screen.queryByTestId('message-media-card')).toBeNull();expect(screen.getByTestId('audio-transcript-label').textContent).toBe('🎤 Audio 1:12 · transcripto');cleanup();
+  show(<MessageMediaCard media={media({kind:'audio',transcribed:true,durationSeconds:null})} admin accountId="7" canWrite/>);expect(screen.getByTestId('audio-transcript-label').textContent).toBe('🎤 Audio · transcripto');cleanup();
   show(<MessageMediaCard media={null} admin accountId="7" canWrite/>);expect(screen.queryByTestId('message-media-card')).toBeNull();
  });
  it('says an archived material is archived and hides «Abrir» from sellers only',()=>{
