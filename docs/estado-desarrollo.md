@@ -1,3 +1,15 @@
+## Spec 113 — smoke contra Hospeda staging y arreglo de sucesiones — 06/12/2026
+
+Smoke con el CRM local (Postgres descartable) contra `https://staging-api.hospeda.com.ar`, con el cliente `crm` de staging (sin `webhookUrl`, solo pull). La key se pasó al proceso sin imprimirla ni guardarla; Hospeda borró el archivo al terminar.
+
+- Feed: 14 eventos, todos validan contra `hospedaContract.ts`, sin campos extra. Paginación, 401 sin key o con key incorrecta, 400 con `limit>500` o `after<0`. Catálogo: 200 con ETag y 304 con `If-None-Match`.
+- Pipeline: pull, proceso (14/14, 0 errores), vínculos sugeridos y confirmados. Checkout de sandbox del propietario (alojamiento básico mensual, $18.000): al confirmar el vínculo se generó `payment1` de $9.000 para el vendedor.
+- Hallazgo, arreglado en #432 (en `staging`): una sucesión (cambio de ciclo, upgrade) conserva el `chainId`, y el CANCELLED de la suscripción vieja (o una sucesora pendiente o abandonada) pisaba al cliente. Ahora la suscripción actual es la raíz o el `toSubscriptionId` del último `plan_changed` por seq; el `plan_changed` adopta el último estado de la sucesora; la baja de la vieja con una sucesora más nueva viva (PENDING_AUTHORIZATION o ACTIVE) no marca al cliente como perdido. Semántica confirmada por Hospeda.
+- También #421: User-Agent fijo `HospedaCRM/1.0` para feed y catálogo (Hospeda está detrás de Cloudflare).
+- Validación de #432: `test-hospeda-integration` (casos nuevos que fallan sin el arreglo), `test-hospeda-linking`, `test-hospeda-earnings`, unitarias de processor y link rules, `tsc`, revisión con contexto fresco y CI verde.
+- Sin probar con datos reales: push firmado, reintegros, contracargos, «Para decidir» y carga histórica (llega con el PR 5 de Hospeda: emite `user.created`, listings y suscripciones existentes con `historical=true`, solo por feed).
+- Siguiente: promover #432 a `main` cuando lo pida el propietario; PR 5 de Hospeda; producción de Hospeda y cliente `crm` con `webhookUrl`; variables en Coolify y smoke del push.
+
 ## Promoción #429 y cierre de la spec 114 — 06/12/2026
 
 `staging` → `main` con #429 (merge `40b7cb3c`), pedido por el propietario. Coolify redespliega solo. El despliegue no lo verificó el agente.
