@@ -11,7 +11,7 @@ import { openAutoList } from "./autoList";
 import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
 import { emptyMaterialListing } from "./materials";
-import { hasMaterialLine, previewMediaLine, type MaterialChoice } from "./previewMedia";
+import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
 const ID = "hospeda-userscript-banner";
@@ -297,7 +297,7 @@ export function openWhatsappNotice(open: readonly { openedAt: string; body?: str
 function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOptions, selected: Match): void {
   const close = () => { view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
   const header = el("div", "bar"), title = el("div", "title"); title.append(el("strong", undefined, "Registrar en el CRM"), el("span", undefined, `${selected.name} · ${selected.code}`)); header.append(title, icon("Cerrar vista previa", CLOSE, close));
-  const inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing = { listing: emptyMaterialListing() }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
+  const inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
   for (const message of messages) {
     const row = el("label", "row"), input = el("input"), content = el("span", "content"), meta = el("span", "meta"); input.type = "checkbox"; input.checked = true; inputs.push(input);
     meta.append(el("span", `dir ${message.direction}`, message.direction === "out" ? "Enviado" : "Recibido"), el("span", undefined, timeOf(message)));
@@ -305,9 +305,14 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
     if (!hasMaterialLine(message)) { list.append(row); continue; }
     // Spec 114: the material line sits next to the label, never inside it, so its buttons do not toggle the checkbox.
     const search = options.crmBase ? (term: string) => fetchMaterials(options.crmBase!, GM_getValue<string>(TOKEN_KEY, ""), selected.accountId, term) : null;
-    const line = previewMediaLine({ search, shared: materialListing, onChange: choice => { if (choice) choices.set(message.externalId, choice); else choices.delete(message.externalId); } });
-    lines.push(line.setDisabled); const item = el("div", "item"); item.append(row, line.node); list.append(item);
+    const line = previewMediaLine({ message, search, shared: materialListing, onChange: choice => { if (choice) choices.set(message.externalId, choice); else choices.delete(message.externalId); } });
+    lines.push(line.setDisabled); updates.push(line.update); const item = el("div", "item"); item.append(row, line.node); list.append(item);
   }
+  // The catalog (no search) is fetched once per preview: the lines match against it with the CRM's own rules, and the picker reuses it.
+  if (updates.length && options.crmBase) void fetchMaterials(options.crmBase, GM_getValue<string>(TOKEN_KEY, ""), selected.accountId, "").then(response => {
+    if (response.blocked) return;
+    materialListing.catalog = response.materials; materialListing.listing = { search: "", materials: response.materials, truncated: !!response.truncated, error: "" }; updates.forEach(update => update());
+  }, () => {});
   const sent = messages.filter(message => message.direction === "out").length, head = el("div", "selectall"), all = el("label"), toggle = el("input"), counter = el("span");
   toggle.type = "checkbox"; toggle.checked = true; all.append(toggle, counter); const chips = el("span", "chips"); chips.append(el("span", "chip sent", plural(sent, "enviado", "enviados")), el("span", "chip received", plural(messages.length - sent, "recibido", "recibidos"))); head.append(all, chips);
   const footer = el("div", "footer"), status = el("p", "muted"), actions = el("div", "actions"), cancel = el("button", "btn", "Cancelar"), confirm = el("button", "btn primary"); status.setAttribute("aria-live", "polite"); cancel.type = confirm.type = "button";

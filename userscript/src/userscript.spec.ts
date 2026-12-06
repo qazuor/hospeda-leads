@@ -347,23 +347,39 @@ describe("panel", () => {
     expect(submit).toHaveBeenCalledWith("1234", { title: "Cabañas del Río · H1234", phone: "+5493442123456" }, [message("A1", "out", "Hola")]);
     expect(button(host, "Cerrar")).toBeTruthy();
   });
-  it("spec 114: a media row gets a material line outside the label; picking one is sent as mediaInfo.materialId without toggling the checkbox", async () => {
+  it("spec 114: a document matched by file name shows the automatic material, never sends it, and a manual choice overrides it", async () => {
     gmValues.set("hospeda-userscript-token", "hcu_test");
-    vi.stubGlobal("GM_xmlhttpRequest", (init: { onload: (response: unknown) => void }) => init.onload({ status: 200, response: { materials: [{ id: "6f1d3c0e-5a54-4f6e-9f53-2f7a4b1c9d10", title: "Presentación", categories: [], format: "pdf", formatLabel: "PDF" }], blocked: null } }));
+    const A = "6f1d3c0e-5a54-4f6e-9f53-2f7a4b1c9d10", B = "7a2e4d1f-6b65-4a7f-8a64-3a8b5c2d0e21";
+    vi.stubGlobal("GM_xmlhttpRequest", (init: { onload: (response: unknown) => void }) => init.onload({ status: 200, response: { blocked: null, materials: [{ id: A, title: "Presentación", categories: [], format: "pdf", formatLabel: "PDF", version: 2, fileName: "a.pdf", dhash: null }, { id: B, title: "Otro", categories: [], format: "pdf", formatLabel: "PDF", version: 1, fileName: "b.pdf", dhash: null }] } }));
     const register = new RegisterController("https://crm.example", "hcu_test");
     const submit = vi.spyOn(register, "submit").mockResolvedValue([{ externalId: "A1", status: "created" }]);
-    const doc = { ...message("A1", "out", "[documento: a.pdf]"), media: "document" as const, mediaInfo: { fileName: "a.pdf" } };
+    const doc = { ...message("A1", "out", "[documento: A.PDF]"), media: "document" as const, mediaInfo: { fileName: "A.PDF" } };
     const host = renderBanner({ context: context(), selected: match, register, title: "Cabañas del Río · H1234", phone: null, crmBase: "https://crm.example", readMessages: () => [doc, message("A2", "in", "Hola")], isCurrentChat: () => true, onSelect: () => {} });
     button(host, "Registrar mensajes")!.click();
     const line = shadow(host).querySelector(".medialine")!;
     expect(line.closest("label")).toBeNull(); expect(shadow(host).querySelectorAll(".medialine")).toHaveLength(1);
+    await vi.waitFor(() => expect(line.textContent).toContain("📄 Presentación · material")); expect(button(host, "Quitar")).toBeUndefined();
     const input = shadow(host).querySelector<HTMLInputElement>(".row input")!;
-    button(host, "Elegir material")!.click(); expect(input.checked).toBe(true);
-    await vi.waitFor(() => expect(button(host, "Agregar")).toBeTruthy()); button(host, "Agregar")!.click();
-    expect(shadow(host).textContent).toContain("Presentación · elegido"); expect(button(host, "Cambiar")).toBeTruthy(); expect(input.checked).toBe(true);
+    button(host, "Cambiar")!.click(); expect(input.checked).toBe(true);
+    await vi.waitFor(() => expect(shadow(host).querySelectorAll(".medialine button").length).toBeGreaterThan(2));
+    [...shadow(host).querySelectorAll<HTMLButtonElement>(".medialine .row button")].find(item => item.textContent === "Agregar" && item.closest(".row")?.textContent?.includes("Otro"))!.click();
+    expect(shadow(host).querySelector(".medialine")!.textContent).toContain("📄 Otro · material (elegido)"); expect(button(host, "Quitar")).toBeTruthy(); expect(input.checked).toBe(true);
     button(host, "Registrar 2 mensajes")!.click(); await vi.waitFor(() => expect(submit).toHaveBeenCalled());
-    expect(submit.mock.calls[0]![2][0]).toEqual({ ...doc, mediaInfo: { fileName: "a.pdf", materialId: "6f1d3c0e-5a54-4f6e-9f53-2f7a4b1c9d10" } });
+    expect(submit.mock.calls[0]![2][0]).toEqual({ ...doc, mediaInfo: { fileName: "A.PDF", materialId: B } });
     expect(submit.mock.calls[0]![2][1]).toEqual(message("A2", "in", "Hola"));
+    vi.stubGlobal("GM_xmlhttpRequest", undefined);
+  });
+  it("spec 114: the automatic match alone sends no materialId", async () => {
+    gmValues.set("hospeda-userscript-token", "hcu_test");
+    vi.stubGlobal("GM_xmlhttpRequest", (init: { onload: (response: unknown) => void }) => init.onload({ status: 200, response: { blocked: null, materials: [{ id: "6f1d3c0e-5a54-4f6e-9f53-2f7a4b1c9d10", title: "Foto", categories: [], format: "image", formatLabel: "Imagen", version: 1, fileName: null, dhash: "00ff00ff00ff00ff" }] } }));
+    const register = new RegisterController("https://crm.example", "hcu_test");
+    const submit = vi.spyOn(register, "submit").mockResolvedValue([{ externalId: "A1", status: "created" }]);
+    const photo = { ...message("A1", "in", "[imagen]"), media: "image" as const, mediaInfo: { dhash: "00ff00ff00ff00fe" } };
+    const host = renderBanner({ context: context(), selected: match, register, title: "Cabañas del Río · H1234", phone: null, crmBase: "https://crm.example", readMessages: () => [photo], isCurrentChat: () => true, onSelect: () => {} });
+    button(host, "Registrar mensajes")!.click();
+    await vi.waitFor(() => expect(shadow(host).querySelector(".medialine")!.textContent).toContain("📄 Foto · material"));
+    button(host, "Registrar 1 mensaje")!.click(); await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0]![2][0]).toEqual(photo);
     vi.stubGlobal("GM_xmlhttpRequest", undefined);
   });
   it("waits hidden for WhatsApp's rail instead of floating first and jumping", () => {
