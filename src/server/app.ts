@@ -26,6 +26,7 @@ import {verify as instagramVerify,post as instagramPOST,integrationGET as instag
 import {context as userscriptContext,status as userscriptStatus,register as userscriptRegister,tokenList as userscriptTokenList,tokenCreate as userscriptTokenCreate,tokenRevoke as userscriptTokenRevoke,templates as userscriptTemplates,materials as userscriptMaterials,materialAdd as userscriptMaterialAdd,materialRemove as userscriptMaterialRemove,materialFile as userscriptMaterialFile,prepare as userscriptPrepare,dispatch as userscriptDispatch,outcome as userscriptOutcome,preferences as userscriptPreferences,autoRegistrations as userscriptAutoRegistrations,voidRegistration as userscriptVoid,badges as userscriptBadges,instagramThread as userscriptInstagramThread,instagramThreadStale as userscriptInstagramThreadStale,instagramThreads as userscriptInstagramThreads,presence as userscriptPresence} from '../endpoints/userscript';
 import {get as resourcesGET,post as resourcesPOST,download as resourceDownload} from '../endpoints/resources';
 import {handle as messageMediaMaterialPOST} from '../endpoints/messageMediaMaterial';
+import {mediaUpload as userscriptMediaUpload} from '../endpoints/userscriptMediaUpload';
 import {get as salesMaterialsGET,post as salesMaterialsPOST,uploadUrl as salesMaterialUploadUrl,file as salesMaterialFile,cover as salesMaterialCover,shareRevoke as salesMaterialShareRevoke,linkPreview as salesMaterialLinkPreview,dhashPending as salesMaterialDhashPending,dhash as salesMaterialDhash} from '../endpoints/salesMaterials';
 import {page as materialSharePage,file as materialShareFile,cover as materialShareCover,notFound as materialShareNotFound} from '../endpoints/materialShare';
 import {clientIp} from '../helpers/salesMaterialShare';
@@ -123,6 +124,7 @@ app.post('/_api/userscript/material_add',c=>userscriptMaterialAdd(c.req.raw));
 app.post('/_api/userscript/material_remove',c=>userscriptMaterialRemove(c.req.raw));
 app.get('/_api/userscript/material_file',c=>userscriptMaterialFile(c.req.raw));
 app.post('/_api/userscript/transcribe',c=>userscriptTranscribe(c.req.raw));
+app.post('/_api/userscript/media_upload',c=>userscriptMediaUpload(c.req.raw));
 app.post('/_api/userscript/dispatch',c=>userscriptDispatch(c.req.raw));
 app.post('/_api/userscript/outcome',c=>userscriptOutcome(c.req.raw));
 app.post('/_api/userscript/instagram/thread',c=>userscriptInstagramThread(c.req.raw));
