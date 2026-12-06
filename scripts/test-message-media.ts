@@ -190,7 +190,7 @@ try{
  {
   const admin=await identity('admin');
   const call=async<T>(handler:(r:Request)=>Promise<Response>,who:{cookie:string},body:unknown):Promise<{status:number;data:T&{error?:string}}>=>{const res=await handler(new Request('http://localhost/_api/x',{method:'POST',headers:{Cookie:who.cookie,'Content-Type':'application/json'},body:superjson.stringify(body)}));return {status:res.status,data:superjson.parse(await res.text())};};
-  const x=`p2_${randomUUID()}`;const [created]=await reg([{externalId:x,text:'[documento: sin-match.pdf]',media:'document',mediaInfo:{fileName:`sin-match-${stamp}.pdf`}}]);assert.equal(created!.status,'created');assert.equal(created!.media,null,'no automatic match');
+  const x=`p2_${randomUUID()}`;const [created]=await reg([{externalId:x,text:'[documento: sin-match.pdf]',media:'document',mediaInfo:{fileName:`sin-match-${stamp}.pdf`}}]);assert.equal(created!.status,'created');assert.deepEqual(created!.media,{materialId:null,title:null,matchSource:null},'no automatic match');
   const current=async()=>(await sql<{id:string;revision:string}>`SELECT mm.id::text AS id,mm.updated_at::text AS revision FROM crm_message_media mm JOIN crm_inbound_messages i ON i.id=mm.inbound_message_id WHERE i.external_id=${x}`.execute(db)).rows[0]!;
   let media=await current();
   // Permission: a seller who does not own the business cannot change it; no row is touched.
