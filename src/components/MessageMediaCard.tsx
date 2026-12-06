@@ -2,6 +2,7 @@ import {useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {FileText} from 'lucide-react';
 import {toast} from 'sonner';
+import {CrmApiError} from '../helpers/apiClient';
 import {postMessageMediaMaterial,type MessageMediaView} from '../endpoints/messageMediaMaterial.schema';
 import {salesMaterialFileUrl} from '../endpoints/salesMaterials.schema';
 import {Button} from './Button';
@@ -20,18 +21,22 @@ export const canOpenMaterial=({media,admin}:{media:MessageMediaView;admin:boolea
  * stays open with the choice so the seller can retry. The server checks write access again.
  */
 export function MessageMediaCard({media,admin,accountId,canWrite}:{media:MessageMediaView|null|undefined;admin:boolean;accountId:string;canWrite:boolean}){
- const qc=useQueryClient(),lock=useRef(false),[picking,setPicking]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const qc=useQueryClient(),lock=useRef(false),[picking,setPicking]=useState(false),[busy,setBusy]=useState(false),[removing,setRemoving]=useState(false),[error,setError]=useState('');
  if(!media||media.kind==='audio')return null;
  const material=media.material;
  if(!material&&!canWrite)return null;
  async function change(materialId:string|null){
-  if(lock.current||!media)return;lock.current=true;setBusy(true);setError('');
+  if(lock.current||!media)return;lock.current=true;setBusy(true);setRemoving(materialId===null);setError('');
+  const refresh=()=>Promise.all([qc.invalidateQueries({queryKey:['business-timeline',accountId]}),qc.invalidateQueries({queryKey:['inbox','thread',accountId]})]);
   try{
    await postMessageMediaMaterial({mediaId:media.id,materialId,revision:media.revision});
    setPicking(false);toast.success(materialId?'Material del mensaje guardado.':'Se quitó el material del mensaje.');
-   await Promise.all([qc.invalidateQueries({queryKey:['business-timeline',accountId]}),qc.invalidateQueries({queryKey:['inbox','thread',accountId]})]);
-  }catch(e){setError((e instanceof Error?e.message:'No se pudo guardar el material.')+' Podés reintentar.');}
-  finally{lock.current=false;setBusy(false);}
+   await refresh();
+  }catch(e){
+   // A stale revision never succeeds on retry: reload what feeds the card (the picker stays open) so the next attempt carries the fresh one.
+   if(e instanceof CrmApiError&&(e.status===409||e.code==='MEDIA_CHANGED'))await refresh().catch(()=>undefined);
+   setError((e instanceof Error?e.message:'No se pudo guardar el material.')+' Podés reintentar.');
+  }finally{lock.current=false;setBusy(false);}
  }
  const pick=(picked:PickedSalesMaterial)=>void change(picked.id);
  return <div className={styles.card} data-testid="message-media-card">
@@ -40,7 +45,7 @@ export function MessageMediaCard({media,admin,accountId,canWrite}:{media:Message
   <span className={styles.actions}>
    {canOpenMaterial({media,admin})&&<a href={salesMaterialFileUrl({versionId:material!.versionId!})} target="_blank" rel="noopener noreferrer">Abrir material</a>}
    {canWrite&&<Button size="sm" variant="outline" disabled={busy} disabledReason={BUSY} onClick={()=>{setError('');setPicking(true);}}>{material?'Cambiar material':'Elegir material'}</Button>}
-   {canWrite&&material&&<Button size="sm" variant="ghost" disabled={busy} disabledReason={BUSY} onClick={()=>void change(null)}>{busy?'Guardando…':'Quitar'}</Button>}
+   {canWrite&&material&&<Button size="sm" variant="ghost" disabled={busy} disabledReason={BUSY} onClick={()=>void change(null)}>{busy&&removing?'Guardando…':'Quitar'}</Button>}
   </span>
   {error&&!picking&&<p role="alert" className={styles.error}>{error}</p>}
   {canWrite&&<SalesMaterialPicker opened={picking} onClose={()=>{if(!busy)setPicking(false);}} onPick={pick} busy={busy} title={material?'Cambiar el material del mensaje':'Elegir el material del mensaje'} includedIds={material?[material.id]:[]} context={{accountId}}/>}

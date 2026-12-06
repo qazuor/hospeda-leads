@@ -4,6 +4,7 @@ import {MantineProvider} from '@mantine/core';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import type {ReactElement} from 'react';
 import {MessageMediaCard} from './MessageMediaCard';
+import {CrmApiError} from '../helpers/apiClient';
 import type {MessageMediaView} from '../endpoints/messageMediaMaterial.schema';
 
 const api=vi.hoisted(()=>({post:vi.fn(),success:vi.fn()}));
@@ -13,8 +14,9 @@ vi.mock('../endpoints/messageMediaMaterial.schema',async importOriginal=>({...aw
 vi.mock('./SalesMaterialPicker',()=>({SalesMaterialPicker:({opened,onPick,busy}:{opened:boolean;onPick:(m:{id:string;title:string})=>void;busy:boolean})=>opened?<div role="dialog"><button disabled={busy} onClick={()=>onPick({id:'m-2',title:'Otro'})}>pick Otro</button></div>:null}));
 const media=(over:Partial<MessageMediaView>={}):MessageMediaView=>({id:'a',kind:'image',fileName:null,durationSeconds:null,transcribed:false,hasCopy:false,matchSource:'dhash',revision:'r1',material:{id:'m',title:'Flyer 2027',kind:'deliverable',archived:false,versionId:'v-1'},...over});
 const unlinked=()=>media({material:null,matchSource:null});
-const show=(ui:ReactElement)=>render(<MantineProvider><QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider></MantineProvider>);
-beforeEach(()=>{window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener:vi.fn(),removeEventListener:vi.fn(),addListener:vi.fn(),removeListener:vi.fn()}))});
+let client=new QueryClient();
+const show=(ui:ReactElement)=>render(<MantineProvider><QueryClientProvider client={client}>{ui}</QueryClientProvider></MantineProvider>);
+beforeEach(()=>{client=new QueryClient();window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,addEventListener:vi.fn(),removeEventListener:vi.fn(),addListener:vi.fn(),removeListener:vi.fn()}))});
 afterEach(()=>{cleanup();vi.clearAllMocks()});
 describe('MessageMediaCard',()=>{
  it('shows the material title and an «Abrir material» link to the existing file route',()=>{
@@ -64,5 +66,25 @@ describe('MessageMediaCard',()=>{
   show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
   fireEvent.click(screen.getByRole('button',{name:'Quitar'}));
   await waitFor(()=>expect(api.post).toHaveBeenCalledWith({mediaId:'a',materialId:null,revision:'r1'}));
+ });
+ it('on a 409 reloads the queries that feed the card and keeps the picker open for the retry',async()=>{
+  const spy=vi.spyOn(client,'invalidateQueries').mockResolvedValue();
+  api.post.mockRejectedValueOnce(new CrmApiError('Este mensaje cambió mientras lo mirabas.',409,{code:'MEDIA_CHANGED'}));
+  show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
+  fireEvent.click(screen.getByRole('button',{name:'Cambiar material'}));fireEvent.click(screen.getByRole('button',{name:'pick Otro'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('Podés reintentar.');
+  expect(spy).toHaveBeenCalledWith({queryKey:['business-timeline','7']});expect(spy).toHaveBeenCalledWith({queryKey:['inbox','thread','7']});
+  expect(screen.getByRole('dialog')).toBeTruthy();
+ });
+ it('does not reload anything after a plain failure, and «Guardando…» shows only on the pressed «Quitar»',async()=>{
+  const spy=vi.spyOn(client,'invalidateQueries').mockResolvedValue();
+  let done:(v:unknown)=>void=()=>{};api.post.mockReturnValueOnce(new Promise(r=>{done=r}));
+  show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
+  fireEvent.click(screen.getByRole('button',{name:'Cambiar material'}));fireEvent.click(screen.getByRole('button',{name:'pick Otro'}));
+  expect(screen.queryByText('Guardando…')).toBeNull();expect(screen.getByRole('button',{name:'Quitar'})).toBeTruthy();
+  done({revision:'r2',material:null});await waitFor(()=>expect(api.success).toHaveBeenCalled());spy.mockClear();
+  api.post.mockRejectedValueOnce(new Error('boom'));cleanup();
+  show(<MessageMediaCard media={media()} admin={false} accountId="7" canWrite/>);
+  fireEvent.click(screen.getByRole('button',{name:'Quitar'}));await screen.findByRole('alert');expect(spy).not.toHaveBeenCalled();
  });
 });
