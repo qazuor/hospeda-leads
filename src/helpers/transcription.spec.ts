@@ -58,4 +58,11 @@ describe('transcribeAudio',()=>{
   await transcribeAudio({...base,fetchImpl:async()=>new Response('E'.repeat(5000),{status:500})});
   const logged=JSON.stringify(spy.mock.calls);expect(logged).toContain('openai_transcription_error');expect(logged.length).toBeLessThan(600);expect(logged).not.toContain(KEY);
  });
+ it('logs only the type and code of an OpenAI error, never its message (a 401 echoes part of the key)',async()=>{
+  const spy=vi.spyOn(console,'error').mockImplementation(()=>{});
+  const body={error:{message:'Incorrect API key provided: sk-proj-****wxyz. You can find your API key at https://platform.openai.com.',type:'invalid_request_error',param:null,code:'invalid_api_key'}};
+  await transcribeAudio({...base,fetchImpl:async()=>json(body,401)});
+  expect(spy).toHaveBeenCalledWith('openai_transcription_error',{status:401,type:'invalid_request_error',code:'invalid_api_key'});
+  expect(JSON.stringify(spy.mock.calls)).not.toContain('wxyz');
+ });
 });

@@ -24,10 +24,13 @@ export function transcriptionConfig(source:Record<string,string|undefined>=proce
 
 const responseSchema=z.object({text:z.string()});
 const isAbort=(error:unknown)=>error instanceof Error&&(error.name==='TimeoutError'||error.name==='AbortError');
-/** Provider error bodies are logged truncated; they never contain the key or the audio. */
+const providerErrorSchema=z.object({error:z.object({type:z.string().nullish(),code:z.string().nullish()}).passthrough()}).passthrough();
+const short=(value:string|null|undefined)=>value?value.slice(0,LOG_BODY_MAX):null;
+/** Logs only the status and OpenAI's error `type`/`code`. The free-text message is never logged: a 401 echoes part of the key in it. */
 async function logProviderError(status:number,response:Response):Promise<void>{
- let body='';try{body=(await response.text()).slice(0,LOG_BODY_MAX);}catch{}
- console.error('openai_transcription_error',{status,body});
+ let type:string|null=null,code:string|null=null;
+ try{const parsed=providerErrorSchema.safeParse(await response.json());if(parsed.success){type=short(parsed.data.error.type);code=short(parsed.data.error.code);}}catch{}
+ console.error('openai_transcription_error',{status,type,code});
 }
 
 /** Transcribes one audio clip with OpenAI. Returns a typed result; never throws for provider errors. `baseUrl` and `timeoutMs` exist for tests. */

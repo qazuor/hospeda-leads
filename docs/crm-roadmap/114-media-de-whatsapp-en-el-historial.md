@@ -378,12 +378,13 @@ Contra un CRM local (base desechable, bucket R2 `hospeda-crm-dev`, clave real de
 - Nota de voz sin reproducir: «[audio m:ss]» con el aviso «Reproducí el audio en WhatsApp para transcribirlo». ✅
 - Imagen suelta enviada: miniatura y «Se guardará una copia» en la vista previa; 4 copias JPEG (~200 kB) subidas a R2; miniatura y vista grande en la ficha. ✅
 - Sticker: «[sticker]». ✅
+- Álbum recibido (23 fotos, segunda pasada): «[álbum: 23 fotos]», recibido, por el lado de la grilla; sin media. JPEG mandadas como archivo: «[documento: N.jpeg]», sin copia (solo se copian las fotos). ✅
 - Errores encontrados y arreglados en #426:
   - El álbum se descartaba. Su fila tiene `data-id="album-…"`, sin cola ni `msg-container`, y `data-testid=image-album` y el aria-label están en la fila misma, no adentro. Con la dirección arreglada, además se habría tratado como imagen.
   - Los audios, documentos y álbumes tomaban la fecha de hoy. Ahora toman la del mensaje vecino.
   Tras el arreglo: «[álbum: 9 fotos]», enviado, sin copia, con fecha correcta. ✅
 - Observado, sin arreglar:
-  - Un mensaje borrado («Eliminaste este mensaje») aparece en la vista previa y el servidor lo rechaza por vacío. Ya pasaba antes de la spec.
+  - Un mensaje borrado («Eliminaste este mensaje») aparecía en la vista previa y el servidor lo rechazaba por vacío. Ya pasaba antes de la spec; arreglado después: el script ya no ofrece filas sin texto ni media.
   - Los mensajes ya registrados quedan en la caché local del script (`hospeda-userscript-external-ids`) y la vista previa los esconde.
   - WhatsApp no dibuja las filas lejanas, así que solo se leen los mensajes cercanos a lo visible.
 
