@@ -1,5 +1,5 @@
 import { normalizePhone, parseCode } from "./parse";
-import { mediaDetails, mediaKindOf, placeholderText, type MediaInfo } from "./mediaDetails";
+import { QUOTED, mediaDetails, mediaKindOf, placeholderText, type MediaInfo } from "./mediaDetails";
 
 export type ChatMessage = { externalId: string; direction: "in" | "out"; text: string; sentAt: string | null; author: string | null; media?: import("./api").Media; mediaInfo?: MediaInfo };
 export function outboundDeliveryState(row:Element):"pending"|"failed"|"sent" { if(row.querySelector("[data-icon*='error'], [data-testid='msg-error']"))return "failed";if(row.querySelector("[data-icon='msg-time']"))return "pending";return "sent"; }
@@ -75,8 +75,10 @@ function copyable(row: HTMLElement): HTMLElement { return row.matches("[data-pre
 
 /** WhatsApp draws emoji as `<img alt="😀">`, which `innerText` drops: read their `alt` so an emoji-only message keeps its text. */
 function textWithEmoji(node: HTMLElement): string {
-  if (!node.querySelector("img[alt]")) return node.innerText || node.textContent || "";
+  if (!node.querySelector("img[alt], br")) return node.innerText || node.textContent || "";
   const copy = node.cloneNode(true) as HTMLElement;
+  // `textContent` drops `<br>` (innerText does not): keep the line break.
+  copy.querySelectorAll("br").forEach(br => br.replaceWith(document.createTextNode("\n")));
   copy.querySelectorAll("img[alt]").forEach(img => img.replaceWith(document.createTextNode(img.getAttribute("alt") || "")));
   return copy.textContent || "";
 }
@@ -84,13 +86,13 @@ function textWithEmoji(node: HTMLElement): string {
 function textOf(row: HTMLElement): string {
   // Only the message's own selectable text: `span[dir]` also matched the bubble time, and a quoted reply carries the original's text.
   const caption=row.querySelector<HTMLElement>("[data-testid='document-caption selectable-text']");
-  const nodes = [...(caption?[caption]:copyable(row).querySelectorAll<HTMLElement>("[data-testid='selectable-text'], .selectable-text"))].filter(node => !node.closest("[data-testid^='quoted'], [aria-label*='citado' i]"));
+  const nodes = [...(caption?[caption]:copyable(row).querySelectorAll<HTMLElement>("[data-testid='selectable-text'], .selectable-text"))].filter(node => !node.closest(QUOTED));
   const outer = nodes.filter(node => !nodes.some(other => other !== node && other.contains(node)));
   const parts = [...new Set(outer.map(node => textWithEmoji(node).trim()).filter(Boolean))];
   if (parts.length) return parts.join(" ").trim();
   const placeholder = placeholderText(row);
   if (placeholder) return placeholder;
-  return row.querySelector("[data-testid*='location'], [data-testid*='map']") ? "[ubicación]" : "";
+  return [...row.querySelectorAll("[data-testid*='location'], [data-testid*='map']")].some(node => !node.closest(QUOTED)) ? "[ubicación]" : "";
 }
 
 /** Parses `[14:05, 23/10/2026] Name: ` and the 12-hour variant `[2:05 p. m., 23/10/26] Name: ` as local time. Day comes before month. */

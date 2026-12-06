@@ -4,12 +4,19 @@ import type { Media } from "./api";
 /** Spec 114 §6.4: what the script reads from a media bubble and sends as `mediaInfo` (§7.1). */
 export type MediaInfo = { fileName?: string; durationSeconds?: number; dhash?: string; materialId?: string };
 
+/** A quoted reply carries a copy of the original's media: nothing inside it describes this message. */
+export const QUOTED = "[data-testid^='quoted'], [aria-label*='citado' i]";
+const LOCATION = "[data-testid*='location'], [data-testid*='map']";
+/** Elements of the bubble itself matching `selector`, never those inside a quoted block. */
+const own = (row: Element, selector: string): Element[] => [...row.querySelectorAll(selector)].filter(node => !node.closest(QUOTED));
+const hasOwn = (row: Element, selector: string): boolean => own(row, selector).length > 0;
+
 const STICKER = "[data-testid*='sticker']", ALBUM = "[data-testid='image-album']";
 // Emoji inside text and link previews are images too: only a bubble's own picture counts.
 const NOT_PICTURE = ".selectable-text, [data-testid='selectable-text'], [data-testid*='sticker'], [data-testid*='link-preview'], [data-testid^='quoted'], [aria-label*='citado' i]";
 
-export const isAlbum = (row: Element): boolean => !!row.querySelector(ALBUM);
-export const isSticker = (row: Element): boolean => !!row.querySelector(STICKER);
+export const isAlbum = (row: Element): boolean => hasOwn(row, ALBUM);
+export const isSticker = (row: Element): boolean => hasOwn(row, STICKER);
 
 /** An inline `data:` icon (emoji are 20px GIFs) is not a picture of the chat. */
 function tinyInline(img: HTMLImageElement): boolean {
@@ -21,18 +28,19 @@ const bubblePictures = (row: Element): HTMLImageElement[] => [...row.querySelect
 /** The kind of file the bubble carries. Albums (decision D7), stickers and emoji are not media. */
 export function mediaKindOf(row: Element): Media {
   if (isAlbum(row) || isSticker(row)) return null;
-  if (row.querySelector("[data-testid*='document'], [data-icon^='document-']")) return "document";
-  if (row.querySelector("[data-testid*='audio'], [data-testid*='ptt'], audio")) return "audio";
-  if (row.querySelector("[data-testid*='video'], video")) return "video";
-  if (row.querySelector("[data-testid*='image'], [data-testid='media-url-provider']") || bubblePictures(row).some(img => img.src.startsWith("blob:"))) return "image";
+  if (hasOwn(row, "[data-testid*='document'], [data-icon^='document-']")) return "document";
+  if (hasOwn(row, "[data-testid*='audio'], [data-testid*='ptt'], audio")) return "audio";
+  if (hasOwn(row, "[data-testid*='video'], video")) return "video";
+  if (hasOwn(row, LOCATION)) return null;
+  if (hasOwn(row, "[data-testid*='image'], [data-testid='media-url-provider']") || bubblePictures(row).some(img => img.src.startsWith("blob:"))) return "image";
   return null;
 }
 
 /** File name of a document bubble: the card's title (`Ver "name.pdf"`), else its plain name span. Never the size or the pages. */
 export function documentName(row: Element): string | null {
-  const thumb = row.querySelector("[data-testid='document-thumb']"), title = thumb?.getAttribute("title")?.match(/["“](.+)["”]\s*$/)?.[1]?.trim();
+  const thumb = own(row, "[data-testid='document-thumb']")[0], title = thumb?.getAttribute("title")?.match(/["“](.+)["”]\s*$/)?.[1]?.trim();
   if (title) return title.slice(0, 300);
-  const details = row.querySelector("[data-testid='document-thumb-details']") ?? thumb;
+  const details = own(row, "[data-testid='document-thumb-details']")[0] ?? thumb;
   const span = [...(details?.querySelectorAll("span") ?? [])].find(node => !node.children.length && !node.closest("[title], [data-testid='type']") && !node.hasAttribute("data-icon") && !!node.textContent?.trim());
   return span?.textContent?.trim().slice(0, 300) || null;
 }
@@ -40,12 +48,12 @@ export function documentName(row: Element): string | null {
 const clock = (text: string): number | null => { const match = text.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/); return match ? Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null; };
 /** Length of a voice note in seconds: the player's slider max, else an `m:ss` text inside the audio body (never the message time). */
 export function audioSeconds(row: Element): number | null {
-  const max = Number(row.querySelector("[role='slider']")?.getAttribute("aria-valuemax"));
+  const max = Number(own(row, "[role='slider']")[0]?.getAttribute("aria-valuemax"));
   if (Number.isFinite(max) && max > 0) return Math.round(max);
-  const body = row.querySelector("[data-testid*='audio'], [data-testid*='ptt']"), times: number[] = [];
+  const body = own(row, "[data-testid*='audio'], [data-testid*='ptt']")[0], times: number[] = [];
   const walker = document.createTreeWalker(body ?? row, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!(node.parentElement?.closest("[data-testid='msg-meta']"))) { const value = clock(node.textContent || ""); if (value !== null) times.push(value); } }
-  const legacy = clock(row.querySelector("[data-duration]")?.getAttribute("data-duration") || "");
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!(node.parentElement?.closest("[data-testid='msg-meta'], " + QUOTED))) { const value = clock(node.textContent || ""); if (value !== null) times.push(value); } }
+  const legacy = clock(own(row, "[data-duration]")[0]?.getAttribute("data-duration") || "");
   return times.length ? Math.max(...times) : legacy;
 }
 /** `94` → `1:34`. */
@@ -53,9 +61,9 @@ export const formatDuration = (seconds: number): string => `${Math.floor(seconds
 
 /** Photos in an album: the count in the grid's label, else the visible cells (the last one carries the «+N» overflow, so it is not counted twice). */
 export function albumCount(row: Element): number | null {
-  const label = row.querySelector(ALBUM)?.getAttribute("aria-label")?.match(/(\d+)(?!.*\d)/)?.[1];
+  const label = own(row, ALBUM)[0]?.getAttribute("aria-label")?.match(/(\d+)(?!.*\d)/)?.[1];
   if (label) return Number(label);
-  const cells = row.querySelectorAll("[data-testid='media-album-grid-cell']").length, overflow = row.querySelector("[data-testid='media-album-overflow-count-container']");
+  const cells = own(row, "[data-testid='media-album-grid-cell']").length, overflow = own(row, "[data-testid='media-album-overflow-count-container']")[0];
   if (!cells) return null;
   const extra = Number(overflow?.textContent?.match(/\d+/)?.[0] ?? 0);
   return extra ? cells - (overflow?.closest("[data-testid='media-album-grid-cell']") ? 1 : 0) + extra : cells;

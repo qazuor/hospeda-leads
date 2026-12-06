@@ -81,3 +81,32 @@ describe("image dHash", () => {
   });
   it("formats durations", () => { expect([formatDuration(94), formatDuration(5), formatDuration(600)]).toEqual(["1:34", "0:05", "10:00"]); });
 });
+
+describe("quoted replies and locations", () => {
+  const quoted = (inner: string) => `<div data-testid="quoted-message" aria-label="Mensaje citado">${inner}</div>`;
+  const reply = (inner: string) => bubble(`${quoted(inner)}<span data-testid="selectable-text" class="selectable-text copyable-text">Gracias</span>`);
+  it("ignores an image, a PDF and a voice note inside a quoted block", () => {
+    for (const inner of [`<div data-testid="image-thumb"><div data-testid="media-url-provider"></div><img src="blob:q" width="200"></div>`, PDF, SLIDER]) {
+      const row = rowOf(reply(inner));
+      expect([mediaKindOf(row), mediaDetails(row), placeholderText(row)]).toEqual([null, undefined, null]);
+      const result = readChat(document);
+      expect(result.ok && [result.messages[0]!.text, result.messages[0]!.media]).toEqual(["Gracias", undefined]);
+    }
+  });
+  it("does not read the name, duration or album count of a quoted file for the bubble's own media", () => {
+    const row = rowOf(bubble(`${quoted(PDF + SLIDER + ALBUM)}${PDF.replace(/Hospeda_para_vendedores/g, "Propio")}`));
+    expect([mediaKindOf(row), documentName(row), audioSeconds(row), albumCount(row)]).toEqual(["document", "Propio.pdf", null, null]);
+  });
+  it("does not treat a location bubble with a map picture as an image", () => {
+    const row = rowOf(bubble(`<div data-testid="location-message"><img src="blob:map" width="300"></div>`));
+    expect([mediaKindOf(row), placeholderText(row)]).toEqual([null, null]);
+  });
+});
+describe("line breaks", () => {
+  it("keeps a <br> next to an emoji image", () => {
+    rowOf(bubble(`<span data-testid="selectable-text" class="selectable-text copyable-text">Hola ${EMOJI}<br>Chau</span>`));
+    const result = readChat(document);
+    expect(result.ok && result.messages[0]!.text).toBe("Hola 😀\nChau");
+  });
+});
+
