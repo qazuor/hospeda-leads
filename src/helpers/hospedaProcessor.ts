@@ -12,8 +12,12 @@ import {HOSPEDA_PERSONAL_DATA_TYPES,hospedaVerticals,isPseudonymisedData,parseHo
  * Spec 113 §Recepción de eventos (phase 1a): processes stored Hospeda events into the projections (`hospeda_users`, `hospeda_listings`,
  * `hospeda_clients`, `hospeda_payments`). One processor at a time (`pg_advisory_xact_lock`), one transaction per event, in seq order.
  * A failing event records `process_error` (a processed one may keep a readable `process_note` of what phase 1b skipped), retries with backoff and blocks only the later events of its subject (user + vertical);
- * after `HOSPEDA_MAX_ATTEMPTS` it stays failed until an admin reprocesses or skips it. Projections follow occurred_at and the natural
- * key of each fact, never the arrival order, so a late or historical event never overwrites newer state.
+ * after `HOSPEDA_MAX_ATTEMPTS` it stays failed until an admin reprocesses or skips it. A historical (backfill) event waits only for earlier
+ * historical events of its subject (and for a pending live `account.closed`): the backfill numbers it after live events that may be
+ * waiting for it, such as the refund of a pre-capture credit, so waiting for them would deadlock. If a historical event does depend on a
+ * stuck live one, it retries like any other. A new credit gives fresh attempts to the events of its subject waiting for it.
+ * Projections follow occurred_at and the natural key of each fact, never the arrival order, so a late or historical event never
+ * overwrites newer state.
  * Links, tasks and business transitions (phase 1b) run in `afterProjection`.
  */
 
@@ -207,10 +211,14 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
   }
   case 'payment.credited':{
    const d=event.data,client=clientOf(row);
-   await trx.insertInto('hospedaPayments').values({creditId:d.creditId,...client,paymentId:d.paymentId,manualPaymentId:d.manualPaymentId,source:d.source,subscriptionId:d.subscriptionId,
+   const inserted=await trx.insertInto('hospedaPayments').values({creditId:d.creditId,...client,paymentId:d.paymentId,manualPaymentId:d.manualPaymentId,source:d.source,subscriptionId:d.subscriptionId,
     chainId:d.chainId,subscriptionClass:d.subscriptionClass,sequence:d.sequence,kind:d.kind,periodStart:d.periodStart,periodEnd:d.periodEnd,creditedAt:d.creditedAt,
     ...(d.plan?planColumns(d.plan):{}),addonInstanceId:d.addonInstanceId,chargedAmountMinor:d.chargedAmountMinor,currency:d.currency,historical:row.historical})
-    .onConflict(oc=>oc.column('creditId').doNothing()).execute();
+    .onConflict(oc=>oc.column('creditId').doNothing()).returning('creditId').executeTakeFirst();
+   // Events of this subject that waited for the credit (a backfilled one arrives after them) get fresh attempts, even if they gave up.
+   if(inserted)await sql`UPDATE hospeda_events SET attempts=0,next_attempt_at=NULL WHERE processed_at IS NULL AND data->>'creditId'=${d.creditId}
+     AND type IN ('payment.released','payment.refunded','payment.chargeback_reversed')
+     AND subject_user_id IS NOT DISTINCT FROM ${row.subjectUserId} AND subject_vertical IS NOT DISTINCT FROM ${row.subjectVertical}`.execute(trx);
    await refreshFirstPayment(trx,client);
    return;
   }
@@ -331,13 +339,17 @@ export async function storeHospedaEvent({envelope,via}:{envelope:HospedaEnvelope
 /** Error text stored in `process_error`: the message only (Zod lists paths and expectations, not values), truncated. */
 const errorText=(error:unknown):string=>(error instanceof Error?error.message:'Error desconocido').slice(0,1000);
 
-/** Next event that may run now: unprocessed, not waiting for a retry, not failed for good, and no earlier unprocessed event of its subject. */
+/**
+ * Next event that may run now: unprocessed, not waiting for a retry, not failed for good, and no earlier unprocessed event of its subject
+ * that it must wait for. A live event waits for every earlier one; a historical event only for earlier historical ones and for a live
+ * `account.closed` (so backfilled personal data is never projected for a closed account).
+ */
 async function nextEvent(trx:Trx):Promise<StoredHospedaEvent|undefined> {
  const result=await sql<StoredHospedaEvent>`SELECT e.event_id,e.seq::text AS seq,e.type,e.version,e.occurred_at,e.historical,e.subject_user_id,e.subject_vertical,e.data,e.attempts
   FROM hospeda_events e
   WHERE e.processed_at IS NULL AND e.attempts<${HOSPEDA_MAX_ATTEMPTS} AND (e.next_attempt_at IS NULL OR e.next_attempt_at<=now())
-   AND NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical=e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL)
-   AND (e.subject_vertical IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical IS NULL AND p.seq<e.seq AND p.processed_at IS NULL))
+   AND NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical=e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL AND (p.historical OR NOT e.historical OR p.type='account.closed'))
+   AND (e.subject_vertical IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical IS NULL AND p.seq<e.seq AND p.processed_at IS NULL AND (p.historical OR NOT e.historical OR p.type='account.closed')))
    AND (e.subject_user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id IS NULL AND p.subject_vertical IS NOT DISTINCT FROM e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL))
   ORDER BY e.seq LIMIT 1`.execute(trx);
  return result.rows[0];

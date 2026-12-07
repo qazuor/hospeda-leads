@@ -231,6 +231,42 @@ try{
  assert.equal((await payment(credit2)).refundedAmountMinor,'500000','two partial refunds of the same payment add up');
  assert.equal((await payment(credit2)).releasedAt,null);
  expectStatus(await reprocess({eventId:refundA.id}),409,'a processed refund is never applied twice');
+ // Regression (staging backfill smoke): a live refund and release of a pre-capture credit arrive first and wait for it; the backfill then sends
+ // the credit as historical with a HIGHER seq. The historical credit must not queue behind the stuck live events of its subject (deadlock),
+ // and it gives them fresh attempts even when the refund had already given up.
+ const q=uid('u-precap'),creditQ=uid('credit-precap');
+ const liveRefund=envelope({type:'payment.refunded',userId:q,occurredAt:'2027-02-01T00:00:00.000Z',data:{...sampleData['payment.refunded'],creditId:creditQ,refundId:uid('refund-precap'),amountMinor:300000}});
+ const liveRelease=envelope({type:'payment.released',userId:q,occurredAt:'2027-02-01T00:00:01.000Z',data:{...sampleData['payment.released'],creditId:creditQ,releasedAt:'2027-02-01T00:00:01.000Z'}});
+ await deliver(liveRefund,liveRelease);
+ assert.ok(!(await eventRow(liveRefund.id)).processedAt&&!(await eventRow(liveRelease.id)).processedAt,'refund and release of a missing credit wait');
+ await db.updateTable('hospedaEvents').set({attempts:HOSPEDA_MAX_ATTEMPTS,nextAttemptAt:null}).where('eventId','=',liveRefund.id).execute();
+ const historicalCredit={...envelope({type:'payment.credited',userId:q,occurredAt:'2027-01-01T12:00:00.000Z',naturalKey:`payment.credited:${creditQ}`,
+  data:{...sampleData['payment.credited'],creditId:creditQ,creditedAt:'2027-01-01T12:00:00.000Z',periodStart:'2027-01-01T12:00:00.000Z'}}),historical:true};
+ await deliver(historicalCredit);
+ assert.ok((await eventRow(historicalCredit.id)).processedAt,'a historical credit does not wait behind stuck live events of its subject');
+ assert.ok((await eventRow(liveRefund.id)).processedAt&&(await eventRow(liveRelease.id)).processedAt,'the credit unblocks the refund (even after it gave up) and the release');
+ assert.deepEqual([(await payment(creditQ)).refundedAmountMinor,(await payment(creditQ)).releasedAt?.toISOString()],['300000','2027-02-01T00:00:01.000Z']);
+ // A live event still waits for an earlier historical one of its subject.
+ const r=uid('u-histfirst'),creditR=uid('credit-histfirst');
+ const stuckHistorical={...envelope({type:'payment.credited',userId:r,naturalKey:`payment.credited:${creditR}`,data:{...sampleData['payment.credited'],creditId:creditR}}),historical:true};
+ const liveAfter=envelope({type:'trial.started',userId:r});
+ for(const event of [stuckHistorical,liveAfter])await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'});
+ await db.updateTable('hospedaEvents').set({attempts:1,processError:'simulated failure',nextAttemptAt:sql`now()+interval '1 hour'`}).where('eventId','=',stuckHistorical.id).execute();
+ await kickHospedaProcessor();
+ assert.equal((await eventRow(liveAfter.id)).processedAt,null,'a live event waits for an earlier historical event of its subject');
+ await db.updateTable('hospedaEvents').set({nextAttemptAt:null}).where('eventId','=',stuckHistorical.id).execute();
+ await kickHospedaProcessor();
+ assert.ok((await eventRow(liveAfter.id)).processedAt);
+ // A pending live account.closed keeps blocking historical user events: backfilled personal data is never projected for a closed account.
+ const closingUser=uid('u-closing-hist');
+ const closing=envelope({type:'account.closed',userId:closingUser});
+ const backfilledUser={...envelope({type:'user.created',userId:closingUser,data:{...sampleData['user.created'],userId:closingUser}}),historical:true};
+ for(const event of [closing,backfilledUser])await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'});
+ await db.updateTable('hospedaEvents').set({attempts:HOSPEDA_MAX_ATTEMPTS,processError:'simulated failure'}).where('eventId','=',closing.id).execute();
+ await kickHospedaProcessor();
+ assert.equal((await eventRow(backfilledUser.id)).processedAt,null,'a historical user event waits behind a pending live account.closed');
+ assert.equal(await db.selectFrom('hospedaUsers').select('userId').where('userId','=',closingUser).executeTakeFirst(),undefined);
+ await db.updateTable('hospedaEvents').set({processedAt:sql`now()`,skippedAt:sql`now()`,skipReason:'test cleanup'}).where('eventId','in',[closing.id,backfilledUser.id]).execute();
 
  // --- account.closed pseudonymises users, listings, link candidates, cancellation reasons and raw personal events ---
  const z=uid('u-closed'),listingId=uid('listing');
