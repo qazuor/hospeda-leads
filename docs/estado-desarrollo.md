@@ -1,3 +1,11 @@
+## Promoción #436 — 07/12/2026
+
+`staging` → `main` con #436 (merge `16316553`), pedido por el propietario. Entró #432 (sucesiones), #433 (docs), #434 (test) y #435 (eventos históricos sin deadlock). Sin migraciones: producción ya estaba en la 086.
+
+- Respaldo previo en el VPS: `~/backups/hospeda-crm/promote-435-pre-20261207-1504.dump` (`pg_restore -l` lo lee entero, 80 tablas con datos; sin restauración de prueba).
+- Coolify redesplegó solo: contenedor con la imagen `16316553`, healthy, `/_api/health/ready` 200, log sin migraciones nuevas. Verificado por el agente en el VPS (solo lectura).
+- La integración con Hospeda sigue apagada en producción (sin variables `HOSPEDA_*`).
+
 ## Spec 113 — smoke de la carga histórica de Hospeda y deadlock del procesador — 07/12/2026
 
 Smoke con el CRM local (Postgres descartable) contra Hospeda staging (`a9f09ff80f`, con el PR 5 de Hospeda: carga histórica, outbox, retención), con una key rotada del cliente `crm` que Hospeda borró al terminar. Carga histórica corrida por Hospeda (run `82bd3ac2`).
