@@ -61,7 +61,8 @@ Para quien trabaja desde el celular, registrar la comunicación a mano es el ún
 - **Escritorio:** 16:9, 1920 × 1080. **Celular:** 9:16, con el marco y las medidas del dispositivo de referencia de los videos de Hospeda (Galaxy S24 Ultra, ver `marketing/videos/REGLAS.md` en el repo de Hospeda).
 - **Portada** de cada video con el título, el número de capítulo y Hospedín. **Hospedín aparece solo en la portada**, no dentro del video.
 - **Sin voz en off:** textos explicativos en pantalla y música de fondo.
-- Resaltado de cada click, botón y campo a medida que se usa. Zoom y paneo donde ayuden a leer, con movimientos suaves (ease senoidal, sin tirones). Las cargas de página se cortan.
+- Resaltado de cada click, botón y campo a medida que se usa, con un dedo que viaja hasta cada toque. Una sola cámara continua que encuadra el bloque que se explica, con movimientos suaves. Los cambios de página se funden.
+- Las reglas de detalle, validadas con el piloto del video 10, están en `videos/REGLAS.md`. Los guiones, en `videos/guiones/`.
 - Audio normalizado a -14 LUFS, igual que en los videos de Hospeda.
 
 ### Estilo de los textos
@@ -72,7 +73,8 @@ Tienen que ser como los del video anterior a la spec 111 (worktree `hospeda-crm-
 - Los nombres de la interfaz van entre «», tal cual aparecen en pantalla.
 - Cada cartel explica la consecuencia y avisa de las trampas: «Recién al tocar «Enviar email» sale el correo.», «Ojo: …».
 - Un cartel por vez, entre 2,6 y 4,2 segundos según el largo. La acción espera a que se termine de leer.
-- El cartel es una barra oscura redondeada abajo, y sube arriba cuando la acción ocurre en la parte de abajo de la pantalla. Arriba va una píldora con el capítulo. Se ve un cursor con una onda en cada click y un anillo naranja que resalta el control, con el resto de la pantalla atenuado.
+- El cartel es una barra oscura redondeada y grande, encima de la pantalla y pegada a la acción. Va abajo, y sube arriba cuando lo que nombra está en la parte de abajo: nunca lo tapa. Arriba va una píldora con el capítulo. Un dedo viaja hasta cada toque, deja una onda y un anillo naranja resalta el control.
+- Antes de ir a otra página, un cartel dice para qué. Después de guardar, el cartel se oculta y otro cuenta el resultado.
 
 ## Cómo se produce
 
@@ -111,12 +113,7 @@ El 05/11/2026 se armó un grabador en el worktree `hospeda-crm-seller-video` (ra
 2. **Ganancias.** La pestaña «Mis ganancias» se ve siempre. Lo único que la activa es `HOSPEDA_EARNINGS_START_DATE`, que en producción no está cargada. Decisión: el video 15 se graba ya y se publica cuando se active.
 3. **Fechas.** Ver «Fechas» en «Cómo se produce».
 
-## Pendientes antes de los guiones
+## Decisiones de los guiones
 
-- La secuencia del estado «Nuevo» en la historia: si Sofía tiene que verificar los datos de El Ceibo antes de que el script guarde sus envíos.
-
-Para que valide el propietario:
-
-1. La portada: una propuesta visual con Hospedín y el título.
-2. La música: si se reutiliza la sintetizada para Hospeda o se genera una propia.
-3. Un guion de muestra, para validar el tono antes de escribir los 16.
+- **Estado «Nuevo»:** en el video 7, Sofía manda el primer WhatsApp con el modelo «Verificación del negocio», el único que se puede mandar desde el CRM mientras el negocio está en «Nuevo». En el video 9, el script vincula ese envío preparado y, al registrar «Hablamos», El Ceibo pasa a «Contactado». En el recorrido de celular, el paso de «Nuevo» a «Contactado» se ve en el video 10, con un «Hablamos» registrado a mano.
+- **Piloto validado (07/12/2026):** el video 10 validó el tono de los carteles, la portada y el montaje. La música es provisoria: la sintetizada para Hospeda.

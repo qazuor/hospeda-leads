@@ -6,7 +6,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
-- **Videos de capacitación para vendedores:** plan acordado el 07/12 en [`plan-videos-vendedores.md`](plan-videos-vendedores.md). Los tres puntos técnicos se verificaron el 07/12. Antes de escribir los guiones, falta definir la secuencia del estado «Nuevo» en la historia y conseguir las tres validaciones del propietario de su sección «Pendientes».
+- **Videos de capacitación para vendedores:** plan en [`plan-videos-vendedores.md`](plan-videos-vendedores.md). El pipeline vive en `videos/`, con las reglas validadas en `videos/REGLAS.md`. El piloto del video 10 quedó aprobado el 07/12. Los guiones de los 16 videos están en `videos/guiones/`. Antes de grabar el resto: decidir dónde va la instalación del script en el recorrido de escritorio (sin script, el CRM queda bloqueado en la computadora), el orden de confirmar la venta y vincular Hospeda en el video 13, y confirmar las etiquetas sin verificar de `videos/guiones/README.md`.
 - **Spec 114 (media de WhatsApp en el historial), cerrada el 06/12; seguimientos:**
   - (a) `OPENAI_API_KEY` cargada y desplegada con #429: confirmar el tope de gasto en OpenAI y la primera transcripción real en producción.
   - (b) Fase 4 en producción. Sin política de retención para las copias completadas; un mensaje borrado deja su objeto en R2 (hoy solo pasa con Instagram sin vincular).
