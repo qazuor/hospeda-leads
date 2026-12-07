@@ -51,7 +51,7 @@ Administración queda fuera de la serie: no es para vendedores.
 
 Son los mismos videos en distinto orden:
 
-- **Escritorio, con script:** del 1 al 16.
+- **Escritorio, con script:** 1 → 8 → 2 → 3 → 4 → 5 → 6 → 7 → 9 → 10 → … → 16. La instalación del script va segunda porque, sin el script, el CRM queda bloqueado en la computadora desde el primer ingreso.
 - **Celular, sin script:** 1M → 2M → 10 → 11M → 3 → 4 → 5 → 6 → 7 → 12 → 13 → 14 → 15 → 16. No incluye el 8 ni el 9.
 
 Para quien trabaja desde el celular, registrar la comunicación a mano es el único camino. Por eso el 10 va tercero en ese recorrido.
