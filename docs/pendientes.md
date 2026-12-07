@@ -17,7 +17,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
   - (b) ~~Smoke con eventos de Hospeda staging.~~ Hecho el 06/12 con el CRM local contra Hospeda staging (ver `estado-desarrollo.md`). Sin diferencias de contrato; el arreglo de sucesiones que salió del smoke (#432) está en `staging` y falta promoverlo a `main`. No se probaron con datos reales: push firmado (staging no tiene `webhookUrl`), reintegros, contracargos y «Para decidir».
   - (c) ~~Promover a `main`.~~ Hecho el 06/12 con #428 (migraciones 079–083), apagada.
   - (d) Bloqueado hasta que Hospeda publique la integración en producción (hoy `/api/v1/integrations/*` responde 404 en `api.hospeda.com.ar`) y cree el cliente `crm` allí. Después, en Coolify: `HOSPEDA_INTEGRATION_ENABLED=1`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_API_URL` y `HOSPEDA_EARNINGS_START_DATE`, que es la fecha del deploy (P2).
-  - (e) Carga histórica: probada contra Hospeda staging el 07/12 (ver `estado-desarrollo.md`); el arreglo del deadlock (`fix/hospeda-historical-unblock`) falta promoverlo a `main`. En producción, la carga histórica es imprescindible (sin ella los usuarios anteriores a la captura no tienen `user.created` ni listings). Falta la vinculación del backlog con el propietario (fase 3 de la spec).
+  - (e) Carga histórica: probada contra Hospeda staging el 07/12 (ver `estado-desarrollo.md`); el arreglo del deadlock (#435) está en `main` desde el 07/12 (#436). En producción, la carga histórica es imprescindible (sin ella los usuarios anteriores a la captura no tienen `user.created` ni listings). Falta la vinculación del backlog con el propietario (fase 3 de la spec).
   - (f) `/closeIssue 113`.
 
   Queda fuera:
