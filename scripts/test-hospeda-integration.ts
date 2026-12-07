@@ -154,6 +154,64 @@ try{
  const sub=await client(s);
  assert.deepEqual([sub?.chainId,sub?.subscriptionId,sub?.subscriptionStatus,sub?.planSlug,sub?.monthlyListAmountMinor,sub?.cycleMonths],['chain-s','sub-s2','PAST_DUE','professional','2500000',1],'complement status never touches the client');
 
+ // --- Successions (Hospeda: the current subscription is the root, or the toSubscriptionId of the last plan_changed by seq) ---
+ const subCreated=(userId:string,subscriptionId:string,chainId:string,status:string,occurredAt:string)=>envelope({type:'subscription.created',userId,occurredAt,data:{...sampleData['subscription.created'],subscriptionId,chainId,status}});
+ const subMoved=(userId:string,subscriptionId:string,chainId:string,from:string|null,to:string,occurredAt:string)=>envelope({type:'subscription.status_changed',userId,occurredAt,data:{subscriptionId,chainId,from,to,cancellationReason:null,serviceEndsAt:null}});
+ const subSucceeded=(userId:string,chainId:string,fromSubscriptionId:string,toSubscriptionId:string,occurredAt:string)=>envelope({type:'subscription.plan_changed',userId,occurredAt,data:{...sampleData['subscription.plan_changed'],chainId,fromSubscriptionId,toSubscriptionId,direction:'cycle_change',effectiveAt:occurredAt}});
+ const subState=async(userId:string)=>{const c=await client(userId);return [c?.subscriptionId,c?.subscriptionStatus];};
+ // Live cycle change seen on Hospeda staging: the successor is created and activated, then the old one is cancelled, then plan_changed.
+ const sc=uid('u-cycle');
+ await deliver(subCreated(sc,'old-c','old-c','PENDING_AUTHORIZATION','2027-01-01T00:00:00.000Z'),subMoved(sc,'old-c','old-c','PENDING_AUTHORIZATION','ACTIVE','2027-01-01T00:05:00.000Z'),
+  subCreated(sc,'new-c','old-c','PENDING_AUTHORIZATION','2027-01-01T00:10:00.000Z'));
+ assert.deepEqual(await subState(sc),['old-c','ACTIVE'],'a pending successor is not current: the client keeps the old subscription');
+ await deliver(subMoved(sc,'new-c','old-c','PENDING_AUTHORIZATION','ACTIVE','2027-01-01T00:15:00.000Z'));
+ assert.deepEqual(await subState(sc),['old-c','ACTIVE'],'the successor status before plan_changed does not touch the client');
+ await deliver(subMoved(sc,'old-c','old-c','ACTIVE','CANCELLED','2027-01-01T01:00:00.000Z'));
+ assert.deepEqual(await subState(sc),['old-c','ACTIVE'],'the old subscription ending while its successor lives does not mark the client lost');
+ await deliver(subSucceeded(sc,'old-c','old-c','new-c','2027-01-01T01:00:00.100Z'));
+ assert.deepEqual(await subState(sc),['new-c','ACTIVE'],'plan_changed makes the successor current with its last known state, not the cancelled old one');
+ await deliver(subMoved(sc,'new-c','old-c','ACTIVE','PAST_DUE','2027-01-02T00:00:00.000Z'));
+ assert.deepEqual(await subState(sc),['new-c','PAST_DUE'],'after the succession the successor drives the client status');
+ // Abandoned checkout: the successor ends ABANDONED, no plan_changed, the old subscription stays alive.
+ const sa=uid('u-abandon');
+ await deliver(subCreated(sa,'old-a','old-a','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sa,'try-a','old-a','PENDING_AUTHORIZATION','2027-01-03T00:00:00.000Z'),
+  subMoved(sa,'try-a','old-a','PENDING_AUTHORIZATION','ABANDONED','2027-01-04T00:00:00.000Z'));
+ assert.deepEqual(await subState(sa),['old-a','ACTIVE'],'an abandoned successor never changes the client');
+ await deliver(subMoved(sa,'old-a','old-a','ACTIVE','PAUSED','2027-01-05T00:00:00.000Z'));
+ assert.deepEqual(await subState(sa),['old-a','PAUSED'],'after an abandoned checkout the old subscription still drives the client');
+ // Retries: the first attempt is ABANDONED before the second one is created; the second succeeds. Root id differs from the chain id here,
+ // like in the other fixtures, and the successor carries a service end date.
+ const sr=uid('u-retry');
+ await deliver(subCreated(sr,'sub-r','chain-r','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sr,'try-r1','chain-r','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z'),
+  subMoved(sr,'try-r1','chain-r','PENDING_AUTHORIZATION','ABANDONED','2027-01-03T00:00:00.000Z'),subCreated(sr,'try-r2','chain-r','PENDING_AUTHORIZATION','2027-01-03T00:00:01.000Z'),
+  envelope({type:'subscription.status_changed',userId:sr,occurredAt:'2027-01-04T00:00:00.000Z',data:{subscriptionId:'try-r2',chainId:'chain-r',from:'PENDING_AUTHORIZATION',to:'ACTIVE',cancellationReason:null,serviceEndsAt:'2027-02-04T00:00:00.000Z'}}),
+  subMoved(sr,'sub-r','chain-r','ACTIVE','CANCELLED','2027-01-04T00:00:01.000Z'),subSucceeded(sr,'chain-r','sub-r','try-r2','2027-01-04T00:00:01.000Z'));
+ assert.deepEqual(await subState(sr),['try-r2','ACTIVE'],'a retried checkout ends on the attempt that succeeded');
+ assert.equal((await client(sr))?.serviceEndsAt?.toISOString(),'2027-02-04T00:00:00.000Z','the adopted state keeps the successor service end');
+ await deliver(subMoved(sr,'try-r2','chain-r','ACTIVE','CANCELLED','2027-03-01T00:00:00.000Z'));
+ assert.deepEqual(await subState(sr),['try-r2','CANCELLED'],'once current, the successor ending is a real loss (the abandoned attempt is not a live successor)');
+ // The old subscription dies before the successor activates: plan_changed points at a successor that is still PENDING_AUTHORIZATION.
+ const sd=uid('u-died');
+ await deliver(subCreated(sd,'old-d','old-d','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sd,'new-d','old-d','PENDING_AUTHORIZATION','2027-01-03T00:00:00.000Z'),
+  subMoved(sd,'old-d','old-d','ACTIVE','CANCELLED','2027-01-05T00:00:00.000Z'),subSucceeded(sd,'old-d','old-d','new-d','2027-01-05T00:00:00.000Z'));
+ assert.deepEqual(await subState(sd),['new-d','PENDING_AUTHORIZATION'],'a plan_changed does not prove the successor is active');
+ // Backfill order: root created, successor created, both current-state status events, then plan_changed (effectiveAt earlier than the status events).
+ const sb=uid('u-backfill');
+ await deliver(subCreated(sb,'old-b','old-b','ACTIVE','2026-06-01T00:00:00.000Z'),subCreated(sb,'new-b','old-b','PENDING_AUTHORIZATION','2026-09-01T00:00:00.000Z'),
+  subMoved(sb,'old-b','old-b',null,'CANCELLED','2027-01-10T00:00:00.000Z'),subMoved(sb,'new-b','old-b',null,'ACTIVE','2027-01-10T00:00:00.000Z'),subSucceeded(sb,'old-b','old-b','new-b','2026-09-02T00:00:00.000Z'));
+ assert.deepEqual(await subState(sb),['new-b','ACTIVE'],'a backfilled succession ends on the successor current state');
+
+ // Succession closed before capture (R→S1), then a live one (S1→S2); the backfill later sends R, S1 and plan_changed R→S1 as historical with a
+ // higher seq but an older effectiveAt. The current subscription follows the most recent effectiveAt (the planOccurredAt guard), so it stays S2.
+ const sp=uid('u-precapture');
+ await deliver(subCreated(sp,'s2-p','root-p','PENDING_AUTHORIZATION','2027-01-10T00:00:00.000Z'),subMoved(sp,'s2-p','root-p','PENDING_AUTHORIZATION','ACTIVE','2027-01-10T00:05:00.000Z'),
+  subMoved(sp,'s1-p','root-p','ACTIVE','CANCELLED','2027-01-10T00:06:00.000Z'),subSucceeded(sp,'root-p','s1-p','s2-p','2027-01-10T00:06:00.000Z'));
+ assert.deepEqual(await subState(sp),['s2-p','ACTIVE'],'a live succession seen without its root ends on the successor');
+ const historical=(e:ReturnType<typeof envelope>)=>({...e,historical:true});
+ await deliver(historical(subCreated(sp,'root-p','root-p','CANCELLED','2026-01-01T00:00:00.000Z')),historical(subCreated(sp,'s1-p','root-p','CANCELLED','2026-06-01T00:00:00.000Z')),
+  historical(subSucceeded(sp,'root-p','root-p','s1-p','2026-06-02T00:00:00.000Z')));
+ assert.deepEqual(await subState(sp),['s2-p','ACTIVE'],'a backfilled older succession (higher seq, older effectiveAt) never moves the current subscription back');
+
  // --- Payments: credited, released, refunded (partial, twice) ---
  const p=uid('u-pay'),credit1=uid('credit-1'),credit2=uid('credit-2');
  const credited=(creditId:string,sequence:number,creditedAt:string)=>envelope({type:'payment.credited',userId:p,occurredAt:creditedAt,naturalKey:`payment.credited:${creditId}`,
@@ -173,6 +231,42 @@ try{
  assert.equal((await payment(credit2)).refundedAmountMinor,'500000','two partial refunds of the same payment add up');
  assert.equal((await payment(credit2)).releasedAt,null);
  expectStatus(await reprocess({eventId:refundA.id}),409,'a processed refund is never applied twice');
+ // Regression (staging backfill smoke): a live refund and release of a pre-capture credit arrive first and wait for it; the backfill then sends
+ // the credit as historical with a HIGHER seq. The historical credit must not queue behind the stuck live events of its subject (deadlock),
+ // and it gives them fresh attempts even when the refund had already given up.
+ const q=uid('u-precap'),creditQ=uid('credit-precap');
+ const liveRefund=envelope({type:'payment.refunded',userId:q,occurredAt:'2027-02-01T00:00:00.000Z',data:{...sampleData['payment.refunded'],creditId:creditQ,refundId:uid('refund-precap'),amountMinor:300000}});
+ const liveRelease=envelope({type:'payment.released',userId:q,occurredAt:'2027-02-01T00:00:01.000Z',data:{...sampleData['payment.released'],creditId:creditQ,releasedAt:'2027-02-01T00:00:01.000Z'}});
+ await deliver(liveRefund,liveRelease);
+ assert.ok(!(await eventRow(liveRefund.id)).processedAt&&!(await eventRow(liveRelease.id)).processedAt,'refund and release of a missing credit wait');
+ await db.updateTable('hospedaEvents').set({attempts:HOSPEDA_MAX_ATTEMPTS,nextAttemptAt:null}).where('eventId','=',liveRefund.id).execute();
+ const historicalCredit={...envelope({type:'payment.credited',userId:q,occurredAt:'2027-01-01T12:00:00.000Z',naturalKey:`payment.credited:${creditQ}`,
+  data:{...sampleData['payment.credited'],creditId:creditQ,creditedAt:'2027-01-01T12:00:00.000Z',periodStart:'2027-01-01T12:00:00.000Z'}}),historical:true};
+ await deliver(historicalCredit);
+ assert.ok((await eventRow(historicalCredit.id)).processedAt,'a historical credit does not wait behind stuck live events of its subject');
+ assert.ok((await eventRow(liveRefund.id)).processedAt&&(await eventRow(liveRelease.id)).processedAt,'the credit unblocks the refund (even after it gave up) and the release');
+ assert.deepEqual([(await payment(creditQ)).refundedAmountMinor,(await payment(creditQ)).releasedAt?.toISOString()],['300000','2027-02-01T00:00:01.000Z']);
+ // A live event still waits for an earlier historical one of its subject.
+ const r=uid('u-histfirst'),creditR=uid('credit-histfirst');
+ const stuckHistorical={...envelope({type:'payment.credited',userId:r,naturalKey:`payment.credited:${creditR}`,data:{...sampleData['payment.credited'],creditId:creditR}}),historical:true};
+ const liveAfter=envelope({type:'trial.started',userId:r});
+ for(const event of [stuckHistorical,liveAfter])await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'});
+ await db.updateTable('hospedaEvents').set({attempts:1,processError:'simulated failure',nextAttemptAt:sql`now()+interval '1 hour'`}).where('eventId','=',stuckHistorical.id).execute();
+ await kickHospedaProcessor();
+ assert.equal((await eventRow(liveAfter.id)).processedAt,null,'a live event waits for an earlier historical event of its subject');
+ await db.updateTable('hospedaEvents').set({nextAttemptAt:null}).where('eventId','=',stuckHistorical.id).execute();
+ await kickHospedaProcessor();
+ assert.ok((await eventRow(liveAfter.id)).processedAt);
+ // A pending live account.closed keeps blocking historical user events: backfilled personal data is never projected for a closed account.
+ const closingUser=uid('u-closing-hist');
+ const closing=envelope({type:'account.closed',userId:closingUser});
+ const backfilledUser={...envelope({type:'user.created',userId:closingUser,data:{...sampleData['user.created'],userId:closingUser}}),historical:true};
+ for(const event of [closing,backfilledUser])await storeHospedaEvent({envelope:hospedaEnvelopeSchema.parse(event),via:'push'});
+ await db.updateTable('hospedaEvents').set({attempts:HOSPEDA_MAX_ATTEMPTS,processError:'simulated failure'}).where('eventId','=',closing.id).execute();
+ await kickHospedaProcessor();
+ assert.equal((await eventRow(backfilledUser.id)).processedAt,null,'a historical user event waits behind a pending live account.closed');
+ assert.equal(await db.selectFrom('hospedaUsers').select('userId').where('userId','=',closingUser).executeTakeFirst(),undefined);
+ await db.updateTable('hospedaEvents').set({processedAt:sql`now()`,skippedAt:sql`now()`,skipReason:'test cleanup'}).where('eventId','in',[closing.id,backfilledUser.id]).execute();
 
  // --- account.closed pseudonymises users, listings, link candidates, cancellation reasons and raw personal events ---
  const z=uid('u-closed'),listingId=uid('listing');

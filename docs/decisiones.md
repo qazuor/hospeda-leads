@@ -579,3 +579,11 @@ Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-w
 - **D7.** Un álbum (varias fotos con un solo `data-id`) se registra como «[álbum: N fotos]», sin material, huella ni copia. Stickers y emoji dentro del texto no son imagen.
 - La vista previa calcula la coincidencia en el navegador con el mismo `pickMaterial` del servidor (el listado de materiales trae nombre de archivo y dHash); el script solo manda `materialId` cuando el vendedor eligió a mano.
 - Límites: 60 transcripciones por hora y 2 en curso por usuario; 120 copias por hora, 2 en curso por usuario y 6 en total. La fila se reserva antes de llamar al proveedor o a R2.
+
+## Eventos históricos de Hospeda no esperan a eventos en vivo trabados — spec 113, 07/12/2026
+
+- El procesador sigue en orden estricto por sujeto para los eventos en vivo. Un evento histórico (carga histórica) solo espera a históricos anteriores de su sujeto y a un `account.closed` en vivo pendiente (para no proyectar datos personales de una cuenta cerrada).
+- Motivo: Hospeda numera la carga histórica con seq nuevos, después de los eventos en vivo que pueden estar esperándola (un reintegro de un crédito anterior a la captura). Esperarlos era un deadlock.
+- Un `payment.credited` nuevo reinicia los intentos de los `payment.released`, `payment.refunded` y `payment.chargeback_reversed` pendientes de su sujeto con ese `creditId`, aunque se hubieran rendido. Para dejar un evento sin aplicar a propósito, el camino es «saltear», no dejarlo vencido.
+- Propietario: opción 1, 07/12/2026.
+

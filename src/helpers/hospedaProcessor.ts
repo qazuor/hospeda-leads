@@ -2,6 +2,7 @@ import {sql,type Kysely,type Transaction,type Updateable} from 'kysely';
 import {db} from './db';
 import type {DB,HospedaClients} from './schema';
 import {hospedaLinkHook} from './hospedaLinking';
+import {SUBSCRIPTION_LOST_STATUSES} from './hospedaLinkRules';
 import {reconcileAfterHospedaEvent,sweepReimputationGrace} from './earningsLedger';
 import {localDay} from './workDates';
 import {requestHospedaCatalogRefresh,runRequestedCatalogRefresh} from './hospedaCatalog';
@@ -11,8 +12,12 @@ import {HOSPEDA_PERSONAL_DATA_TYPES,hospedaVerticals,isPseudonymisedData,parseHo
  * Spec 113 §Recepción de eventos (phase 1a): processes stored Hospeda events into the projections (`hospeda_users`, `hospeda_listings`,
  * `hospeda_clients`, `hospeda_payments`). One processor at a time (`pg_advisory_xact_lock`), one transaction per event, in seq order.
  * A failing event records `process_error` (a processed one may keep a readable `process_note` of what phase 1b skipped), retries with backoff and blocks only the later events of its subject (user + vertical);
- * after `HOSPEDA_MAX_ATTEMPTS` it stays failed until an admin reprocesses or skips it. Projections follow occurred_at and the natural
- * key of each fact, never the arrival order, so a late or historical event never overwrites newer state.
+ * after `HOSPEDA_MAX_ATTEMPTS` it stays failed until an admin reprocesses or skips it. A historical (backfill) event waits only for earlier
+ * historical events of its subject (and for a pending live `account.closed`): the backfill numbers it after live events that may be
+ * waiting for it, such as the refund of a pre-capture credit, so waiting for them would deadlock. If a historical event does depend on a
+ * stuck live one, it retries like any other. A new credit gives fresh attempts to the events of its subject waiting for it.
+ * Projections follow occurred_at and the natural key of each fact, never the arrival order, so a late or historical event never
+ * overwrites newer state.
  * Links, tasks and business transitions (phase 1b) run in `afterProjection`.
  */
 
@@ -61,11 +66,49 @@ const guardColumn:Readonly<Record<ClientGuard,string>>={trialOccurredAt:'trial_o
 type ClientValues=Omit<Updateable<HospedaClients>,'userId'|'vertical'|ClientGuard|'createdAt'|'updatedAt'>;
 
 /** Creates or updates one group of client columns, unless that group was already written by a newer event (`guard`). */
+/** Statuses of a successor that is still on its way to replace the current subscription. */
+const LIVE_SUCCESSOR_STATUSES=['PENDING_AUTHORIZATION','ACTIVE'] as const;
+
 async function upsertClient(trx:Trx,{userId,vertical,values,guard,occurredAt}:{userId:string;vertical:string;values:ClientValues;guard:ClientGuard;occurredAt:Date}):Promise<void> {
  const stamped={...values,[guard]:occurredAt};
  await trx.insertInto('hospedaClients').values({userId,vertical,...stamped}).onConflict(oc=>oc.columns(['userId','vertical'])
   .doUpdateSet({...stamped,updatedAt:sql`now()`})
   .where(sql<boolean>`hospeda_clients.${sql.raw(guardColumn[guard])} IS NULL OR hospeda_clients.${sql.raw(guardColumn[guard])}<=${occurredAt}`)).execute();
+}
+
+/**
+ * Copies a successor's last known state (its `subscription.created` or latest `subscription.status_changed` before `beforeSeq`, by seq) onto
+ * the client when a `plan_changed` makes it current. Its status events arrived while it was not current, so they only live in the event log.
+ * No known state (or no readable status) → the status stays as it was. The payment method comes from the successor's `subscription.created`.
+ */
+/**
+ * True when the chain has a successor of `subscriptionId` that is still alive: a PRINCIPAL subscription created after it (by seq) and before
+ * `beforeSeq`, whose last known status is PENDING_AUTHORIZATION or ACTIVE. An allowlist on purpose: an unknown status never holds a loss.
+ * Hospeda closes the succession (plan_changed) in the same transaction as the old subscription's end, so a hold is never left open.
+ */
+async function hasLiveSuccessor(trx:Trx,{userId,chainId,subscriptionId,beforeSeq}:{userId:string;chainId:string;subscriptionId:string;beforeSeq:string}):Promise<boolean> {
+ const live=sql.join(LIVE_SUCCESSOR_STATUSES.map(s=>sql`${s}`));
+ const row=(await sql<{one:number}>`SELECT 1 AS one FROM hospeda_events c WHERE c.subject_user_id=${userId} AND c.type='subscription.created' AND c.data->>'class'='PRINCIPAL'
+   AND c.data->>'chainId'=${chainId} AND c.data->>'subscriptionId'<>${subscriptionId} AND c.seq<${beforeSeq}::bigint
+   AND c.seq>coalesce((SELECT max(o.seq) FROM hospeda_events o WHERE o.subject_user_id=${userId} AND o.type='subscription.created' AND o.data->>'subscriptionId'=${subscriptionId}
+     AND o.data->>'chainId'=${chainId} AND o.seq<${beforeSeq}::bigint),0)
+   AND coalesce((SELECT s.data->>'to' FROM hospeda_events s WHERE s.subject_user_id=${userId} AND s.type='subscription.status_changed' AND s.seq<${beforeSeq}::bigint
+     AND s.data->>'subscriptionId'=c.data->>'subscriptionId' AND s.data->>'chainId'=${chainId} ORDER BY s.seq DESC LIMIT 1),c.data->>'status') IN (${live}) LIMIT 1`.execute(trx)).rows[0];
+ return !!row;
+}
+
+async function adoptSubscriptionState(trx:Trx,{userId,vertical,chainId,subscriptionId,beforeSeq}:{userId:string;vertical:string;chainId:string;subscriptionId:string;beforeSeq:string|number}):Promise<void> {
+ const last=(await sql<{type:string;data:Record<string,unknown>;occurredAt:Date}>`SELECT type,data,occurred_at FROM hospeda_events
+   WHERE subject_user_id=${userId} AND type IN ('subscription.created','subscription.status_changed') AND data->>'subscriptionId'=${subscriptionId}
+     AND data->>'chainId'=${chainId} AND seq<${String(beforeSeq)}::bigint ORDER BY seq DESC LIMIT 1`.execute(trx)).rows[0];
+ const created=last?.type==='subscription.created',text=(v:unknown)=>typeof v==='string'?v:null,status=last?text(created?last.data.status:last.data.to):null;
+ if(!last||!status)return;
+ const origin=created?last:(await sql<{data:Record<string,unknown>}>`SELECT data FROM hospeda_events WHERE subject_user_id=${userId} AND type='subscription.created'
+   AND data->>'subscriptionId'=${subscriptionId} AND data->>'chainId'=${chainId} AND seq<${String(beforeSeq)}::bigint ORDER BY seq DESC LIMIT 1`.execute(trx)).rows[0];
+ const paymentMethod=text(origin?.data.paymentMethod);
+ await sql`UPDATE hospeda_clients SET subscription_status=${status},payment_method=coalesce(${paymentMethod},payment_method),cancellation_reason=${created?null:text(last.data.cancellationReason)},
+   service_ends_at=${created?null:text(last.data.serviceEndsAt)}::timestamptz,subscription_occurred_at=${last.occurredAt},updated_at=now()
+   WHERE user_id=${userId} AND vertical=${vertical} AND chain_id=${chainId} AND subscription_id=${subscriptionId}`.execute(trx);
 }
 
 /** first_payment_at = earliest non-released PRINCIPAL period credit (recomputed, so order and releases never leave it stale). */
@@ -130,32 +173,52 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
    const d=event.data;
    if(d.class!=='PRINCIPAL')return;// Complements are decided in phase 2 («¿Lo provocó el vendedor?»); the event stays stored.
    const client=clientOf(row);
+   // A successor (same chain, another subscription already current) is never current when created: it becomes current only through the
+   // `subscription.plan_changed` that points at it. Until then the old subscription keeps the client's status, plan and id.
+   const current=await trx.selectFrom('hospedaClients').select(['subscriptionId']).where('userId','=',client.userId).where('vertical','=',client.vertical)
+    .where('chainId','=',d.chainId).executeTakeFirst();
+   if(current?.subscriptionId&&current.subscriptionId!==d.subscriptionId)return;
    await upsertClient(trx,{...client,guard:'subscriptionOccurredAt',occurredAt,values:{subscriptionId:d.subscriptionId,chainId:d.chainId,subscriptionStatus:d.status,paymentMethod:d.paymentMethod,cancellationReason:null,serviceEndsAt:null}});
    if(d.plan)await upsertClient(trx,{...client,guard:'planOccurredAt',occurredAt,values:planColumns(d.plan)});
    return;
   }
   case 'subscription.status_changed':{
-   // Only the client's current PRINCIPAL chain: a complement chain never touches the client's subscription status.
+   // Only the client's current subscription of its PRINCIPAL chain: a complement chain, a pending / abandoned / declined successor or the
+   // old subscription after a succession never touch the client's status (Hospeda: the current one is the root, or the
+   // `toSubscriptionId` of the last `plan_changed` by seq). The state of a successor is read back from its events when it becomes current.
    const d=event.data,{userId,vertical}=clientOf(row),closed=await isClosedUser(trx,userId);
    if(closed)await pseudonymiseOwnEvent(trx,row);// The cancellation reason is free text.
-   await sql`UPDATE hospeda_clients SET subscription_id=${d.subscriptionId},subscription_status=${d.to},cancellation_reason=${closed?null:d.cancellationReason},service_ends_at=${d.serviceEndsAt},
+   // The old subscription ends while its successor is alive (normal succession: successor ACTIVE → old CANCELLED → plan_changed, or the old
+   // one dying first): the client is not lost, so its status is held until the plan_changed adopts the successor. Otherwise the live
+   // transitions would read a transient CANCELLED and move an unpaid business back.
+   if(SUBSCRIPTION_LOST_STATUSES.includes(d.to)&&await hasLiveSuccessor(trx,{userId,chainId:d.chainId,subscriptionId:d.subscriptionId,beforeSeq:row.seq}))return;
+   await sql`UPDATE hospeda_clients SET subscription_status=${d.to},cancellation_reason=${closed?null:d.cancellationReason},service_ends_at=${d.serviceEndsAt},
      subscription_occurred_at=${occurredAt},updated_at=now()
-     WHERE user_id=${userId} AND vertical=${vertical} AND chain_id=${d.chainId} AND (subscription_occurred_at IS NULL OR subscription_occurred_at<=${occurredAt})`.execute(trx);
+     WHERE user_id=${userId} AND vertical=${vertical} AND chain_id=${d.chainId} AND subscription_id=${d.subscriptionId}
+       AND (subscription_occurred_at IS NULL OR subscription_occurred_at<=${occurredAt})`.execute(trx);
    return;
   }
   case 'subscription.plan_changed':{
    const d=event.data,{userId,vertical}=clientOf(row);
-   await trx.updateTable('hospedaClients').set({...planColumns(d.to),subscriptionId:d.toSubscriptionId,planOccurredAt:occurredAt,updatedAt:sql`now()`})
+   const before=await trx.selectFrom('hospedaClients').select(['subscriptionId']).where('userId','=',userId).where('vertical','=',vertical).where('chainId','=',d.chainId).executeTakeFirst();
+   const moved=await trx.updateTable('hospedaClients').set({...planColumns(d.to),subscriptionId:d.toSubscriptionId,planOccurredAt:occurredAt,updatedAt:sql`now()`})
     .where('userId','=',userId).where('vertical','=',vertical).where('chainId','=',d.chainId)
-    .where(eb=>eb.or([eb('planOccurredAt','is',null),eb('planOccurredAt','<=',occurredAt)])).execute();
+    .where(eb=>eb.or([eb('planOccurredAt','is',null),eb('planOccurredAt','<=',occurredAt)])).executeTakeFirst();
+   // A succession makes the successor current: the client takes its last known state (it may still be PENDING_AUTHORIZATION when the old
+   // subscription died first). A same-subscription change (deferred downgrade, migration) keeps the status as it is.
+   if(Number(moved.numUpdatedRows)>0&&before&&before.subscriptionId!==d.toSubscriptionId)await adoptSubscriptionState(trx,{userId,vertical,chainId:d.chainId,subscriptionId:d.toSubscriptionId,beforeSeq:row.seq});
    return;
   }
   case 'payment.credited':{
    const d=event.data,client=clientOf(row);
-   await trx.insertInto('hospedaPayments').values({creditId:d.creditId,...client,paymentId:d.paymentId,manualPaymentId:d.manualPaymentId,source:d.source,subscriptionId:d.subscriptionId,
+   const inserted=await trx.insertInto('hospedaPayments').values({creditId:d.creditId,...client,paymentId:d.paymentId,manualPaymentId:d.manualPaymentId,source:d.source,subscriptionId:d.subscriptionId,
     chainId:d.chainId,subscriptionClass:d.subscriptionClass,sequence:d.sequence,kind:d.kind,periodStart:d.periodStart,periodEnd:d.periodEnd,creditedAt:d.creditedAt,
     ...(d.plan?planColumns(d.plan):{}),addonInstanceId:d.addonInstanceId,chargedAmountMinor:d.chargedAmountMinor,currency:d.currency,historical:row.historical})
-    .onConflict(oc=>oc.column('creditId').doNothing()).execute();
+    .onConflict(oc=>oc.column('creditId').doNothing()).returning('creditId').executeTakeFirst();
+   // Events of this subject that waited for the credit (a backfilled one arrives after them) get fresh attempts, even if they gave up.
+   if(inserted)await sql`UPDATE hospeda_events SET attempts=0,next_attempt_at=NULL WHERE processed_at IS NULL AND data->>'creditId'=${d.creditId}
+     AND type IN ('payment.released','payment.refunded','payment.chargeback_reversed')
+     AND subject_user_id IS NOT DISTINCT FROM ${row.subjectUserId} AND subject_vertical IS NOT DISTINCT FROM ${row.subjectVertical}`.execute(trx);
    await refreshFirstPayment(trx,client);
    return;
   }
@@ -276,13 +339,17 @@ export async function storeHospedaEvent({envelope,via}:{envelope:HospedaEnvelope
 /** Error text stored in `process_error`: the message only (Zod lists paths and expectations, not values), truncated. */
 const errorText=(error:unknown):string=>(error instanceof Error?error.message:'Error desconocido').slice(0,1000);
 
-/** Next event that may run now: unprocessed, not waiting for a retry, not failed for good, and no earlier unprocessed event of its subject. */
+/**
+ * Next event that may run now: unprocessed, not waiting for a retry, not failed for good, and no earlier unprocessed event of its subject
+ * that it must wait for. A live event waits for every earlier one; a historical event only for earlier historical ones and for a live
+ * `account.closed` (so backfilled personal data is never projected for a closed account).
+ */
 async function nextEvent(trx:Trx):Promise<StoredHospedaEvent|undefined> {
  const result=await sql<StoredHospedaEvent>`SELECT e.event_id,e.seq::text AS seq,e.type,e.version,e.occurred_at,e.historical,e.subject_user_id,e.subject_vertical,e.data,e.attempts
   FROM hospeda_events e
   WHERE e.processed_at IS NULL AND e.attempts<${HOSPEDA_MAX_ATTEMPTS} AND (e.next_attempt_at IS NULL OR e.next_attempt_at<=now())
-   AND NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical=e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL)
-   AND (e.subject_vertical IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical IS NULL AND p.seq<e.seq AND p.processed_at IS NULL))
+   AND NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical=e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL AND (p.historical OR NOT e.historical OR p.type='account.closed'))
+   AND (e.subject_vertical IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id=e.subject_user_id AND p.subject_vertical IS NULL AND p.seq<e.seq AND p.processed_at IS NULL AND (p.historical OR NOT e.historical OR p.type='account.closed')))
    AND (e.subject_user_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM hospeda_events p WHERE p.subject_user_id IS NULL AND p.subject_vertical IS NOT DISTINCT FROM e.subject_vertical AND p.seq<e.seq AND p.processed_at IS NULL))
   ORDER BY e.seq LIMIT 1`.execute(trx);
  return result.rows[0];

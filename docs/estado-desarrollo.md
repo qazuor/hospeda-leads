@@ -1,3 +1,33 @@
+## Spec 113 — smoke de la carga histórica de Hospeda y deadlock del procesador — 07/12/2026
+
+Smoke con el CRM local (Postgres descartable) contra Hospeda staging (`a9f09ff80f`, con el PR 5 de Hospeda: carga histórica, outbox, retención), con una key rotada del cliente `crm` que Hospeda borró al terminar. Carga histórica corrida por Hospeda (run `82bd3ac2`).
+
+- Primera pasada (sin carga histórica): 24 eventos en vivo, 0 sobres inválidos, sucesiones en la suscripción correcta.
+- Segunda pasada (pull desde `lastSeq=24`): 441 eventos, 417 históricos nuevos con `historical=true` (88 `user.created`, 173 `listing.created`, 77 `subscription.created`, 43 `payment.credited`, 8 `plan_changed`, 15/12 trials, 1 `payment.released`), las 24 filas en vivo deduplicadas, 407 procesados. Sucesiones correctas; ganancias 0 (créditos anteriores a `HOSPEDA_EARNINGS_START_DATE`).
+- Hallazgo, arreglado en `fix/hospeda-historical-unblock`: un reintegro en vivo de un crédito anterior a la captura esperaba ese crédito, que la carga histórica manda con seq mayor; el procesador (orden estricto por sujeto) lo dejaba detrás del reintegro para siempre (deadlock; 12 eventos de un partner trabados). Ahora un evento histórico solo espera a históricos anteriores de su sujeto (y a un `account.closed` en vivo pendiente), y un crédito nuevo da intentos nuevos a los reintegros, liberaciones y reversiones de su sujeto que lo esperaban, aunque se hubieran rendido.
+- Validación: `test-hospeda-integration` (caso nuevo que falla sin el arreglo, más bordes: en vivo espera a histórico, `account.closed` pendiente frena históricos), `test-hospeda-linking`, `test-hospeda-earnings`, `test-hospeda-catalog-payouts`, unitarias de Hospeda, `tsc`, revisión con contexto fresco. Reprocesado sobre los eventos reales del smoke: 0 pendientes, reintegro y liberación aplicados.
+- Sin probar con datos reales: push firmado, contracargos y «Para decidir».
+
+## Spec 113 — smoke contra Hospeda staging y arreglo de sucesiones — 06/12/2026
+
+Smoke con el CRM local (Postgres descartable) contra `https://staging-api.hospeda.com.ar`, con el cliente `crm` de staging (sin `webhookUrl`, solo pull). La key se pasó al proceso sin imprimirla ni guardarla; Hospeda borró el archivo al terminar.
+
+- Feed: 14 eventos, todos validan contra `hospedaContract.ts`, sin campos extra. Paginación, 401 sin key o con key incorrecta, 400 con `limit>500` o `after<0`. Catálogo: 200 con ETag y 304 con `If-None-Match`.
+- Pipeline: pull, proceso (14/14, 0 errores), vínculos sugeridos y confirmados. Checkout de sandbox del propietario (alojamiento básico mensual, $18.000): al confirmar el vínculo se generó `payment1` de $9.000 para el vendedor.
+- Hallazgo, arreglado en #432 (en `staging`): una sucesión (cambio de ciclo, upgrade) conserva el `chainId`, y el CANCELLED de la suscripción vieja (o una sucesora pendiente o abandonada) pisaba al cliente. Ahora la suscripción actual es la raíz o el `toSubscriptionId` del último `plan_changed` por seq; el `plan_changed` adopta el último estado de la sucesora; la baja de la vieja con una sucesora más nueva viva (PENDING_AUTHORIZATION o ACTIVE) no marca al cliente como perdido. Semántica confirmada por Hospeda.
+- También #421: User-Agent fijo `HospedaCRM/1.0` para feed y catálogo (Hospeda está detrás de Cloudflare).
+- Validación de #432: `test-hospeda-integration` (casos nuevos que fallan sin el arreglo), `test-hospeda-linking`, `test-hospeda-earnings`, unitarias de processor y link rules, `tsc`, revisión con contexto fresco y CI verde.
+- Sin probar con datos reales: push firmado, reintegros, contracargos, «Para decidir» y carga histórica (llega con el PR 5 de Hospeda: emite `user.created`, listings y suscripciones existentes con `historical=true`, solo por feed).
+- Siguiente: promover #432 a `main` cuando lo pida el propietario; PR 5 de Hospeda; producción de Hospeda y cliente `crm` con `webhookUrl`; variables en Coolify y smoke del push.
+
+## Promoción #429 y cierre de la spec 114 — 06/12/2026
+
+`staging` → `main` con #429 (merge `40b7cb3c`), pedido por el propietario. Coolify redespliega solo. El despliegue no lo verificó el agente.
+
+- Entró: #427 (el script ya no ofrece mensajes borrados; el log de errores de OpenAI guarda solo `type` y `code`) y #430 (docs). Sin migraciones.
+- El propietario cargó `OPENAI_API_KEY` en Coolify antes de la promoción, así que la transcripción queda encendida con este despliegue.
+- Spec 114 cerrada. Segunda pasada de la prueba manual: álbum recibido de 23 fotos correcto (sección 13 de la spec). El server local y la base desechable de la prueba se apagaron y borraron. El bucket R2 `hospeda-crm-dev` y su token quedan para próximas pruebas.
+
 ## Promoción a producción #428 — 06/12/2026
 
 `staging` → `main` con #428 (merge `c82fd3b4`), pedido por el propietario. Coolify desplegó solo; el arranque aplicó las migraciones 079–086 y `/_api/health/ready` responde 200. Respaldo previo de la base en el VPS: `~/backups/hospeda-crm/pre-promote-428-20261206-1847.dump`.
@@ -16,7 +46,7 @@ En producción desde el 06/12/2026 (#419, promovido con #428). Pedido del propie
 
 ## Spec 114 — media de WhatsApp en el historial — 06/12/2026
 
-En producción desde el 06/12/2026 (promovida con #428, migraciones 084–086). La transcripción queda apagada hasta cargar `OPENAI_API_KEY` en Coolify. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
+Cerrada el 06/12/2026. En producción desde el 06/12/2026 (#428, migraciones 084–086; #427 con #429). Transcripción encendida con #429. Spec: `docs/crm-roadmap/114-media-de-whatsapp-en-el-historial.md` (decisiones D1–D7).
 
 - **#417:** spec.
 - **#418, fase 1 (datos):** migración 084 (`crm_message_media`, `crm_message_media_uploads`, `crm_message_transcriptions`, `crm_sales_material_versions.dhash`), dHash puro, selección automática `pickMaterial`, `mediaInfo` tolerante en el registro del script, anular un auto-registro borra su media, la fusión de negocios mueve la media. Suite `test:message-media` en CI.

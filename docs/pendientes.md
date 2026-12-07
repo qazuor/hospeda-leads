@@ -2,24 +2,22 @@
 
 Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono real que el buscador fijo no tape el header y que la fila de lista se lea bien. La búsqueda global sigue sin buscar en la nota interna.
 
-> Promoción `staging` → `main`: última el 06/12/2026 (#428: specs 113 y 114, atajos de la ficha, migraciones 079–086, con respaldo previo de la base). Antes, el 08/11/2026 (#370: spec 108 fase 1, MCP para ChatGPT de solo lectura, sin migraciones, con respaldo previo de la base). Antes, el 06/11/2026 (#364: specs 106 y 107, migraciones 064–066, con respaldo previo de la base y ensayo sobre una copia). Antes, el 05/11/2026 (#350: #344–#349, migraciones 060–063, script 1.8.6, con respaldo previo de la base). Antes, el 02/11/2026 (#334, script 1.8.1). Las anteriores fueron el 01/11/2026 (#330) y el 30/10/2026 (#288). El runbook sigue siendo el procedimiento reutilizable, en [`runbook-promocion-produccion.md`](runbook-promocion-produccion.md).
+> Promoción `staging` → `main`: última el 06/12/2026 (#429: #427 y docs, sin migraciones). Antes, el 06/12/2026 (#428: specs 113 y 114, atajos de la ficha, migraciones 079–086, con respaldo previo de la base). Antes, el 08/11/2026 (#370: spec 108 fase 1, MCP para ChatGPT de solo lectura, sin migraciones, con respaldo previo de la base). Antes, el 06/11/2026 (#364: specs 106 y 107, migraciones 064–066, con respaldo previo de la base y ensayo sobre una copia). Antes, el 05/11/2026 (#350: #344–#349, migraciones 060–063, script 1.8.6, con respaldo previo de la base). Antes, el 02/11/2026 (#334, script 1.8.1). Las anteriores fueron el 01/11/2026 (#330) y el 30/10/2026 (#288). El runbook sigue siendo el procedimiento reutilizable, en [`runbook-promocion-produccion.md`](runbook-promocion-produccion.md).
 
 # Pendientes y próximo trabajo
 
-- **Spec 114 (media de WhatsApp en el historial):**
-  - (a) Fase 3 en producción desde el 06/12 (#428), apagada: cargar `OPENAI_API_KEY` en Coolify (la key ya existe, la guarda el propietario), fijar un tope de gasto en OpenAI y redesplegar. Primera transcripción real en producción.
-  - (b) Fase 4 en `staging`. Sin política de retención para las copias completadas; un mensaje borrado deja su objeto en R2 (hoy solo pasa con Instagram sin vincular).
+- **Spec 114 (media de WhatsApp en el historial), cerrada el 06/12; seguimientos:**
+  - (a) `OPENAI_API_KEY` cargada y desplegada con #429: confirmar el tope de gasto en OpenAI y la primera transcripción real en producción.
+  - (b) Fase 4 en producción. Sin política de retención para las copias completadas; un mensaje borrado deja su objeto en R2 (hoy solo pasa con Instagram sin vincular).
   - (c) Script 2.1.0: prueba manual hecha el 06/12 contra un CRM local (resultado en la sección 13 de la spec; el álbum y las fechas se arreglaron en #426). Desplegado el 06/12 con #428: falta el smoke en producción.
-  - (g) Ajustar los umbrales del dHash (sección 6.2 de la spec) cuando haya imágenes reales de producción comparadas contra los materiales.
   - (d) Ajustar `DHASH_MAX_DISTANCE`/`DHASH_MIN_MARGIN` con imágenes reales tras «Calcular huellas».
   - (e) Seguimientos sin decidir: «Quitar» sobre una coincidencia automática (falta un valor «sin material» en el contrato), mostrar el material asociado tras registrar, materiales `social` en el selector de la tarjeta, el cambio manual en la línea de tiempo, álbumes con material (D7) y el atasco del backfill si 10 imágenes fallan siempre.
-  - (f) `/closeIssue 114` (o el equivalente) al terminar.
 - **Spec 113 (ganancias reales desde Hospeda), antes de usarla:**
-  - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`). Falta que Hospeda termine los PR 3 a 5 y pase la URL base de staging y los pasos para crear el cliente `crm`.
-  - (b) Smoke en `staging` con eventos de Hospeda staging: vínculo, transiciones, «Para decidir», «Mis ganancias», pagos y simulador con el catálogo real.
+  - (a) ~~Revisar la spec de Hospeda y un ejemplo de cada evento y del catálogo contra `src/helpers/hospedaContract.ts`.~~ Hecho el 05/12: los 18 ejemplos validan (ver `estado-desarrollo.md`).
+  - (b) ~~Smoke con eventos de Hospeda staging.~~ Hecho el 06/12 con el CRM local contra Hospeda staging (ver `estado-desarrollo.md`). Sin diferencias de contrato; el arreglo de sucesiones que salió del smoke (#432) está en `staging` y falta promoverlo a `main`. No se probaron con datos reales: push firmado (staging no tiene `webhookUrl`), reintegros, contracargos y «Para decidir».
   - (c) ~~Promover a `main`.~~ Hecho el 06/12 con #428 (migraciones 079–083), apagada.
   - (d) Bloqueado hasta que Hospeda publique la integración en producción (hoy `/api/v1/integrations/*` responde 404 en `api.hospeda.com.ar`) y cree el cliente `crm` allí. Después, en Coolify: `HOSPEDA_INTEGRATION_ENABLED=1`, `HOSPEDA_WEBHOOK_SECRET`, `HOSPEDA_INTEGRATION_KEY`, `HOSPEDA_API_URL` y `HOSPEDA_EARNINGS_START_DATE`, que es la fecha del deploy (P2).
-  - (e) Carga histórica y vinculación del backlog con el propietario (fase 3 de la spec).
+  - (e) Carga histórica: probada contra Hospeda staging el 07/12 (ver `estado-desarrollo.md`); el arreglo del deadlock (`fix/hospeda-historical-unblock`) falta promoverlo a `main`. En producción, la carga histórica es imprescindible (sin ella los usuarios anteriores a la captura no tienen `user.created` ni listings). Falta la vinculación del backlog con el propietario (fase 3 de la spec).
   - (f) `/closeIssue 113`.
 
   Queda fuera:
