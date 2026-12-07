@@ -1,3 +1,13 @@
+## Spec 113 — smoke de la carga histórica de Hospeda y deadlock del procesador — 07/12/2026
+
+Smoke con el CRM local (Postgres descartable) contra Hospeda staging (`a9f09ff80f`, con el PR 5 de Hospeda: carga histórica, outbox, retención), con una key rotada del cliente `crm` que Hospeda borró al terminar. Carga histórica corrida por Hospeda (run `82bd3ac2`).
+
+- Primera pasada (sin carga histórica): 24 eventos en vivo, 0 sobres inválidos, sucesiones en la suscripción correcta.
+- Segunda pasada (pull desde `lastSeq=24`): 441 eventos, 417 históricos nuevos con `historical=true` (88 `user.created`, 173 `listing.created`, 77 `subscription.created`, 43 `payment.credited`, 8 `plan_changed`, 15/12 trials, 1 `payment.released`), las 24 filas en vivo deduplicadas, 407 procesados. Sucesiones correctas; ganancias 0 (créditos anteriores a `HOSPEDA_EARNINGS_START_DATE`).
+- Hallazgo, arreglado en `fix/hospeda-historical-unblock`: un reintegro en vivo de un crédito anterior a la captura esperaba ese crédito, que la carga histórica manda con seq mayor; el procesador (orden estricto por sujeto) lo dejaba detrás del reintegro para siempre (deadlock; 12 eventos de un partner trabados). Ahora un evento histórico solo espera a históricos anteriores de su sujeto (y a un `account.closed` en vivo pendiente), y un crédito nuevo da intentos nuevos a los reintegros, liberaciones y reversiones de su sujeto que lo esperaban, aunque se hubieran rendido.
+- Validación: `test-hospeda-integration` (caso nuevo que falla sin el arreglo, más bordes: en vivo espera a histórico, `account.closed` pendiente frena históricos), `test-hospeda-linking`, `test-hospeda-earnings`, `test-hospeda-catalog-payouts`, unitarias de Hospeda, `tsc`, revisión con contexto fresco. Reprocesado sobre los eventos reales del smoke: 0 pendientes, reintegro y liberación aplicados.
+- Sin probar con datos reales: push firmado, contracargos y «Para decidir».
+
 ## Spec 113 — smoke contra Hospeda staging y arreglo de sucesiones — 06/12/2026
 
 Smoke con el CRM local (Postgres descartable) contra `https://staging-api.hospeda.com.ar`, con el cliente `crm` de staging (sin `webhookUrl`, solo pull). La key se pasó al proceso sin imprimirla ni guardarla; Hospeda borró el archivo al terminar.
