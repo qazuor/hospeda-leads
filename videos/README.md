@@ -1,0 +1,40 @@
+# Hospeda CRM seller videos
+
+Training videos for sellers. Playwright drives the real CRM against a disposable demo database and records CDP screencast frames plus an edit log (captions, framed regions, touches, page changes). Remotion builds the video from that log: phone frame, one continuous eased camera, a finger that travels to every touch, captions, cover and closing card.
+
+- Production rules (validated by the owner): `REGLAS.md`.
+- Scripts, one per video: `guiones/`.
+- Overall plan and story: `../docs/plan-videos-vendedores.md`.
+
+Raw captures and renders live outside the repository under `$HOSPEDA_MARKETING_ASSETS_DIR/video-lab/crm/` (default root `/home/qazuor/projects/WEBS/marketing`). Edit-ready frames and props go to `video-lab/public/crm/<video>/`.
+
+## Layout
+
+- `record/lib/take.ts`: recording helpers. `start`, `say(text, region)`, `look`, `tap`, `type`, `go(via, ready)`, `clear`, `hold`, `close`. Each logs what the edit needs.
+- `record/record-vNN.mts`: one recording script per video, written from `guiones/vNN.md`.
+- `src/edit/timeline.ts`: pure timing logic (camera plan, finger, captions, page fades). Covered by `timeline.spec.ts`, which runs in the repo's `npm test`.
+- `src/edit/*.tsx`: phone frame, tutorial screen, cover and closing card.
+- `demo/seed-vNN.ts`: demo data for a video. It refuses any database other than local `crm_video` on port 5492.
+
+## Local setup
+
+Use an already migrated, disposable PostgreSQL database named `crm_video` on port `5492`; the pipeline never starts services. Run the built CRM against it (`npm run build && npm start` at the repo root with `PORT` and `DATABASE_URL` exported, `BREVO_API_KEY` empty). Export in your shell, never in a file in this folder:
+
+- `DATABASE_URL`: local connection URL to `crm_video`.
+- `CRM_VIDEO_DATABASE=1`: explicit opt-in required by the seed.
+- `JWT_SECRET`: the same secret the local CRM uses, to sign the demo session.
+- `CRM_URL`: local CRM origin, e.g. `http://localhost:3101`; recording refuses other hosts.
+
+```bash
+cd videos
+npm install
+npm run -s seed:v10 > /tmp/seed-v10.json
+export CRM_VIDEO_COOKIE="$(jq -r .cookie /tmp/seed-v10.json)"
+npm run record:v10
+npm run check:motion -- "$HOSPEDA_MARKETING_ASSETS_DIR/video-lab/public/crm/v10/remotion-props.json"
+npm run render:v10            # --preview writes v10-preview.mp4; --frames=0-300 renders a range
+```
+
+The seed is destructive only for rows with the fixed demo identities and names. Never point it at production or valuable data. Recording blocks outbound WhatsApp, Instagram and Brevo calls.
+
+Before sending a render, follow the checklist at the end of `REGLAS.md`.

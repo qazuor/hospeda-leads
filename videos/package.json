@@ -1,0 +1,26 @@
+{
+  "name": "hospeda-crm-training-videos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "seed:v10": "tsx demo/seed-v10.ts",
+    "record:v10": "tsx record/record-v10.mts",
+    "render:v10": "tsx render-v10.mts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:motion": "tsx check-motion.mts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.539",
+    "@remotion/google-fonts": "4.0.539",
+    "remotion": "4.0.539",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "@playwright/test": "1.58.2",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2",
+    "@types/node": "^24.5.2",
+    "@types/react": "^19.1.16",
+    "@types/react-dom": "^19.1.9"
+  }
+}
