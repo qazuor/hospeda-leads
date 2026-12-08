@@ -5,14 +5,16 @@ import { sql } from 'kysely';
 /**
  * Seeds the disposable video database at a story checkpoint: `0` is the demo base (El Ceibo does not exist yet), `8` is
  * the base plus an unread email from Cabañas Brisa del Palmar and its «te respondió» notice (videos 2 and 7), `2` is `8`
- * plus «Casa Ceibo» in Concordia under another seller (the look-alike video 3 warns about), `9` is
+ * plus «Casa Ceibo» in Concordia under another seller (the look-alike video 3 warns about), `3` is `2` plus El Ceibo
+ * created through the real «Agregar negocio» handler (what video 3 leaves), `9` is
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 8 or 9.');
+assert.ok(['0', '2', '3', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 8 or 9.');
 const withHero = checkpoint === '9';
-const withReply = checkpoint === '8' || checkpoint === '2';
-const withLookAlike = checkpoint === '2';
+const withReply = ['2', '3', '8'].includes(checkpoint);
+const withLookAlike = ['2', '3'].includes(checkpoint);
+const createHero = checkpoint === '3';
 const replyBusiness = 'Cabañas Brisa del Palmar';
 const replyEmail = 'reservas@brisadelpalmar.demo.test';
 
@@ -33,10 +35,12 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
+  import('../../src/endpoints/commercial.js'),
+  import('superjson'),
 ]);
 
 async function runSeed(): Promise<void> {
@@ -88,10 +92,13 @@ async function runSeed(): Promise<void> {
     await sql`delete from crm_account_merges where source_id in (${sql.join(oldIds)}) or destination_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_communication_reads where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_notices where user_email in (${fixed.seller}, ${fixed.admin}) or account_id in (${sql.join(oldIds)})`.execute(trx);
+    await sql`delete from crm_work_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
+    await sql`delete from crm_commercial_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_activities where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_tasks where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_account_sales where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_contacts where account_id in (${sql.join(oldIds)})`.execute(trx);
+    // Deleting tasks, activities and contacts writes journal rows through triggers: clear them again last.
     await sql`delete from crm_work_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_commercial_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_accounts where id in (${sql.join(oldIds)})`.execute(trx);
@@ -145,6 +152,14 @@ async function runSeed(): Promise<void> {
       VALUES(${randomUUID()}::uuid,${accountId}::bigint,'email','sender_email',${replyEmail},'Graciela Sosa','Consulta','¿Me pasás los precios?',${new Date(now.getTime() - 40 * 60000)},'pending_review','email_worker',${`video-demo-${randomUUID()}`}) RETURNING id::text`.execute(db)).rows[0];
     assert.ok(inbound, 'The demo email was not stored');
     assert.ok(await notifyBusinessReplied(db, { inboundId: String(inbound.id) }), 'The «te respondió» notice was not created');
+  }
+  if (createHero) {
+    // Same request the «Agregar negocio» page sends in video 3, so the business and its history match the recording.
+    const response = await commercialPOST(new Request('http://localhost/_api/commercial', {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+      body: superjson.stringify({ action: 'account_save', requestKey: randomUUID(), nombre: fixed.hero, rubro: 'Alojamiento', ciudad: 'Colón', whatsapp: '3447 000001', telefono: null, perfilInstagram: null }),
+    }));
+    assert.equal(response.status, 200, `Creating ${fixed.hero} failed: ${await response.text()}`);
   }
   assert.ok(admin.id);
   process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint }) + '\n');
