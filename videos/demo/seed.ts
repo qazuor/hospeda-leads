@@ -12,8 +12,10 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '7', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8 or 9.');
-const withHero = checkpoint === '9';
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9 or 10.');
+const withHero = ['9', '10'].includes(checkpoint);
+/** Video 11 starts after video 10: El Ceibo «Interesado» and Hostería del Lago «Contactado», each with its automatic task. */
+const afterVisits = checkpoint === '10';
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
 const createHero = ['3', '4', '6', '7'].includes(checkpoint);
@@ -42,7 +44,7 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
@@ -51,6 +53,7 @@ const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commerci
   import('../../src/endpoints/salesMaterials.js'),
   import('../../src/endpoints/communication.js'),
   import('../../src/endpoints/userscript.js'),
+  import('../../src/endpoints/business_communication_POST.js'),
   import('superjson'),
 ]);
 
@@ -84,6 +87,8 @@ async function runSeed(): Promise<void> {
   await db.deleteFrom('appSettings').where('key', '=', `lead_saved_views:${seller.id}`).execute();
   // Video 8 creates Sofía's first script token: every checkpoint starts without tokens (the other takes simulate the script).
   await db.deleteFrom('crmUserscriptTokens').where('userId', '=', seller.id).execute();
+  // General tasks (video 11 creates «Imprimir folletos para las visitas») have no business, so the cleanup below misses them.
+  await db.deleteFrom('crmTasks').where('accountId', 'is', null).where('assignedUserEmail', 'in', [fixed.seller, fixed.otherSeller]).execute();
   /** A fresh session for one demo user, as the cookie the CRM sets at sign-in. */
   const sessionCookie = async (userId: number): Promise<string> => {
     await db.deleteFrom('sessions').where('userId', '=', userId).execute();
@@ -212,6 +217,17 @@ async function runSeed(): Promise<void> {
   if (withMaterial) {
     // Created by the admin through the same request «Material» sends; a link, so the demo needs no file storage.
     await callApi({ handler: materialPOST, path: '/_api/sales_materials', cookie: await sessionCookie(admin.id), body: { action: 'create', id: randomUUID(), title: materialTitle, description: 'Qué es Hospeda y cómo te ayuda a recibir más reservas.', kind: 'deliverable', source: 'url', categoryIds: [], verticals: ['Alojamiento'], version: { url: 'https://hospeda.com.ar/' } } });
+  }
+  if (afterVisits) {
+    // Video 10's two registrations, through the same request «Registrar comunicación» sends. The script runs them three days
+    // earlier; here the follow-ups land where video 11 finds them: El Ceibo today, Hostería del Lago tomorrow.
+    const arDay = (offset: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(now.getTime() + offset * 86400000));
+    const register = async (name: string, how: string, outcome: string, date: string): Promise<void> => {
+      const account = await db.selectFrom('crmAccounts').select('id').where('nombre', '=', name).where('deletedAt', 'is', null).executeTakeFirstOrThrow();
+      await callApi({ handler: communicationRegisterPOST, path: '/_api/business/communication', cookie, body: { accountId: String(account.id), requestKey: randomUUID(), how, outcome, next: { kind: 'date', date } } });
+    };
+    await register(fixed.hero, 'in_person', 'interested', arDay(0));
+    await register(fixed.taskBusiness, 'whatsapp', 'talked', arDay(1));
   }
   // Video 8's token «Notebook oficina», created through the same request «Crear token» sends; the take hands it to the script.
   const scriptToken = withScript ? (await callApi({ handler: tokenCreate, path: '/_api/userscript/tokens', cookie, body: { label: 'Notebook oficina' }, json: true })).token : undefined;
