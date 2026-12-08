@@ -35,5 +35,5 @@ catalogTick();
 const stopUploadSweep=scheduleSalesMaterialUploadSweep({db});
 // Spec 115: notices as push notifications every 30 s, only with NOTICE_DELIVERY_ENABLED=1, an allowed host and VAPID keys.
 const stopNoticePushSweep=scheduleNoticePushSweep({db});
-const shutdown=createShutdown({server,closeResources:async()=>{stopUploadSweep();stopNoticePushSweep();clearInterval(hospedaTimer);clearInterval(catalogTimer);await db.destroy();await closeData();},exit:(code)=>process.exit(code),log:(message)=>console.log(message)});
+const shutdown=createShutdown({server,closeResources:async()=>{stopUploadSweep();await stopNoticePushSweep();clearInterval(hospedaTimer);clearInterval(catalogTimer);await db.destroy();await closeData();},exit:(code)=>process.exit(code),log:(message)=>console.log(message)});
 for(const signal of ["SIGTERM","SIGINT"] as const)process.on(signal,()=>void shutdown(signal));

@@ -169,7 +169,8 @@ export function noticeEmailDueAt({createdAt}:{createdAt:Date}):Date
   2. Fuera de la transacción, por aviso: si el usuario está desactivado (`users.deactivated_at IS NOT NULL`) o tiene `push` apagado para ese tipo, marcar `pushed_at=now()` sin enviar. Si no, mandar a cada `crm_push_subscriptions` del usuario **cuya sesión siga vigente** (`JOIN sessions ON sessions.id = session_id AND sessions.expires_at > now()`) con `webpush.sendNotification(sub, payload, {TTL: 3600, urgency: 'high', topic: <id en base64url, máx. 32>, timeout: 10000})`.
   3. Respuesta 404 o 410: borrar la suscripción. Otro error: `failure_count += 1` (y borrar al llegar a 10). Éxito: `last_success_at=now()`, `failure_count=0`.
   4. Marcar `pushed_at=now()` siempre (un intento por aviso; la notificación vieja no sirve).
-- Payload (JSON, < 3 KB): `{id, title, body, link}`. `body` recortado a 200 caracteres.
+- Payload (JSON, < 3 KB): `{id, title, body, link}`. `title` recortado a 120 caracteres y `body` a 200.
+- Solo se aceptan endpoints de servicios de push conocidos (FCM, Mozilla, Apple, WNS; `src/helpers/pushEndpoint.ts`), al suscribir y antes de cada envío: el servidor hace un POST a cada endpoint guardado (SSRF).
 - Un aviso de más de 10 minutos que nunca se mandó (proceso caído) no se manda.
 - Reclamo vencido (proceso que murió a mitad): se vuelve a reclamar a los 2 minutos. Puede repetir una notificación ya entregada; el `topic` y el `tag` por id hacen que el dispositivo la reemplace en lugar de mostrar dos.
 - Antes del `UPDATE` de reclamo, un `SELECT` barato confirma que hay pendientes (el trigger ya no se dispara por columnas de entrega, pero se evita trabajo inútil).
@@ -182,7 +183,7 @@ export function noticeEmailDueAt({createdAt}:{createdAt:Date}):Date
   - `uncertain`: timeout, conexión cortada después de conectar (`ECONNRESET`, `UND_ERR_SOCKET`) u otro 5xx.
   - `failed`: otro 4xx.
 - Contenido del mail de un aviso: asunto = `title`; cuerpo = `body`, botón «Abrir en el CRM» (`PUBLIC_APP_URL + link`, o `/` sin link) y pie «Te llegó porque no lo viste en 2 horas. Elegí qué te llega por mail en Configuración → Avisos» con link a `/settings`.
-- Proceso `runNoticeEmailSweep({now})`, cada **5 min**, solo con `NOTICE_DELIVERY_ENABLED=1`, `BREVO_API_KEY`, `PUBLIC_APP_URL` y el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` (D12; `noticeDeliveryAllowed()` en `noticeEmail.ts`, usada también por el push y el resumen):
+- Proceso `runNoticeEmailSweep({now})`, cada **5 min**, solo con `NOTICE_DELIVERY_ENABLED=1`, `BREVO_API_KEY`, `PUBLIC_APP_URL` y el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` (D12; `noticeDeliveryAllowed()` en `src/helpers/noticeDelivery.ts`, compartida por el push, el mail y el resumen; la fase 2 la sacó de `noticeEmail.ts` para que el push no dependa del módulo de mail):
   1. Primero, los reclamos vencidos (`email_claimed_at < now() - interval '10 minutes'` sin `emailed_at`): un proceso murió entre el envío y la marca, así que el resultado es incierto → `email_failed_at=now()` y una línea de log. **No se reclaman de nuevo** (regla de `AGENTS.md`, como `email_outbox` con `unknown`).
   2. Reclamar como en §5.4 sobre `email_due_at <= now() AND emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND read_at IS NULL AND email_attempts < 3`, `LIMIT 50`.
   3. Por aviso: usuario desactivado o `email` apagado para el tipo → `email_failed_at=now()` (no se manda nunca). Si no, `sendNoticeEmail`.
