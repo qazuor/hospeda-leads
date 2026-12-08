@@ -37,8 +37,8 @@ Además de `demo/seed-v10.ts`:
 - Email de Laura Benítez (v14).
 - Complejo Las Glicinas con un «No le interesa» de hace 3 meses y su «Retomar» para hoy (v12).
 - El cliente de Hospeda de Laura, en prueba, por vincular (v13), y sus pagos sintéticos más un pago a Sofía (v15).
-- Script de WhatsApp instalado en el navegador de grabación desde el v07 (ver la nota de abajo).
+- Script de WhatsApp instalado en el navegador de grabación desde el v08 (ver la nota de abajo).
 
 ## Nota para grabar en escritorio
 
-En la computadora, el CRM entero queda bloqueado sin el script instalado y conectado (`src/components/UserscriptRequirement.tsx`), y los botones de WhatsApp e Instagram también (`src/helpers/userscriptGate.ts`). Playwright saltea solo el bloqueo de pantalla completa (`navigator.webdriver`), no el de los botones. El recorrido de escritorio pone la instalación en el video 8: hay que decidir si se adelanta o si los videos 1 a 7 se graban con el script ya instalado.
+En la computadora, el CRM entero queda bloqueado sin el script instalado y conectado (`src/components/UserscriptRequirement.tsx`), y los botones de WhatsApp e Instagram también (`src/helpers/userscriptGate.ts`). Playwright saltea solo el bloqueo de pantalla completa (`navigator.webdriver`), no el de los botones. Por eso, en el recorrido de escritorio el video 8 va segundo: 1 → 8 → 2 → 3 … El 8 arranca en esa pantalla de bloqueo (la grabación pone `navigator.webdriver` en falso para mostrarla), y del 2 en adelante se graba con el script instalado.

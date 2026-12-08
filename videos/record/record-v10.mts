@@ -4,7 +4,7 @@ import { recordTake } from './lib/take.js';
 /** Video 10 «Registrar una comunicación desde el celular». Each step: caption → camera to the block → finger → result. */
 const base = process['env'].CRM_URL;
 if (!base) throw new Error('Set CRM_URL to the locally running CRM origin.');
-const take = await recordTake({ video: 'v10' });
+const take = await recordTake({ video: 'v10', device: 'mobile' });
 const { page } = take;
 /** Custom follow-up date of the second example: four days from today in Argentina (a day the presets don't offer). */
 const pickDate = new Date(Date.now() + 4 * 86400000);

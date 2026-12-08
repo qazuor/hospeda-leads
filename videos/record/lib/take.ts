@@ -2,8 +2,13 @@ import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright';
 import { assetPaths } from '../../config/asset-paths.js';
-import { DPR, VIEWPORT } from '../../config/device.js';
+import { DEVICES, type DeviceName } from '../../config/device.js';
 import { type Box, type CaptureFrame, type EditEvent, TOUCH_LEAD } from '../../src/edit/timeline.js';
+import { CONNECTION_ATTRIBUTE, INSTALLED_ATTRIBUTE, INSTALLED_EVENT, USER_ATTRIBUTE } from '../../../userscript/src/announce.js';
+import { USERSCRIPT_VERSION } from '../../../userscript/src/version.js';
+
+/** The seeded seller every take signs in as: the simulated script announces itself connected to this account. */
+const SELLER_EMAIL = 'sofia@demo.hospeda.test';
 
 /** What the camera frames: one element, the union of several, or the whole page (`null`). */
 export type Region = Locator | readonly Locator[] | null;
@@ -34,8 +39,12 @@ export type Take = {
   close: () => Promise<void>;
 };
 
-/** Starts a guarded local mobile capture (CDP screencast at DPR 3) and returns the recording helpers. */
-export async function recordTake({ video }: { video: string }): Promise<Take> {
+/**
+ * Starts a guarded local capture (CDP screencast at the device's DPR) and returns the recording helpers. Phones tap,
+ * desktops click. `showUserscriptGate` lets the CRM see a regular browser, so the «install the script» screen appears.
+ */
+export async function recordTake({ video, device = 'mobile', showUserscriptGate = false }: { video: string; device?: DeviceName; showUserscriptGate?: boolean }): Promise<Take> {
+  const { viewport: VIEWPORT, dpr: DPR, touch: isTouch } = DEVICES[device];
   const env = process['env'];
   const crmUrl = env.CRM_URL ?? '';
   const url = new URL(crmUrl);
@@ -47,7 +56,11 @@ export async function recordTake({ video }: { video: string }): Promise<Take> {
   const framesDir = join(takeDir, 'frames');
   await mkdir(framesDir, { recursive: true });
   const browser = await chromium.launch({ channel: 'chromium', args: [`--force-device-scale-factor=${DPR}`] });
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, locale: 'es-AR', timezoneId: 'America/Argentina/Buenos_Aires' });
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: DPR, isMobile: isTouch, hasTouch: isTouch, locale: 'es-AR', timezoneId: 'America/Argentina/Buenos_Aires' });
+  if (showUserscriptGate) await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false })");
+  // On a computer the CRM blocks WhatsApp and Instagram until the script announces itself (src/helpers/userscriptGate.ts).
+  // Takes after video 8 record with the script installed: set the same <html> attributes the current, connected script sets.
+  else if (!isTouch) await context.addInitScript(`(() => { const announce = () => { const html = document.documentElement; if (!html) return; html.setAttribute(${JSON.stringify(INSTALLED_ATTRIBUTE)}, ${JSON.stringify(USERSCRIPT_VERSION)}); html.setAttribute(${JSON.stringify(CONNECTION_ATTRIBUTE)}, 'connected'); html.setAttribute(${JSON.stringify(USER_ATTRIBUTE)}, ${JSON.stringify(SELLER_EMAIL)}); document.dispatchEvent(new Event(${JSON.stringify(INSTALLED_EVENT)})); }; announce(); document.addEventListener('DOMContentLoaded', announce); })()`);
   await context.addCookies([{ name: 'hospeda_leads_session', value: cookie.split('=')[1] ?? cookie, url: crmUrl }]);
   await context.route('**/*', async (route) => {
     const host = new URL(route.request().url()).hostname.toLowerCase();
@@ -89,6 +102,12 @@ export async function recordTake({ video }: { video: string }): Promise<Take> {
     if (before && before.y >= 80 && before.y + before.h <= VIEWPORT.height - 120) return;
     await locator.evaluate('(el) => el.scrollIntoView({ block: "center", behavior: "smooth" })');
     await page.waitForTimeout(700);
+    const after = await rect(locator);
+    // Some pages ignore scrollIntoView (the help center does): scroll the window itself, just as smoothly.
+    if (before && after && Math.abs(after.y - before.y) < 1) {
+      await page.evaluate(`window.scrollBy({ top: ${after.y + after.h / 2 - VIEWPORT.height / 2}, behavior: 'smooth' })`);
+      await page.waitForTimeout(800);
+    }
     if (region) events.push({ kind: 'shot', t: now(), box: await measure(region) });
   };
   const frameRegion = async (target: Region): Promise<void> => {
@@ -104,6 +123,16 @@ export async function recordTake({ video }: { video: string }): Promise<Take> {
     if (!box) throw new Error('Touch target is not visible.');
     await page.waitForTimeout(TOUCH_LEAD * 1000);
     return box;
+  };
+
+  /**
+   * The screencast only sends a frame when the page repaints, and a page that settles quietly may send none: an
+   * invisible change forces the current screen into the capture (after a page change and before closing).
+   */
+  const repaint = async (): Promise<void> => {
+    await page.evaluate("document.body.style.opacity = '0.999'");
+    await page.waitForTimeout(120);
+    await page.evaluate("document.body.style.opacity = ''");
   };
 
   const take: Take = {
@@ -126,14 +155,14 @@ export async function recordTake({ video }: { video: string }): Promise<Take> {
       const box = await touch(target, options);
       const t = now();
       events.push({ kind: 'tap', t, box });
-      await target.tap();
+      await (isTouch ? target.tap() : target.click());
       await page.waitForTimeout(options.settle ?? 700);
       return t;
     },
     type: async (target, value, options = {}) => {
       const box = await touch(target, options);
       const t = now();
-      await target.tap();
+      await (isTouch ? target.tap() : target.click());
       await target.press('ControlOrMeta+A');
       await target.pressSequentially(value, { delay: 70 });
       events.push({ kind: 'type', t, end: now(), box });
@@ -142,13 +171,15 @@ export async function recordTake({ video }: { video: string }): Promise<Take> {
     go: async (via, ready) => {
       const t = typeof via === 'function' ? (await via(), now()) : await take.tap(via, { settle: 0 });
       await ready();
-      await page.waitForTimeout(350);
+      await repaint();
+      await page.waitForTimeout(230);
       events.push({ kind: 'nav', t, end: now() });
       region = null;
     },
     clear: async () => { events.push({ kind: 'clear', t: now() }); },
     hold: async (ms) => { await page.waitForTimeout(ms); },
     close: async () => {
+      await repaint();
       await page.waitForTimeout(800);
       await cdp.send('Page.stopScreencast').catch(() => undefined);
       await context.close();

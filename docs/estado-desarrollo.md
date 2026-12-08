@@ -1,3 +1,11 @@
+## Videos de capacitación para vendedores — 08/12/2026
+
+Rama `feat/seller-video-01`: grabadores de los 16 videos (`videos/record/record-v01…v16.mts`), seed de demo por checkpoint (`videos/demo/seed.ts`, 0 a 15) y los dobles locales que necesitan las tomas: Brevo simulado (`demo/brevo-mock.mjs`) y R2 simulado (`demo/r2-stub.mjs`). Cada video se grabó contra la base descartable `crm_video` (el seed se niega a correr con otro `DATABASE_URL`), se revisó con `check:motion` y las hojas de cuadros, y lo aprobó el propietario.
+
+- El seed entrega los clientes de Hospeda por el procesador real de eventos. Para el video 15 procesa cada pago con el reloj del proceso del seed en el día del pago, así el ledger real anota «pago 1» y «pago 2» en sus meses (sin «Retroactivo»); el CRM de demo corre con `HOSPEDA_EARNINGS_START_DATE`.
+- Validación: `tsc -p videos/tsconfig.json` y `npm run typecheck` en verde; seed repetido por checkpoint con el mismo resultado. `videos/` no entra en el build, el CI ni la imagen Docker del CRM.
+- Siguiente: publicar los videos (el 15 cuando «Mis ganancias» esté activo en producción).
+
 ## Promoción #436 — 07/12/2026
 
 `staging` → `main` con #436 (merge `16316553`), pedido por el propietario. Entró #432 (sucesiones), #433 (docs), #434 (test) y #435 (eventos históricos sin deadlock). Sin migraciones: producción ya estaba en la 086.
