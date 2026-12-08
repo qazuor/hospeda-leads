@@ -28,6 +28,7 @@ Use an already migrated, disposable PostgreSQL database named `crm_video` on por
 - `CRM_VIDEO_SEED` (video 9 only): path to the output of `npm run seed -- 7`. The take reads Sofía's script token and the text she sent in video 7 from it, and runs the user script the CRM serves on a simulated WhatsApp Web (`demo/whatsapp-web.ts`).
 - `CRM_VIDEO_SEED` also feeds video 13: the output of `npm run seed -- 12`, from which the take reads Martín's (admin) session cookie to switch users.
 - `CRM_VIDEO_R2_DIR` (checkpoint 13, video 14): folder for the demo material files. Serve it with `node videos/demo/r2-stub.mjs` (port `CRM_VIDEO_R2_PORT`, default 3109) and start the CRM with fake `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` and `R2_ENDPOINT=http://127.0.0.1:3109`, so files preview and download without a real bucket. Also start it with `PUBLIC_APP_URL=https://crm.hospeda.com.ar`, so the material link inside the email reads like the real one (the take never opens it).
+- `HOSPEDA_EARNINGS_START_DATE` (checkpoint 14, video 15): set it (for example `2026-01-01`) for both the seed and the CRM. Without it the seed files no earnings and «Mis ganancias» says real earnings are not on yet. The seed processes Laura's two payments with its own clock moved to each credit day, so the CRM's ledger files «pago 1» and «pago 2» in their months instead of today with «Retroactivo».
 
 ```bash
 cd videos

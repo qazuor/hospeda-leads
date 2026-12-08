@@ -12,16 +12,21 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12', '13'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 or 13.');
-const withHero = ['9', '10', '11', '12', '13'].includes(checkpoint);
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12', '13', '14'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13 or 14.');
+const withHero = ['9', '10', '11', '12', '13', '14'].includes(checkpoint);
 /** Video 11 starts after video 10: El Ceibo «Interesado» and Hostería del Lago «Contactado», each with its automatic task. */
-const afterVisits = ['10', '11', '12', '13'].includes(checkpoint);
+const afterVisits = ['10', '11', '12', '13', '14'].includes(checkpoint);
 /** Video 12 starts after video 11: El Ceibo's task postponed, and Las Glicinas' «No le interesa» from three months ago due today. */
-const afterTasks = ['11', '12', '13'].includes(checkpoint);
+const afterTasks = ['11', '12', '13', '14'].includes(checkpoint);
 /** Video 13 starts after video 12 (its four marks applied), with the dates three days on: El Ceibo's postponed task is due today. */
-const afterStatuses = ['12', '13'].includes(checkpoint);
+const afterStatuses = ['12', '13', '14'].includes(checkpoint);
 /** Video 14 starts after video 13: El Ceibo is «Cliente», Laura has an email, and «Material» has its three demo pieces (files served by demo/r2-stub.mjs). */
-const afterSale = checkpoint === '13';
+const afterSale = ['13', '14'].includes(checkpoint);
+/**
+ * Video 15 starts after video 14 with Laura's first two Hospeda payments: the trial ran three months ago and the payments were
+ * credited on the 10th of the month before last and of last month, so «Mis ganancias» shows one row in each month.
+ */
+const withEarnings = checkpoint === '14';
 const libraryTitles = { guide: 'Cómo completar tu ficha', internal: 'Guion de llamada · Alojamientos', social: 'Nació la nueva forma de viajar' } as const;
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
@@ -51,7 +56,7 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { handle: verificationPOST }, { storeHospedaEvent, processHospedaEvents }, { hospedaEnvelopeSchema }, { post: reviewPOST }, { decidePOST: linkDecidePOST }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { handle: verificationPOST }, { storeHospedaEvent, processHospedaEvents }, { hospedaEnvelopeSchema }, { post: reviewPOST }, { decidePOST: linkDecidePOST }, { createPOST: payoutPOST }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
@@ -67,6 +72,7 @@ const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commerci
   import('../../src/helpers/hospedaContract.js'),
   import('../../src/endpoints/admin_review.js'),
   import('../../src/endpoints/admin_hospeda_links.js'),
+  import('../../src/endpoints/admin_payouts.js'),
   import('superjson'),
 ]);
 
@@ -74,7 +80,7 @@ const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commerci
 async function callApi({ handler, path, cookie, body, json = false }: { handler: (request: Request) => Promise<Response>; path: string; cookie: string; body: unknown; json?: boolean }): Promise<Record<string, unknown>> {
   const response = await handler(new Request(`http://localhost${path}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: json ? JSON.stringify(body) : superjson.stringify(body) }));
   const text = await response.text();
-  assert.equal(response.status, 200, `${path} failed: ${text}`);
+  assert.ok(response.ok, `${path} failed (${response.status}): ${text}`);
   return (json ? JSON.parse(text) : superjson.parse(text)) as Record<string, unknown>;
 }
 
@@ -137,6 +143,11 @@ async function runSeed(): Promise<void> {
     await sql`delete from crm_data_evidence where account_id in (${sql.join(oldIds)}) or original_account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_account_merges where source_id in (${sql.join(oldIds)}) or destination_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_communication_reads where account_id in (${sql.join(oldIds)})`.execute(trx);
+    // Earnings and payouts are append-only (their triggers refuse deletes): on this disposable database they go with triggers off.
+    await sql`set local session_replication_role = replica`.execute(trx);
+    await sql`delete from seller_earnings`.execute(trx);
+    await sql`delete from seller_payouts`.execute(trx);
+    await sql`set local session_replication_role = origin`.execute(trx);
     // Hospeda customers: the demo database holds only the ones this seed delivers.
     for (const table of ['hospeda_link_marks', 'hospeda_links', 'hospeda_refund_decisions', 'hospeda_chargeback_reversals', 'hospeda_payments', 'hospeda_clients', 'hospeda_listings', 'hospeda_users', 'hospeda_events']) await sql`delete from ${sql.table(table)}`.execute(trx);
     await sql`delete from crm_notices where user_email in (${fixed.seller}, ${fixed.admin}) or account_id in (${sql.join(oldIds)})`.execute(trx);
@@ -272,12 +283,16 @@ async function runSeed(): Promise<void> {
         // inbox and processor, which suggests the link the admin confirms in «Clientes de Hospeda».
         const userId = 'video-demo-laura';
         const at = (daysAgo: number): string => new Date(now.getTime() - daysAgo * 86400000).toISOString();
+        /** The 10th of the month `back` months ago, at noon in Argentina: a payment's credit time. */
+        const tenth = (back: number): Date => { const [y, m] = arDay(0).split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 - back, 10, 15)); return d; };
+        const trialStart = withEarnings ? new Date(tenth(2).getTime() - 30 * 86400000) : new Date(at(2));
+        const signUp = withEarnings ? new Date(trialStart.getTime() - 2 * 86400000) : new Date(at(3));
         const listing = { listingId: 'video-demo-ceibo', vertical: 'accommodation', ownerUserId: userId, name: fixed.hero, slug: 'casa-de-campo-el-ceibo', publicUrl: null, city: 'Colón', destinationName: 'Colón', email: null, phone: null, whatsapp: '+54 9 3447 000001' };
         const events: [string, string, Record<string, unknown>][] = [
-          ['user.created', at(3), { userId, email: 'laura@ceibo.demo.test', displayName: 'Laura Benítez', firstName: 'Laura', lastName: 'Benítez', phones: { mobile: '+54 9 3447 000001', whatsapp: null, work: null, home: null }, city: 'Colón', region: 'Entre Ríos', createdAt: at(3) }],
-          ['listing.created', at(3), { ...listing, status: 'DRAFT', previousStatus: null }],
-          ['listing.status_changed', at(2), { ...listing, status: 'PUBLISHED', previousStatus: 'DRAFT' }],
-          ['trial.started', at(2), { trialId: 'video-demo-trial', startedAt: at(2), endsAt: new Date(now.getTime() + 28 * 86400000).toISOString() }],
+          ['user.created', signUp.toISOString(), { userId, email: 'laura@ceibo.demo.test', displayName: 'Laura Benítez', firstName: 'Laura', lastName: 'Benítez', phones: { mobile: '+54 9 3447 000001', whatsapp: null, work: null, home: null }, city: 'Colón', region: 'Entre Ríos', createdAt: signUp.toISOString() }],
+          ['listing.created', signUp.toISOString(), { ...listing, status: 'DRAFT', previousStatus: null }],
+          ['listing.status_changed', trialStart.toISOString(), { ...listing, status: 'PUBLISHED', previousStatus: 'DRAFT' }],
+          ['trial.started', trialStart.toISOString(), { trialId: 'video-demo-trial', startedAt: trialStart.toISOString(), endsAt: new Date(trialStart.getTime() + 30 * 86400000).toISOString() }],
         ];
         for (const [index, [type, occurredAt, data]] of events.entries()) {
           const id = randomUUID();
@@ -294,6 +309,22 @@ async function runSeed(): Promise<void> {
           const link = await db.selectFrom('hospedaLinks').select(['id', 'version']).where('userId', '=', userId).executeTakeFirstOrThrow();
           await callApi({ handler: linkDecidePOST, path: `/_api/admin/hospeda/links/${link.id}/decide`, cookie: adminCookie, body: { action: 'confirm', expectedVersion: link.version, business: { kind: 'existing', accountId: hero }, attribution: 'seller', sellerEmail: fixed.seller, commissionBase: 'list', fichaCompleta: false } });
           await seedLibrary({ adminEmail: admin.email, adminCookie });
+          if (withEarnings) {
+            // Laura's first two payments on the Básico plan. The CRM files a commission in the month it processes the payment, so each
+            // one is processed with this process's clock on its credit day: the real ledger code puts «pago 1» and «pago 2» in their months.
+            const plan = { planId: 'plan-basic', planSlug: 'basic', planName: 'Básico', planVersionId: 'pv-basic-1', vertical: 'accommodation', billingCycle: 'monthly', cycleMonths: 1, listAmountMinor: 1500000, monthlyListAmountMinor: 1500000, currency: 'ARS' };
+            for (const sequence of [1, 2]) {
+              const creditedAt = tenth(3 - sequence);
+              const periodEnd = new Date(Date.UTC(creditedAt.getUTCFullYear(), creditedAt.getUTCMonth() + 1, 10, 15));
+              const id = randomUUID();
+              await atClock(creditedAt, async () => {
+                await storeHospedaEvent({ envelope: hospedaEnvelopeSchema.parse({ id, seq: events.length + sequence, type: 'payment.credited', version: 1, occurredAt: creditedAt.toISOString(), emittedAt: creditedAt.toISOString(), historical: false, naturalKey: `payment.credited:${id}`, subject: { userId, vertical: 'accommodation' }, data: { creditId: `video-demo-credit-${sequence}`, paymentId: `video-demo-payment-${sequence}`, manualPaymentId: null, source: 'card', subscriptionId: 'video-demo-sub', chainId: 'video-demo-sub', subscriptionClass: 'PRINCIPAL', sequence, kind: 'period', periodStart: creditedAt.toISOString(), periodEnd: periodEnd.toISOString(), creditedAt: creditedAt.toISOString(), plan, addonInstanceId: null, chargedAmountMinor: 1500000, currency: 'ARS' } }), via: 'push' });
+                await processHospedaEvents({});
+              });
+            }
+            // Martín's «Anotar pago»: half of what Sofía earned, so «Saldo a cobrar» shows earned, paid and what is left.
+            await callApi({ handler: payoutPOST, path: '/_api/admin/payouts', cookie: adminCookie, body: { sellerEmail: fixed.seller, paidOn: arDay(-3), amount: 7500, note: 'Comisión de octubre' } });
+          }
         }
       }
     }
@@ -302,6 +333,24 @@ async function runSeed(): Promise<void> {
   const scriptToken = withScript ? (await callApi({ handler: tokenCreate, path: '/_api/userscript/tokens', cookie, body: { label: 'Notebook oficina' }, json: true })).token : undefined;
   assert.ok(admin.id);
   process.stdout.write(JSON.stringify({ cookie, adminCookie: await sessionCookie(admin.id), sellerEmail: seller.email, checkpoint, scriptToken, whatsappText, seededAt: new Date().toISOString() }) + '\n');
+}
+
+/**
+ * Runs `run` with this process's clock moved to `at` (time keeps passing from there), then puts the real clock back. Only the seed
+ * uses it, so the CRM's own code files a past payment in the month it was credited, as it would have when it happened.
+ */
+async function atClock<T>(at: Date, run: () => Promise<T>): Promise<T> {
+  const RealDate = Date;
+  const offset = at.getTime() - RealDate.now();
+  class ShiftedDate extends RealDate {
+    constructor(...args: unknown[]) {
+      // No arguments means «now»; any other form (a time, a string, year/month/day parts) is a plain Date.
+      if (args.length === 0) super(RealDate.now() + offset); else super(...(args as [number]));
+    }
+    static now(): number { return RealDate.now() + offset; }
+  }
+  globalThis.Date = ShiftedDate as DateConstructor;
+  try { return await run(); } finally { globalThis.Date = RealDate; }
 }
 
 /**

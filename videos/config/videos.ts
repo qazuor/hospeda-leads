@@ -29,6 +29,7 @@ export const VIDEOS: readonly VideoSpec[] = [
   { id: 'V12', device: 'desktop', chapter: 'Capítulo 12', title: 'Los estados del negocio', closing: 'El estado lo mueve lo que registrás. Las marcas aparte cuentan lo que no es un contacto.' },
   { id: 'V13', device: 'desktop', chapter: 'Capítulo 13', title: 'La venta', closing: 'Vos registrás la venta. El admin la confirma y la vincula con Hospeda.' },
   { id: 'V14', device: 'desktop', chapter: 'Capítulo 14', title: 'Material y «Para tus redes»', closing: 'Mandá siempre desde el CRM: va la versión actual y queda en la historia del negocio.' },
+  { id: 'V15', device: 'desktop', chapter: 'Capítulo 15', title: 'Ganancias y Mis estadísticas', closing: 'Cada contacto que registrás suma. Cada venta confirmada y vinculada, se cobra.' },
   { id: 'V10', device: 'mobile', chapter: 'Capítulo 10', title: 'Registrar una comunicación desde el celular', closing: 'Registrá cada contacto apenas termina. Si no está registrado, para el CRM no pasó.' },
 ];
 
