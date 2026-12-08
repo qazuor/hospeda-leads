@@ -2,6 +2,7 @@ import {sql,type Kysely} from 'kysely';
 import type {DB} from './schema';
 import {isChannelEnabled,loadNoticeChannelPreferences,type NoticeChannelPreferences,type NoticeKind} from './notices';
 import {noticeDeliveryAllowed,type DeliveryEnv} from './noticeDelivery';
+import {isPushServiceEndpoint} from './pushEndpoint';
 
 /**
  * Spec 115 §5.4: notices as Web Push notifications. A sweep every 30 s claims new notices (FOR UPDATE SKIP LOCKED, safe with two
@@ -96,6 +97,8 @@ export async function runNoticePushSweep({db,send}:{db:Kysely<DB>;send:PushSende
     .where('crmPushSubscriptions.userEmail','=',notice.userEmail).where('sessions.expiresAt','>',new Date()).execute();
    const payload=noticePushPayload(notice),options:PushSendOptions={TTL:3600,urgency:'high',topic:noticePushTopic(notice),timeout:10_000};
    for(const target of targets){
+    // Rows are validated on subscribe; checked again here so a row from anywhere else never makes the server call an unknown host.
+    if(!isPushServiceEndpoint({endpoint:target.endpoint})){await db.deleteFrom('crmPushSubscriptions').where('id','=',target.id).execute();result.removed++;continue;}
     try{
      await send({endpoint:target.endpoint,keys:{p256dh:target.p256dh,auth:target.auth}},payload,options);
      await db.updateTable('crmPushSubscriptions').set({lastSuccessAt:new Date(),failureCount:0}).where('id','=',target.id).execute();

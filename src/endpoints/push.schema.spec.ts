@@ -12,6 +12,10 @@ describe('push subscribe schema (spec 115 §5.7)',()=>{
   expect(subscribeSchema.safeParse({...valid,endpoint:'http://fcm.googleapis.com/fcm/send/abc'}).success).toBe(false);
   expect(subscribeSchema.safeParse({...valid,endpoint:'not a url'}).success).toBe(false);
  });
+ it('rejects endpoints outside the known push services',()=>{
+  expect(subscribeSchema.safeParse({...valid,endpoint:'https://10.0.0.5/admin'}).success).toBe(false);
+  expect(subscribeSchema.safeParse({...valid,endpoint:'https://fcm.googleapis.com.evil.com/x'}).success).toBe(false);
+ });
  it('rejects keys outside base64url',()=>{
   expect(subscribeSchema.safeParse({...valid,keys:{...valid.keys,p256dh:'abc+def/ghi'.repeat(3)}}).success).toBe(false);
   expect(subscribeSchema.safeParse({...valid,keys:{...valid.keys,auth:'short'}}).success).toBe(false);

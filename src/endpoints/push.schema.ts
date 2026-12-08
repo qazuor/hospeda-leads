@@ -1,8 +1,10 @@
 import {z} from 'zod';
 import {apiJson,postJson} from '../helpers/apiClient';
+import {isPushServiceEndpoint} from '../helpers/pushEndpoint';
 
 const base64url=(max:number)=>z.string().min(16).max(max).regex(/^[A-Za-z0-9_-]+={0,2}$/);
-const endpoint=z.string().trim().max(2000).url().refine(value=>value.startsWith('https://'),{message:'El endpoint tiene que ser https.'});
+/** Only https endpoints of known push services: the server POSTs to them (SSRF guard, see `pushEndpoint.ts`). */
+const endpoint=z.string().trim().max(2000).url().refine(value=>isPushServiceEndpoint({endpoint:value}),{message:'El navegador devolvió un servicio de notificaciones desconocido.'});
 
 /** POST /_api/push/subscribe (spec 115 §5.7): the browser's `PushSubscription.toJSON()` plus an optional user agent. */
 export const subscribeSchema=z.object({

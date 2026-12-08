@@ -13,7 +13,7 @@ import {call,db,expectStatus,finish,makeAccount,makeUser,stamp,type ApiError,typ
  * Email and the 08:00 summary join this script in phase 3.
  */
 const keys={p256dh:'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',auth:'tBHItJI5svbpez7KI4CCXg'};
-const endpointOf=(name:string)=>`https://push.example.com/${stamp}/${name}`;
+const endpointOf=(name:string)=>`https://fcm.googleapis.com/fcm/send/${stamp}-${name}`;
 const subscribeAs=(user:TestUser,name:string)=>call<{ok:true}&ApiError>(subscribe,{user,path:'/_api/push/subscribe',body:{endpoint:endpointOf(name),keys,userAgent:'test'}});
 const owner=async(name:string)=>(await db.selectFrom('crmPushSubscriptions').select(['userEmail','sessionId']).where('endpoint','=',endpointOf(name)).executeTakeFirst())??null;
 
@@ -41,6 +41,7 @@ try{
  assert.deepEqual(expectStatus(await call<PushConfigOutput&ApiError>(pushConfigGET,{user:seller,path:'/_api/push/config'}),200,'config'),{enabled:false,publicKey:null});
  const anonymous:TestUser={...seller,cookie:''};
  assert.equal((await subscribeAs(anonymous,'anon')).status,401,'subscribe needs a session');
+ assert.equal((await call(subscribe,{user:seller,path:'/_api/push/subscribe',body:{endpoint:'https://10.0.0.5/internal',keys}})).status,400,'unknown push hosts are rejected (SSRF)');
  expectStatus(await subscribeAs(seller,'phone'),200,'subscribe phone');
  expectStatus(await subscribeAs(seller,'laptop'),200,'subscribe laptop');
  expectStatus(await subscribeAs(other,'shared'),200,'subscribe shared');
@@ -110,6 +111,13 @@ try{
  const burst=await Promise.all([1,2,3].map(n=>notice(seller,`Ráfaga ${n}`)));
  await Promise.all([runNoticePushSweep({db,send}),runNoticePushSweep({db,send})]);
  for(const id of burst)assert.equal(sentFor(id).length,1,`notice ${id} sent once`);
+
+ // A row with an unknown host (not through the endpoint) is dropped instead of called.
+ await db.insertInto('crmPushSubscriptions').values({userEmail:other.email,sessionId:`${stamp}-nd-other`,endpoint:'https://10.0.0.5/internal',p256dh:keys.p256dh,auth:keys.auth}).execute();
+ const guarded=await notice(other,'Guardia');await runNoticePushSweep({db,send});
+ assert.ok(!sent.some(entry=>entry.endpoint==='https://10.0.0.5/internal'),'never calls an unknown host');
+ assert.equal((await db.selectFrom('crmPushSubscriptions').select('id').where('endpoint','=','https://10.0.0.5/internal').executeTakeFirst()),undefined,'and drops that row');
+ assert.equal(sentFor(guarded).length,1,'the valid device still gets it');
 
  // 7e. Logging out deletes that session's subscriptions (cascade).
  assert.ok(await owner('phone'));
