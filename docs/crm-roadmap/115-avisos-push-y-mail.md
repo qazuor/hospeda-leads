@@ -185,7 +185,7 @@ export function noticeEmailDueAt({createdAt}:{createdAt:Date}):Date
 - Contenido del mail de un aviso: asunto = `title`; cuerpo = `body`, botón «Abrir en el CRM» (`PUBLIC_APP_URL + link`, o `/` sin link) y pie «Te llegó porque no lo viste en 2 horas. Elegí qué te llega por mail en Configuración → Avisos» con link a `/settings`.
 - Proceso `runNoticeEmailSweep({now})`, cada **5 min**, solo con `NOTICE_DELIVERY_ENABLED=1`, `BREVO_API_KEY`, `PUBLIC_APP_URL` y el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` (D12; `noticeDeliveryAllowed()` en `src/helpers/noticeDelivery.ts`, compartida por el push, el mail y el resumen; la fase 2 la sacó de `noticeEmail.ts` para que el push no dependa del módulo de mail):
   1. Primero, los reclamos vencidos (`email_claimed_at < now() - interval '10 minutes'` sin `emailed_at`): un proceso murió entre el envío y la marca, así que el resultado es incierto → `email_failed_at=now()` y una línea de log. **No se reclaman de nuevo** (regla de `AGENTS.md`, como `email_outbox` con `unknown`).
-  2. Reclamar como en §5.4 sobre `email_due_at <= now() AND emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND read_at IS NULL AND email_attempts < 3`, `LIMIT 50`.
+  2. Reclamar como en §5.4 sobre `email_due_at <= now() AND email_due_at >= now() - interval '96 hours' AND emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND read_at IS NULL AND email_attempts < 3`, `LIMIT 50`.
   3. Por aviso: usuario desactivado o `email` apagado para el tipo → `email_failed_at=now()` (no se manda nunca). Si no, `sendNoticeEmail`.
   4. `sent` → `emailed_at=now()`. `retryable` → `email_attempts += 1`, limpiar el reclamo (`email_claimed_at=NULL`); al tercer intento, `email_failed_at=now()`. `uncertain` o `failed` → `email_failed_at=now()` **sin reintentar** (regla de `AGENTS.md` para envíos de resultado incierto).
   5. Releer `read_at` justo antes de enviar: si se leyó entre el reclamo y el envío, no se manda (y se limpia el reclamo con `emailed_at` nulo y `email_failed_at=now()`, para que no vuelva a entrar).
@@ -346,7 +346,7 @@ Cada fase termina con typecheck, sus tests y build en verde.
 
 ### Fase 3 · Mail
 - T-010 `noticeEmail.ts` (envío y clasificación) + tests.
-- T-011 `runNoticeEmailSweep` + timer. **Pendiente de decidir antes de implementarla:** desde la fase 1, cada aviso no diario guarda `email_due_at`. Si la fase 1 llega a producción antes que esta, el primer barrido mandaría un mail por cada aviso sin leer acumulado desde entonces. Hace falta un tope de antigüedad en el barrido (o marcar fallidos los pendientes viejos al habilitar el envío), con su test. Encontrado en la revisión de la fase 1.
+- T-011 `runNoticeEmailSweep` + timer. **Decisión del propietario (08/12/2026): tope de 96 horas.** Un mail cuyo `email_due_at` tiene más de 96 horas no se manda nunca (se marca `email_failed_at`), así que prender el envío semanas después de la fase 1 no manda avisos acumulados. La limpieza (tope, reclamos vencidos y avisos leídos) corre en cada vuelta aunque el mail esté apagado.
 - T-012 `noticeDigest.ts` (`runMorningNotices`, contenido del resumen) + tests.
 
 ### Fase 4 · Cliente
