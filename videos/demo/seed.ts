@@ -125,6 +125,16 @@ async function runSeed(): Promise<void> {
   const names = [fixed.hero, fixed.taskBusiness, 'Cabañas Brisa del Palmar', 'Posada Río Uruguay', 'Complejo Las Glicinas', 'Refugio del Puerto', 'Termas del Molino', 'La Casa de los Lapachos', fixed.lookAlike];
   const oldAccounts = await db.selectFrom('crmAccounts').select('id').where('nombre', 'in', names).execute();
   const oldIds = oldAccounts.map((row) => row.id);
+  // Not tied to the demo businesses, so they are cleared on every run (also the first one on a database left by a partial run).
+  await db.transaction().execute(async (trx) => {
+    // Earnings and payouts are append-only (their triggers refuse deletes): on this disposable database they go with triggers off.
+    await sql`set local session_replication_role = replica`.execute(trx);
+    await sql`delete from seller_earnings`.execute(trx);
+    await sql`delete from seller_payouts`.execute(trx);
+    await sql`set local session_replication_role = origin`.execute(trx);
+    // Hospeda customers: the demo database holds only the ones this seed delivers.
+    for (const table of ['hospeda_link_marks', 'hospeda_links', 'hospeda_refund_decisions', 'hospeda_chargeback_reversals', 'hospeda_payments', 'hospeda_clients', 'hospeda_listings', 'hospeda_users', 'hospeda_events']) await sql`delete from ${sql.table(table)}`.execute(trx);
+  });
   if (oldIds.length) await db.transaction().execute(async (trx) => {
     await sql`create temp table video_demo_history_ids(entity text not null, entity_id text not null) on commit drop`.execute(trx);
     await sql`insert into video_demo_history_ids select 'crm_accounts', id::text from crm_accounts where id in (${sql.join(oldIds)}) union all select 'crm_contacts', id::text from crm_contacts where account_id in (${sql.join(oldIds)}) union all select 'crm_tasks', id::text from crm_tasks where account_id in (${sql.join(oldIds)}) union all select 'crm_activities', id::text from crm_activities where account_id in (${sql.join(oldIds)}) union all select 'crm_messages', id::text from crm_messages where account_id in (${sql.join(oldIds)}) or original_account_id in (${sql.join(oldIds)}) union all select 'crm_inbound_messages', id::text from crm_inbound_messages where account_id in (${sql.join(oldIds)})`.execute(trx);
@@ -144,13 +154,6 @@ async function runSeed(): Promise<void> {
     await sql`delete from crm_data_evidence where account_id in (${sql.join(oldIds)}) or original_account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_account_merges where source_id in (${sql.join(oldIds)}) or destination_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_communication_reads where account_id in (${sql.join(oldIds)})`.execute(trx);
-    // Earnings and payouts are append-only (their triggers refuse deletes): on this disposable database they go with triggers off.
-    await sql`set local session_replication_role = replica`.execute(trx);
-    await sql`delete from seller_earnings`.execute(trx);
-    await sql`delete from seller_payouts`.execute(trx);
-    await sql`set local session_replication_role = origin`.execute(trx);
-    // Hospeda customers: the demo database holds only the ones this seed delivers.
-    for (const table of ['hospeda_link_marks', 'hospeda_links', 'hospeda_refund_decisions', 'hospeda_chargeback_reversals', 'hospeda_payments', 'hospeda_clients', 'hospeda_listings', 'hospeda_users', 'hospeda_events']) await sql`delete from ${sql.table(table)}`.execute(trx);
     await sql`delete from crm_notices where user_email in (${fixed.seller}, ${fixed.admin}) or account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_work_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_commercial_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
@@ -233,7 +236,7 @@ async function runSeed(): Promise<void> {
       await callApi({ handler: notePOST, path: '/_api/business/notes', cookie, body: { accountId, body: 'Prefiere que le escriban a la tarde', requestKey: randomUUID() } });
       if (withScript) {
         // Video 7's «Abrir WhatsApp con Laura Benítez»: the same prepare and dispatch requests the composer sends.
-        const laura = await db.selectFrom('crmContacts').select('id').where('accountId', '=', BigInt(accountId)).where('name', '=', 'Laura Benítez').executeTakeFirstOrThrow();
+        const laura = await db.selectFrom('crmContacts').select('id').where('accountId', '=', String(accountId)).where('name', '=', 'Laura Benítez').executeTakeFirstOrThrow();
         const template = await db.selectFrom('messageTemplates').select('id').where('name', '=', 'Verificación del negocio · WhatsApp').executeTakeFirstOrThrow();
         const prepared = await callApi({ handler: communicationPOST, path: '/_api/communication', cookie, body: { action: 'prepare_general', id: randomUUID(), accountId, contactId: String(laura.id), channel: 'whatsapp', purpose: 'verification', otherPurpose: null, templateId: String(template.id) } });
         assert.ok(typeof prepared.id === 'string' && typeof prepared.revision === 'number', 'The WhatsApp draft was not prepared');
@@ -305,7 +308,7 @@ async function runSeed(): Promise<void> {
           const adminCookie = await sessionCookie(admin.id);
           const hero = await accountId(fixed.hero);
           await callApi({ handler: communicationRegisterPOST, path: '/_api/business/communication', cookie, body: { accountId: hero, requestKey: randomUUID(), how: 'call', outcome: 'sold', next: { kind: 'none' } } });
-          const sale = await db.selectFrom('crmAccountSales').select('id').where('accountId', '=', BigInt(hero)).orderBy('id', 'desc').executeTakeFirstOrThrow();
+          const sale = await db.selectFrom('crmAccountSales').select('id').where('accountId', '=', String(hero)).orderBy('id', 'desc').executeTakeFirstOrThrow();
           await callApi({ handler: reviewPOST, path: '/_api/admin/review', cookie: adminCookie, body: { action: 'confirm_sale', saleId: String(sale.id) } });
           const link = await db.selectFrom('hospedaLinks').select(['id', 'version']).where('userId', '=', userId).executeTakeFirstOrThrow();
           await callApi({ handler: linkDecidePOST, path: `/_api/admin/hospeda/links/${link.id}/decide`, cookie: adminCookie, body: { action: 'confirm', expectedVersion: link.version, business: { kind: 'existing', accountId: hero }, attribution: 'seller', sellerEmail: fixed.seller, commissionBase: 'list', fichaCompleta: false } });
@@ -364,7 +367,14 @@ async function seedLibrary({ adminEmail, adminCookie }: { adminEmail: string; ad
   assert.ok(r2Dir, 'Set CRM_VIDEO_R2_DIR (the folder demo/r2-stub.mjs serves) to seed checkpoint 13.');
   const { mkdir, writeFile, readFile } = await import('node:fs/promises');
   const { join, dirname } = await import('node:path');
-  const { rm } = await import('node:fs/promises');
+  const { rm, access } = await import('node:fs/promises');
+  // The folder is wiped only when it is the demo store: the seed leaves a marker there, or the folder is new.
+  const marker = join(r2Dir, '.crm-video-r2');
+  const isDemoStore = await access(marker).then(() => true, () => false);
+  const exists = await access(r2Dir).then(() => true, () => false);
+  assert.ok(isDemoStore || !exists, `CRM_VIDEO_R2_DIR (${r2Dir}) already exists and is not the demo store (no .crm-video-r2 marker). Point it at a new folder.`);
+  await mkdir(r2Dir, { recursive: true });
+  await writeFile(marker, 'Demo R2 store for the seller training videos (videos/demo/seed.ts). Safe to delete.\n');
   await rm(join(r2Dir, 'materials'), { recursive: true, force: true });
   const fileMaterial = async ({ title, description, kind, fileName, mime, body }: { title: string; description: string; kind: 'deliverable' | 'social'; fileName: string; mime: string; body: Buffer }): Promise<void> => {
     const id = randomUUID();
