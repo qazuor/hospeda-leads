@@ -26,6 +26,7 @@ export const VIDEOS: readonly VideoSpec[] = [
   { id: 'V09', device: 'desktop', chapter: 'Capítulo 9', title: 'Camino automático: el panel en WhatsApp Web', closing: 'El script guarda lo que se dijo. Qué pasó lo anotás vos, con «Registrar comunicación».' },
   { id: 'V11', device: 'desktop', chapter: 'Capítulo 11', title: 'Mis tareas y calendario', closing: 'Antes de irte, que no quede ninguna tarea de hoy sin «Hecha» o sin nueva fecha.' },
   { id: 'V11M', device: 'mobile', chapter: 'Capítulo 11', title: 'Mis tareas y calendario', closing: 'Antes de irte, que no quede ninguna tarea de hoy sin «Hecha» o sin nueva fecha.' },
+  { id: 'V12', device: 'desktop', chapter: 'Capítulo 12', title: 'Los estados del negocio', closing: 'El estado lo mueve lo que registrás. Las marcas aparte cuentan lo que no es un contacto.' },
   { id: 'V10', device: 'mobile', chapter: 'Capítulo 10', title: 'Registrar una comunicación desde el celular', closing: 'Registrá cada contacto apenas termina. Si no está registrado, para el CRM no pasó.' },
 ];
 

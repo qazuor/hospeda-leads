@@ -12,10 +12,12 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9 or 10.');
-const withHero = ['9', '10'].includes(checkpoint);
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10 or 11.');
+const withHero = ['9', '10', '11'].includes(checkpoint);
 /** Video 11 starts after video 10: El Ceibo «Interesado» and Hostería del Lago «Contactado», each with its automatic task. */
-const afterVisits = checkpoint === '10';
+const afterVisits = ['10', '11'].includes(checkpoint);
+/** Video 12 starts after video 11: El Ceibo's task postponed, and Las Glicinas' «No le interesa» from three months ago due today. */
+const afterTasks = checkpoint === '11';
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
 const createHero = ['3', '4', '6', '7'].includes(checkpoint);
@@ -44,7 +46,7 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
@@ -54,6 +56,7 @@ const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commerci
   import('../../src/endpoints/communication.js'),
   import('../../src/endpoints/userscript.js'),
   import('../../src/endpoints/business_communication_POST.js'),
+  import('../../src/endpoints/work.js'),
   import('superjson'),
 ]);
 
@@ -228,6 +231,21 @@ async function runSeed(): Promise<void> {
     };
     await register(fixed.hero, 'in_person', 'interested', arDay(0));
     await register(fixed.taskBusiness, 'whatsapp', 'talked', arDay(1));
+    if (afterTasks) {
+      // Video 11's «Posponer» on El Ceibo's task: «No llegué», in 3 days, through the same request «Mis tareas» sends.
+      const task = await db.selectFrom('crmTasks').innerJoin('crmAccounts', 'crmAccounts.id', 'crmTasks.accountId').select(['crmTasks.id', 'crmTasks.updatedAt'])
+        .where('crmAccounts.nombre', '=', fixed.hero).where('crmTasks.completedAt', 'is', null).executeTakeFirstOrThrow();
+      await callApi({ handler: workPOST, path: '/_api/work', cookie, body: { action: 'task_postpone', taskId: String(task.id), expectedUpdatedAt: new Date(task.updatedAt).toISOString(), reasonCode: 'not_reached', date: arDay(3) } });
+      // Las Glicinas said no three months ago and asked to be called again today: registered now, then dated back.
+      await register('Complejo Las Glicinas', 'call', 'not_interested', arDay(0));
+      const glicinas = await db.selectFrom('crmAccounts').select('id').where('nombre', '=', 'Complejo Las Glicinas').executeTakeFirstOrThrow();
+      const past = new Date(now.getTime() - 92 * 86400000);
+      await db.updateTable('crmActivities').set({ occurredAt: past, createdAt: past }).where('accountId', '=', glicinas.id).execute();
+      await db.updateTable('crmTasks').set({ createdAt: past, updatedAt: past }).where('accountId', '=', glicinas.id).execute();
+      // Dating back writes its own journal rows (no actor): drop them and date the original ones back too.
+      await db.deleteFrom('crmWorkJournal').where('accountId', '=', glicinas.id).where('actorEmail', 'is', null).execute();
+      await db.updateTable('crmWorkJournal').set({ createdAt: past }).where('accountId', '=', glicinas.id).execute();
+    }
   }
   // Video 8's token «Notebook oficina», created through the same request «Crear token» sends; the take hands it to the script.
   const scriptToken = withScript ? (await callApi({ handler: tokenCreate, path: '/_api/userscript/tokens', cookie, body: { label: 'Notebook oficina' }, json: true })).token : undefined;
