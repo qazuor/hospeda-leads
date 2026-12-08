@@ -1,3 +1,14 @@
+## Spec 115 — fase 2: avisos como notificación push — 08/12/2026
+
+Rama `feat/spec-115-push` (T-006 a T-009). Con `NOTICE_DELIVERY_ENABLED=1`, el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` y claves VAPID, el servidor manda cada aviso nuevo como notificación. Todavía no hay forma de activarlas desde la app: el service worker y la pantalla son la fase 4.
+
+- `web-push` (tipos propios en `src/types/web-push.d.ts`). `noticePush.ts`: barrido cada 30 s con reclamo `FOR UPDATE SKIP LOCKED`, relectura antes de enviar, un intento por aviso, borrado de suscripciones 404/410 o con 10 fallos seguidos. Los pendientes de más de 10 minutos se marcan sin enviar en cada vuelta, aunque el push esté apagado.
+- `noticeDelivery.ts`: control D12 compartido (la spec lo ubicaba en `noticeEmail.ts`).
+- Endpoints `GET /_api/push/config`, `POST /_api/push/subscribe` y `/unsubscribe`. Solo se aceptan endpoints de FCM, Mozilla, Apple y WNS (SSRF); una sesión tiene una sola suscripción; cerrar sesión la borra (cascada).
+- `npm run local` fuerza vacías `NOTICE_DELIVERY_ENABLED` y las claves VAPID. Variables nuevas en `docs/COOLIFY_DEPLOY.md` y `.env.example`.
+- Validación local: typecheck, build, unitarios de `noticePush`, `noticeDelivery`, `pushEndpoint`, `push.schema`, `notices`, `scripts/local/lib.spec.ts` y rutas; `test:notice-delivery` (nuevo, en CI) contra Postgres 17 descartable; envío real con `web-push` contra un puerto cerrado (carga, VAPID, cifrado y clasificación del error). Sin envío a un dispositivo real: eso queda para el smoke de §7.4.
+- Siguiente: fase 3 (mail y resumen de las 8). Antes, decidir el tope de antigüedad del barrido de mail (§9, T-011).
+
 ## Spec 115 — fase 1: datos y preferencias de avisos — 08/12/2026
 
 Rama `feat/spec-115-notice-data` (T-001 a T-005 de la [spec 115](crm-roadmap/115-avisos-push-y-mail.md)). Todavía no manda nada: sin push, sin mail, sin resumen.
