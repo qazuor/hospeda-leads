@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {sql} from 'kysely';
 import {post as mutateNotices} from '../src/endpoints/notices';
@@ -153,6 +154,14 @@ try{
 
  // 7e. Logging out deletes that session's subscriptions (cascade).
  assert.ok(await owner('phone'));
+ // The service worker's notification click marks the notice as read with the exact body sw.js sends (plain fetch, SuperJSON envelope).
+ const swSource=readFileSync(new URL('../public/sw.js',import.meta.url),'utf8');
+ assert.ok(swSource.includes("JSON.stringify({ json: { action: 'read', ids: [id] } })"),'sw.js sends the SuperJSON envelope');
+ const clicked=await createNotice(db,{userEmail:seller.email,kind:'task_assigned',title:'Tocada',body:'Desde la notificación'});
+ const clickedId=clicked??'';assert.ok(clickedId,'notice for the click');
+ const clickResponse=await mutateNotices(new Request('http://localhost/_api/notices',{method:'POST',headers:{cookie:seller.cookie,'content-type':'application/json'},body:JSON.stringify({json:{action:'read',ids:[clickedId]}})}));
+ assert.equal(clickResponse.status,200,`notification click read: ${await clickResponse.text()}`);
+ assert.ok((await db.selectFrom('crmNotices').select('readAt').where('id','=',clickedId).executeTakeFirstOrThrow()).readAt,'clicked notice is read');
  expectStatus(await call(logout,{user:seller,path:'/_api/auth/logout',body:{}}),200,'logout');
  assert.equal(await owner('phone'),null,'logout deletes the subscription');
 
