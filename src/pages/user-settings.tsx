@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Monitor, Moon, Sun, TriangleAlert } from 'lucide-react';
+import { Bell, CheckCircle2, Monitor, Moon, Sun, TriangleAlert } from 'lucide-react';
 import { Switch } from '@mantine/core';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -9,6 +9,9 @@ import { QueryErrorNotice } from '../components/QueryErrorNotice';
 import { getProfile } from '../endpoints/profile_GET.schema';
 import { postProfile } from '../endpoints/profile_POST.schema';
 import { getNotices, saveNotices } from '../endpoints/notices.schema';
+import { getPushConfig } from '../endpoints/push.schema';
+import { disablePush, enablePush, pushDeviceState, type PushDeviceState } from '../helpers/pushClient';
+import type { EmailNoticeKey } from '../helpers/notices';
 import { AUTH_QUERY_KEY } from '../helpers/useAuth';
 import { useGuardedMutation } from '../helpers/useGuardedMutation';
 import { recheckUserscript, useCurrentUserEmail, useUserscriptStatus } from '../helpers/useUserscriptStatus';
@@ -20,7 +23,7 @@ import { USERSCRIPT_VERSION } from '../../userscript/src/version';
 import styles from '../components/settings/UserSettings.module.css';
 
 const BUSY = 'La operación está en curso. Esperá a que termine para continuar.';
-type NoticeKind = (typeof noticeKinds)[number];
+type EmailKind = Exclude<EmailNoticeKey, 'daily_summary'>;
 
 /** «Mis datos»: name, full name and phone; the Hospeda email cannot change. The password changes through the recovery link. */
 function MyData() {
@@ -68,21 +71,65 @@ function WhatsappScript() {
   </>;
 }
 
-/** «Avisos»: one switch per event, saved right away; the notices are in the CRM only (email is a later spec). */
+/** «Notificaciones en este dispositivo» (spec 115 §5.9): turns this browser's push subscription on or off. Hidden when the server sends no push. */
+function DeviceNotifications() {
+  const qc = useQueryClient();
+  const config = useQuery({ queryKey: ['push-config'], queryFn: ({ signal }) => getPushConfig({ signal }) });
+  const device = useQuery({ queryKey: ['push-device'], queryFn: pushDeviceState, enabled: config.data?.enabled === true });
+  const publicKey = config.data?.publicKey ?? null;
+  const done = (state: PushDeviceState) => qc.setQueryData(['push-device'], state);
+  const enable = useGuardedMutation({ mutationFn: () => enablePush({ publicKey: publicKey ?? '' }), onSuccess: done });
+  const disable = useGuardedMutation({ mutationFn: disablePush, onSuccess: done });
+  if (!config.data?.enabled || !publicKey || !device.data) return null;
+  const state = device.data;
+  const busy = enable.isPending || disable.isPending;
+  return <div className={styles.status} role="group" aria-label="Notificaciones en este dispositivo">
+    <Bell size={20} aria-hidden="true"/>
+    <div><b>Notificaciones en este dispositivo</b>
+      {state === 'unsupported' && <p>Este navegador no muestra notificaciones.</p>}
+      {state === 'ios-install' && <p>En iPhone, primero agregá el CRM a la pantalla de inicio: tocá Compartir y después "Agregar a inicio". Abrilo desde ahí y activá las notificaciones.</p>}
+      {state === 'denied' && <p>Las bloqueaste en el navegador. Para recibirlas, permitilas en la configuración del sitio.</p>}
+      {state === 'enabled' && <p role="status">Activadas en este dispositivo</p>}
+      {(enable.error || disable.error) && <p role="alert" className={styles.error}>{(enable.error ?? disable.error)?.message}</p>}
+      {(state === 'default' || state === 'granted-unsubscribed') && <div className={styles.actions}>
+        <Button onClick={() => enable.mutate()} disabled={busy} disabledReason={BUSY}>{enable.isPending ? 'Activando…' : enable.error ? 'Reintentar' : 'Activar notificaciones'}</Button></div>}
+      {state === 'enabled' && <div className={styles.actions}>
+        <Button variant="outline" onClick={() => disable.mutate()} disabled={busy} disabledReason={BUSY}>{disable.isPending ? 'Desactivando…' : disable.error ? 'Reintentar' : 'Desactivar'}</Button></div>}
+    </div>
+  </div>;
+}
+
+type Column = 'crm' | 'push' | 'email';
+type NoticeChange = { column: Column; key: string };
+
+/** «Avisos»: per event, «En el CRM», «Notificación» and «Mail» switches, each saved right away; the daily events go by mail inside the 08:00 summary. */
 function Notices() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['notices'], queryFn: ({ signal }) => getNotices({ signal }) });
   const save = useGuardedMutation({ mutationFn: saveNotices, onSuccess: async () => { await qc.invalidateQueries({ queryKey: ['notices'] }); } });
-  const [pending, setPending] = React.useState<NoticeKind | null>(null);
+  const [pending, setPending] = React.useState<NoticeChange | null>(null);
   if (q.error && !q.data) return <QueryErrorNotice error={q.error} onRetry={() => void q.refetch()} busy={q.isFetching}/>;
   if (!q.data) return <p className={styles.muted} role="status">Cargando tus avisos…</p>;
-  const prefs = q.data.preferences;
-  const toggle = (kind: NoticeKind, value: boolean) => { setPending(kind); save.mutate({ action: 'preferences', preferences: { ...prefs, [kind]: value } }, { onSettled: () => setPending(null) }); };
+  const prefs = q.data.preferences, channels = q.data.channels;
+  const toggle = (change: NoticeChange, value: boolean) => {
+    setPending(change);
+    const input = change.column === 'crm' ? { action: 'preferences' as const, preferences: { ...prefs, [change.key]: value } }
+      : { action: 'channel_preferences' as const, channel: change.column, preferences: { ...channels[change.column], [change.key]: value } };
+    save.mutate(input, { onSettled: () => setPending(null) });
+  };
+  const saving = (column: Column, key: string) => pending?.column === column && pending.key === key && <span className={styles.muted}> Guardando…</span>;
+  const sw = (column: Column, key: string, label: string, checked: boolean, off = false) => <><Switch aria-label={off ? `${label}. Apagado porque no recibís este aviso en el CRM: prendé «En el CRM» para usarlo.` : label} checked={checked} disabled={save.isPending || off} onChange={e => toggle({ column, key }, e.currentTarget.checked)}/>{saving(column, key)}</>;
   return <>
-    <table className={styles.table}><thead><tr><th>Cuándo</th><th>En el CRM</th></tr></thead>
-      <tbody>{noticeKinds.map(kind => <tr key={kind}><td>{noticeKindLabels[kind]}</td><td><Switch aria-label={noticeKindLabels[kind]} checked={prefs[kind] !== false} disabled={save.isPending} onChange={e => toggle(kind, e.currentTarget.checked)}/>{pending === kind && <span className={styles.muted}> Guardando…</span>}</td></tr>)}</tbody></table>
+    <table className={styles.table}><thead><tr><th>Cuándo</th><th>En el CRM</th><th>Notificación</th><th>Mail</th></tr></thead>
+      <tbody>{noticeKinds.map(kind => { const label = noticeKindLabels[kind], off = prefs[kind] === false, daily = kind === 'tasks_today' || kind === 'task_overdue'; return <tr key={kind}>
+        <td>{label}</td>
+        <td>{sw('crm', kind, `En el CRM: ${label}`, prefs[kind] !== false)}</td>
+        <td>{sw('push', kind, `Notificación: ${label}`, channels.push[kind] !== false, off)}</td>
+        <td>{daily ? <span className={styles.muted}>En el resumen ({channels.email.daily_summary !== false ? 'prendido' : 'apagado'})</span> : sw('email', kind, `Mail: ${label}`, channels.email[kind as EmailKind] !== false, off)}</td>
+      </tr>; })}
+      <tr><td>Resumen de las 8</td><td/><td/><td>{sw('email', 'daily_summary', 'Mail: Resumen de las 8', channels.email.daily_summary !== false)}</td></tr></tbody></table>
     {save.error && <p role="alert" className={styles.error}>{save.error.message} Volvé a tocar el aviso para reintentar.</p>}
-    <p className={styles.muted}>Los avisos aparecen arriba de todo en Inicio. Los avisos por mail llegan más adelante.</p>
+    <p className={styles.muted}>Las notificaciones llegan al momento a los dispositivos donde las activaste. El mail llega si no viste el aviso en 2 horas (de noche, a las 8).</p>
   </>;
 }
 
@@ -101,7 +148,7 @@ export default function UserSettingsPage() {
     <header className={styles.head}><h1>Configuración</h1><p>Tus datos y cómo usás el CRM</p></header>
     <section className={styles.card} aria-labelledby="s-data"><header><h2 id="s-data">Mis datos</h2></header><MyData/></section>
     <section className={styles.card} aria-labelledby="s-wa"><header><h2 id="s-wa">WhatsApp</h2></header><WhatsappScript/></section>
-    <section className={styles.card} aria-labelledby="s-notices"><header><h2 id="s-notices">Avisos</h2><p>Elegí de qué querés enterarte</p></header><Notices/></section>
+    <section className={styles.card} aria-labelledby="s-notices"><header><h2 id="s-notices">Avisos</h2><p>Elegí de qué querés enterarte</p></header><DeviceNotifications/><Notices/></section>
     <section className={styles.card} aria-labelledby="s-theme"><header><h2 id="s-theme">Tema</h2></header><Theme/></section>
   </main>;
 }
