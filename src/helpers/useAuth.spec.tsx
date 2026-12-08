@@ -4,6 +4,9 @@ import { vi } from "vitest";
 import { AuthProvider, useAuth, AUTH_QUERY_KEY, RELOGIN_GRACE_MS, SESSION_REFRESH_INTERVAL_MS, SESSION_STALE_MS } from "./useAuth";
 import { authNavigation, LOGOUT_STORAGE_KEY } from "./authSync";
 import { SESSION_EXPIRED_EVENT } from "./apiClient";
+import { unsubscribeBrowserPush } from "./pushClient";
+
+vi.mock("./pushClient", () => ({ unsubscribeBrowserPush: vi.fn() }));
 
 const USER = { id: 1, email: "a@b.c", displayName: "A", fullName: "A", avatarUrl: null, role: "admin" };
 
@@ -298,6 +301,15 @@ describe("AuthProvider session keepalive", () => {
       await act(async () => { await auth!.logout(); });
       expect(window.localStorage.getItem(LOGOUT_STORAGE_KEY)).not.toBeNull();
       expect(assignMock).not.toHaveBeenCalled();
+    });
+
+    it("logout drops the device push subscription and still completes", async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      mountWith(queryClient);
+      await advance(0);
+      await act(async () => { await auth!.logout(); });
+      expect(unsubscribeBrowserPush).toHaveBeenCalledTimes(1);
+      expect(window.localStorage.getItem(LOGOUT_STORAGE_KEY)).not.toBeNull();
     });
 
     it("logout succeeds when the server session is already gone", async () => {

@@ -14,6 +14,7 @@ import { ProfileDialog } from './ProfileDialog';
 import { RouteLoading } from './RouteLoading';
 import { UserscriptRequirement } from './UserscriptRequirement';
 import { OnlineUsersIndicator } from './OnlineUsersIndicator';
+import { usePushResync } from '../helpers/pushClient';
 import { usePresenceHeartbeat } from '../helpers/usePresenceHeartbeat';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './DropdownMenu';
 import styles from './AppLayout.module.css';
@@ -36,6 +37,7 @@ export function AppLayout() {
   const authenticated = authState.type === 'authenticated';
   const isAdmin = authenticated && authState.user.role === 'admin';
   usePresenceHeartbeat(authenticated && !sessionExpired);
+  usePushResync({ enabled: authenticated && !sessionExpired });
   const badges = useNavigationBadges({ enabled: authenticated && !sessionExpired, isAdmin });
   const sex = useProfileSex({ enabled: authenticated && !sessionExpired });
   const displayName = authenticated ? authState.user.displayName : '';

@@ -1,0 +1,98 @@
+import React from 'react';
+import {getPushConfig,subscribePush,unsubscribePush} from '../endpoints/push.schema';
+
+/** Where this browser stands for notifications: usable, unsupported, or an iPhone/iPad where the CRM must be added to the home screen first. */
+export type PushSupport='ok'|'unsupported'|'ios-install';
+/** What the device block shows (spec 115 §5.9): `denied` is the browser permission, `default` not asked yet, `granted` may or may not have a subscription. */
+export type PushDeviceState='unsupported'|'ios-install'|'default'|'denied'|'enabled'|'granted-unsubscribed';
+
+const WORKER_URL='/sw.js';
+const isIos=():boolean=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=():boolean=>(navigator as Navigator&{standalone?:boolean}).standalone===true;
+
+/** Decodes a base64url string (the VAPID public key) into the bytes `applicationServerKey` expects. */
+export function base64UrlToBytes({value}:{value:string}):Uint8Array<ArrayBuffer> {
+ const padded=(value+'='.repeat((4-value.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/');
+ const raw=atob(padded),bytes=new Uint8Array(new ArrayBuffer(raw.length));
+ for(let index=0;index<raw.length;index++)bytes[index]=raw.charCodeAt(index);
+ return bytes;
+}
+
+/** Detects whether this browser can show notifications. iOS Safari outside the installed app has no `PushManager`, so that case is checked first. */
+export function pushSupport():PushSupport {
+ if(typeof navigator==='undefined')return 'unsupported';
+ if(isIos()&&!standalone())return 'ios-install';
+ return 'serviceWorker' in navigator&&typeof window!=='undefined'&&'PushManager' in window&&'Notification' in window?'ok':'unsupported';
+}
+
+async function currentSubscription():Promise<PushSubscription|null> {
+ const registration=await navigator.serviceWorker.getRegistration(WORKER_URL);
+ return registration?registration.pushManager.getSubscription():null;
+}
+
+/** Resolves the state of this device for the settings block. Never throws: a failed lookup reads as «not subscribed». */
+export async function pushDeviceState():Promise<PushDeviceState> {
+ const support=pushSupport();
+ if(support!=='ok')return support;
+ if(Notification.permission==='denied')return 'denied';
+ if(Notification.permission==='default')return 'default';
+ try{return (await currentSubscription())?'enabled':'granted-unsubscribed';}catch{return 'granted-unsubscribed';}
+}
+
+const toBody=(subscription:PushSubscription)=>{
+ const json=subscription.toJSON();
+ return {endpoint:json.endpoint??subscription.endpoint,keys:{p256dh:json.keys?.p256dh??'',auth:json.keys?.auth??''},userAgent:navigator.userAgent.slice(0,300)};
+};
+
+/**
+ * «Activar notificaciones»: asks for permission, registers the worker, subscribes with the server's VAPID key and tells the server.
+ * Returns the resulting state. A failure after the permission was granted throws; the permission is kept so «Reintentar» does not ask again.
+ */
+export async function enablePush({publicKey}:{publicKey:string}):Promise<PushDeviceState> {
+ const support=pushSupport();
+ if(support!=='ok')return support;
+ const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+ if(permission==='denied')return 'denied';
+ if(permission!=='granted')return 'default';
+ await navigator.serviceWorker.register(WORKER_URL);
+ const registration=await navigator.serviceWorker.ready;
+ const subscription=(await registration.pushManager.getSubscription())??await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToBytes({value:publicKey})});
+ await subscribePush(toBody(subscription));
+ return 'enabled';
+}
+
+/** «Desactivar»: removes the subscription on the server, then in the browser. A server failure throws before the browser one is dropped, so a retry still finds it. */
+export async function disablePush():Promise<PushDeviceState> {
+ const subscription=pushSupport()==='ok'?await currentSubscription():null;
+ if(subscription){await unsubscribePush({endpoint:subscription.endpoint});await subscription.unsubscribe();}
+ return 'granted-unsubscribed';
+}
+
+/**
+ * Runs on every app load after login: when the permission is already granted and the browser has a subscription, registers the worker
+ * and re-sends the subscription so the server row follows the current session (spec 115 §5.7). Silent: it never throws.
+ */
+export async function resyncPushSubscription():Promise<void> {
+ try{
+  if(pushSupport()!=='ok'||Notification.permission!=='granted')return;
+  const config=await getPushConfig();
+  if(!config.enabled)return;
+  await navigator.serviceWorker.register(WORKER_URL);
+  const subscription=await currentSubscription();
+  if(subscription)await subscribePush(toBody(subscription));
+ }catch{/* Best effort: the settings block shows the real state. */}
+}
+
+/** Logout helper: drops this browser's subscription without waiting on or failing the sign-out. The server row goes with the session (cascade). */
+export function unsubscribeBrowserPush():void {
+ try{
+  if(typeof navigator==='undefined'||!('serviceWorker' in navigator))return;
+  void currentSubscription().then(subscription=>subscription?.unsubscribe()).catch(()=>undefined);
+ }catch{/* Never block the logout. */}
+}
+
+/** Calls {@link resyncPushSubscription} once per mount while `enabled` (the authenticated shell). */
+export function usePushResync({enabled}:{enabled:boolean}):void {
+ const done=React.useRef(false);
+ React.useEffect(()=>{if(!enabled||done.current)return;done.current=true;void resyncPushSubscription();},[enabled]);
+}

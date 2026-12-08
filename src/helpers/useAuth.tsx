@@ -11,6 +11,7 @@ import { getSession } from "../endpoints/auth/session_GET.schema";
 import { postLogout } from "../endpoints/auth/logout_POST.schema";
 import { User } from "./User";
 import { CrmApiError, SESSION_EXPIRED_EVENT } from "./apiClient";
+import { unsubscribeBrowserPush } from "./pushClient";
 import { authNavigation, broadcastLogout, onLogoutElsewhere } from "./authSync";
 
 // React Query key for auth session. Make sure to optimistically update user infos using this.
@@ -137,6 +138,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           : { type: "unauthenticated" };
 
   const logout = useCallback(async () => {
+    // Drop this device's push subscription without waiting: a failure here must never block the sign-out (spec 115 §5.7).
+    unsubscribeBrowserPush();
     // Cancel any in-flight session refresh so it cannot restore the user after logout
     await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY });
     // Optimistically update UI
