@@ -13,7 +13,7 @@ import { getPushConfig } from '../endpoints/push.schema';
 import { CrmApiError } from '../helpers/apiClient';
 import { disablePush, enablePush, pushDeviceState, type PushDeviceState } from '../helpers/pushClient';
 import type { EmailNoticeKey } from '../helpers/notices';
-import { AUTH_QUERY_KEY } from '../helpers/useAuth';
+import { AUTH_QUERY_KEY, useAuth } from '../helpers/useAuth';
 import { useGuardedMutation } from '../helpers/useGuardedMutation';
 import { recheckUserscript, useCurrentUserEmail, useUserscriptStatus } from '../helpers/useUserscriptStatus';
 import { userscriptContactBlock } from '../helpers/userscriptGate';
@@ -76,10 +76,12 @@ function WhatsappScript() {
 function DeviceNotifications() {
   const qc = useQueryClient();
   const config = useQuery({ queryKey: ['push-config'], queryFn: ({ signal }) => getPushConfig({ signal }) });
-  const device = useQuery({ queryKey: ['push-device'], queryFn: pushDeviceState, enabled: config.data?.enabled === true });
+  const { authState } = useAuth();
+  const userEmail = authState.type === 'authenticated' ? authState.user.email : '';
+  const device = useQuery({ queryKey: ['push-device', userEmail], queryFn: () => pushDeviceState({ userEmail }), enabled: config.data?.enabled === true && userEmail !== '' });
   const publicKey = config.data?.publicKey ?? null;
-  const done = (state: PushDeviceState) => qc.setQueryData(['push-device'], state);
-  const enable = useGuardedMutation({ mutationFn: () => enablePush({ publicKey: publicKey ?? '' }), onSuccess: done });
+  const done = (state: PushDeviceState) => qc.setQueryData(['push-device', userEmail], state);
+  const enable = useGuardedMutation({ mutationFn: () => enablePush({ publicKey: publicKey ?? '', userEmail }), onSuccess: done });
   const disable = useGuardedMutation({ mutationFn: disablePush, onSuccess: done });
   if (config.error && !config.data) return <QueryErrorNotice error={config.error} onRetry={() => void config.refetch()} busy={config.isFetching} label="Reintentar"/>;
   if (!config.data?.enabled || !publicKey || !device.data) return null;

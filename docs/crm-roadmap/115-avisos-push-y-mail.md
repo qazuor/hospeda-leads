@@ -213,6 +213,7 @@ export function noticeEmailDueAt({createdAt}:{createdAt:Date}):Date
 
 - Todos exigen sesión (`getServerUserSession`). `subscribe` hace upsert por `endpoint` y **reasigna** la fila al usuario y a la sesión actuales (un dispositivo compartido notifica solo al último que la activó). `unsubscribe` borra solo si la fila es del usuario actual.
 - El cliente llama `subscribe` en cada carga de la app cuando el permiso ya está concedido y existe una suscripción del `PushManager`: así la fila sigue a la sesión vigente después de volver a entrar.
+- **Decisión del propietario (08/12/2026), navegador compartido:** el cliente guarda en `localStorage` (`hospeda-crm:push-owner`) el mail de quien activó las notificaciones en ese navegador, y solo las sesiones de esa persona reenvían la suscripción. Otro usuario que entra en el mismo navegador ve «Activar notificaciones» y no recibe nada hasta activarlas él (eso lo deja como nuevo dueño). Desactivar, cerrar sesión o una clave VAPID vieja borran el dueño.
 - `push.schema.ts` con las funciones del cliente, como el resto de los endpoints; registrar las rutas a mano en `src/server/app.ts`.
 - Cerrar sesión (`src/endpoints/auth/logout_POST.ts` borra la fila de `sessions`): la cascada de `session_id` borra la suscripción en el mismo request, sin depender del cliente. Una sesión vencida deja de recibir por el filtro de `expires_at` (§5.4) y su fila se borra cuando `getServerUserSession` limpia las sesiones vencidas. Además, `logout()` (`src/helpers/useAuth.tsx:139`) llama `PushManager.unsubscribe()` sin esperar (si falla, no frena la salida). El cierre de sesión desde otra pestaña (`authSync.ts`) queda cubierto por la cascada (D10).
 
@@ -262,7 +263,7 @@ export function noticeEmailDueAt({createdAt}:{createdAt:Date}):Date
 | Brevo no responde (timeout) o corta la conexión | Incierto: fallido sin reintentar. |
 | Proceso muere entre el envío del mail y la marca | El reclamo vencido se marca fallido; no se reenvía. |
 | Suscripción vencida (404/410) | Se borra. |
-| Dispositivo compartido | La suscripción queda del último usuario que la activó; cerrar sesión la borra (cascada de `session_id`). |
+| Dispositivo compartido | La suscripción queda del último usuario que la activó; cerrar sesión la borra (cascada de `session_id`). Si la sesión vence sin cerrar sesión, el siguiente usuario no la hereda: solo quien la activó la reenvía (dueño guardado en el navegador). |
 | Sesión vencida | El dispositivo deja de recibir (filtro por `expires_at`); al volver a entrar, la carga de la app reasigna la suscripción a la sesión nueva. |
 | Vendedor abre el CRM antes de las 08:00 | Los diarios se crean sin notificación (D11); el proceso de las 08:00 no los duplica. |
 | Staging con copia de producción y clave de Brevo | No manda: el host no está en `NOTICE_DELIVERY_HOSTS` (D12). |

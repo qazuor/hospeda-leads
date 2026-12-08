@@ -37,7 +37,7 @@ export function AppLayout() {
   const authenticated = authState.type === 'authenticated';
   const isAdmin = authenticated && authState.user.role === 'admin';
   usePresenceHeartbeat(authenticated && !sessionExpired);
-  usePushResync({ enabled: authenticated && !sessionExpired });
+  usePushResync({ enabled: authenticated && !sessionExpired, userEmail: authenticated ? authState.user.email : null });
   useNoticeOpenMessages({ navigate: useNavigate() });
   const badges = useNavigationBadges({ enabled: authenticated && !sessionExpired, isAdmin });
   const sex = useProfileSex({ enabled: authenticated && !sessionExpired });
