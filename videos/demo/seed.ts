@@ -4,19 +4,23 @@ import { sql } from 'kysely';
 
 /**
  * Seeds the disposable video database at a story checkpoint: `0` is the demo base (El Ceibo does not exist yet), `8` is
- * the base plus an unread email from Cabañas Brisa del Palmar and its «te respondió» notice (videos 2 and 7), `9` is
+ * the base plus an unread email from Cabañas Brisa del Palmar and its «te respondió» notice (videos 2 and 7), `2` is `8`
+ * plus «Casa Ceibo» in Concordia under another seller (the look-alike video 3 warns about), `9` is
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 8 or 9.');
+assert.ok(['0', '2', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 8 or 9.');
 const withHero = checkpoint === '9';
-const withReply = checkpoint === '8';
+const withReply = checkpoint === '8' || checkpoint === '2';
+const withLookAlike = checkpoint === '2';
 const replyBusiness = 'Cabañas Brisa del Palmar';
 const replyEmail = 'reservas@brisadelpalmar.demo.test';
 
 const fixed = {
   seller: 'sofia@demo.hospeda.test',
   admin: 'martin@demo.hospeda.test',
+  otherSeller: 'lucas@demo.hospeda.test',
+  lookAlike: 'Casa Ceibo',
   hero: 'Casa de Campo El Ceibo',
   taskBusiness: 'Hostería del Lago',
 };
@@ -43,6 +47,12 @@ async function runSeed(): Promise<void> {
   const admin = await db.insertInto('users').values({
     email: fixed.admin, displayName: 'Martín Ríos', fullName: 'Martín Ríos', role: 'admin',
   }).onConflict((conflict) => conflict.column('email').doUpdateSet({ displayName: 'Martín Ríos', fullName: 'Martín Ríos', role: 'admin' })).returningAll().executeTakeFirstOrThrow();
+  await db.insertInto('users').values({
+    email: fixed.otherSeller, displayName: 'Lucas Pereyra', fullName: 'Lucas Pereyra', role: 'user', sex: 'M',
+  }).onConflict((conflict) => conflict.column('email').doUpdateSet({ displayName: 'Lucas Pereyra', fullName: 'Lucas Pereyra', role: 'user' })).execute();
+  // The CRM only assigns businesses to people who accepted their invitation (a password row). The hash is unusable on
+  // purpose: the take signs in with the seeded session cookie, never with a password.
+  await sql`INSERT INTO user_passwords(user_id,password_hash) SELECT u.id,'!video-demo-no-login' FROM users u WHERE u.email IN (${fixed.seller},${fixed.otherSeller}) AND NOT EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id=u.id)`.execute(db);
   await db.insertInto('crmVerticals').values({ name: 'Alojamiento', sortOrder: 1, active: true }).onConflict((conflict) => conflict.column('name').doUpdateSet({ active: true })).execute();
   for (const city of ['Colón', 'Concordia', 'Gualeguaychú']) {
     await db.insertInto('crmCities').values({ name: city, active: true }).onConflict((conflict) => conflict.column('name').doUpdateSet({ active: true })).execute();
@@ -55,7 +65,7 @@ async function runSeed(): Promise<void> {
   const cookie = response.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie, 'Session cookie was not created');
 
-  const names = [fixed.hero, fixed.taskBusiness, 'Cabañas Brisa del Palmar', 'Posada Río Uruguay', 'Complejo Las Glicinas', 'Refugio del Puerto', 'Termas del Molino', 'La Casa de los Lapachos'];
+  const names = [fixed.hero, fixed.taskBusiness, 'Cabañas Brisa del Palmar', 'Posada Río Uruguay', 'Complejo Las Glicinas', 'Refugio del Puerto', 'Termas del Molino', 'La Casa de los Lapachos', fixed.lookAlike];
   const oldAccounts = await db.selectFrom('crmAccounts').select('id').where('nombre', 'in', names).execute();
   const oldIds = oldAccounts.map((row) => row.id);
   if (oldIds.length) await db.transaction().execute(async (trx) => {
@@ -97,17 +107,19 @@ async function runSeed(): Promise<void> {
     { name: 'Refugio del Puerto', city: 'Colón', status: 'new' as const, phone: '+54 9 3447 000-006' },
     { name: 'Termas del Molino', city: 'Concordia', status: 'interested' as const, phone: '+54 9 345 000-007' },
     { name: 'La Casa de los Lapachos', city: 'Gualeguaychú', status: 'contacted' as const, phone: '+54 9 3446 000-008' },
+    { name: fixed.lookAlike, city: 'Concordia', status: 'contacted' as const, phone: '+54 9 345 000-009', owner: fixed.otherSeller },
   ];
   const accountIds = new Map<string, string>();
-  for (const record of records.filter((item) => withHero || item.name !== fixed.hero)) {
+  for (const record of records.filter((item) => (withHero || item.name !== fixed.hero) && (withLookAlike || item.name !== fixed.lookAlike))) {
+    const owner = 'owner' in record ? record.owner : fixed.seller;
     const values = {
       nombre: record.name, tipo: 'Alojamiento', ciudad: record.city, telefono: record.phone, whatsapp: record.phone,
-      assignedUserEmail: fixed.seller, status: record.status, verifiedAt: now, verifiedByEmail: fixed.seller,
+      assignedUserEmail: owner, status: record.status, verifiedAt: now, verifiedByEmail: owner,
       email: record.name === replyBusiness ? replyEmail : null,
     };
     const accountId = (await db.insertInto('crmAccounts').values(values).returning('id').executeTakeFirstOrThrow()).id;
     accountIds.set(record.name, String(accountId));
-    await db.insertInto('crmAccountClassifications').values({ accountId, tipo: 'Alojamiento', subtipo: null, createdBy: fixed.seller }).execute();
+    await db.insertInto('crmAccountClassifications').values({ accountId, tipo: 'Alojamiento', subtipo: null, createdBy: owner }).execute();
   }
   if (withHero) {
     const heroId = BigInt(accountIds.get(fixed.hero)!);
