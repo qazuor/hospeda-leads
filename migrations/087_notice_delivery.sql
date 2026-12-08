@@ -20,10 +20,11 @@ CREATE INDEX crm_notices_push_pending ON crm_notices (created_at) WHERE pushed_a
 CREATE INDEX crm_notices_email_due ON crm_notices (email_due_at) WHERE emailed_at IS NULL AND email_failed_at IS NULL AND email_due_at IS NOT NULL;
 
 -- The live trigger (070:91) is FOR EACH STATEMENT and fires even when an UPDATE touches 0 rows: the sweeps would bump
--- crm_live_version:work every 30 s and every client would refetch its tasks. Only user-visible columns bump it now.
+-- crm_live_version:work every 30 s and every client would refetch its tasks. Only user-visible columns bump it now:
+-- a visible column added to crm_notices later needs a migration that recreates crm_notices_live_update.
 DROP TRIGGER crm_notices_live ON crm_notices;
 CREATE TRIGGER crm_notices_live AFTER INSERT OR DELETE ON crm_notices FOR EACH STATEMENT EXECUTE FUNCTION bump_crm_live_domain('work');
-CREATE TRIGGER crm_notices_live_update AFTER UPDATE OF read_at, title, body, link, kind, account_id, day ON crm_notices FOR EACH STATEMENT EXECUTE FUNCTION bump_crm_live_domain('work');
+CREATE TRIGGER crm_notices_live_update AFTER UPDATE OF read_at, title, body, link, kind, account_id, day, user_email, created_at ON crm_notices FOR EACH STATEMENT EXECUTE FUNCTION bump_crm_live_domain('work');
 
 -- One row per device that accepted notifications.
 CREATE TABLE crm_push_subscriptions (

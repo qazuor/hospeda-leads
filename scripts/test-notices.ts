@@ -3,6 +3,7 @@ import {get as readNotices,post as mutateNotices} from '../src/endpoints/notices
 import type {MutationOutput,OutputType} from '../src/endpoints/notices.schema';
 import {createNotice,dailyNoticeText,ensureDailyNotices} from '../src/helpers/notices';
 import {localDay} from '../src/helpers/workDates';
+import {noticeEmailDueAt} from '../src/helpers/noticeSchedule';
 import {addDaysTo} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,type ApiError,type TestUser} from './spec111TestKit';
 
@@ -41,6 +42,12 @@ try{
  await db.updateTable('crmNotices').set({readAt:null}).where('id','=',replied).execute();
  assert.notEqual(await liveWork(),beforeMarks,'a visible change bumps the live version');
  await db.updateTable('crmNotices').set({readAt:new Date()}).where('id','=',replied).execute();
+ const beforeInsert=await liveWork();
+ const transient=await createNotice(db,{userEmail:seller.email,kind:'sale_decided',accountId:account,title:'Temporal'});
+ assert.ok(transient);assert.notEqual(await liveWork(),beforeInsert,'creating a notice bumps the live version');
+ const beforeDelete=await liveWork();
+ await db.deleteFrom('crmNotices').where('id','=',transient).execute();
+ assert.notEqual(await liveWork(),beforeDelete,'deleting a notice bumps the live version');
 
  // Preferences: a switched-off kind is not created.
  const prefs=expectStatus(await save(seller,{action:'preferences',preferences:{business_replied:false}}),200,'prefs').preferences;
@@ -67,7 +74,7 @@ try{
  const sale=await createNotice(db,{userEmail:other.email,kind:'sale_decided',accountId:account,title:'Venta confirmada'});
  assert.ok(sale);
  const saleRow=await delivery(sale);
- assert.ok(saleRow.emailDueAt&&saleRow.emailDueAt.getTime()>=saleRow.createdAt.getTime()+2*60*60*1000-60_000,'email due about two hours later or at 08:00');
+ assert.ok(saleRow.emailDueAt&&Math.abs(saleRow.emailDueAt.getTime()-noticeEmailDueAt({createdAt:saleRow.createdAt}).getTime())<10_000,'email due two hours later, or at 08:00 at night');
  assert.equal(saleRow.pushedAt,null);
  const silent=await createNotice(db,{userEmail:other.email,kind:'task_assigned',accountId:account,title:'Tarea',push:false});
  assert.ok(silent);assert.ok((await delivery(silent)).pushedAt,'push: false stores it as pushed');
