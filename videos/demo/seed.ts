@@ -12,21 +12,22 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12', '13', '14'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13 or 14.');
-const withHero = ['9', '10', '11', '12', '13', '14'].includes(checkpoint);
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14 or 15.');
+const withHero = ['9', '10', '11', '12', '13', '14', '15'].includes(checkpoint);
 /** Video 11 starts after video 10: El Ceibo «Interesado» and Hostería del Lago «Contactado», each with its automatic task. */
-const afterVisits = ['10', '11', '12', '13', '14'].includes(checkpoint);
+const afterVisits = ['10', '11', '12', '13', '14', '15'].includes(checkpoint);
 /** Video 12 starts after video 11: El Ceibo's task postponed, and Las Glicinas' «No le interesa» from three months ago due today. */
-const afterTasks = ['11', '12', '13', '14'].includes(checkpoint);
+const afterTasks = ['11', '12', '13', '14', '15'].includes(checkpoint);
 /** Video 13 starts after video 12 (its four marks applied), with the dates three days on: El Ceibo's postponed task is due today. */
-const afterStatuses = ['12', '13', '14'].includes(checkpoint);
+const afterStatuses = ['12', '13', '14', '15'].includes(checkpoint);
 /** Video 14 starts after video 13: El Ceibo is «Cliente», Laura has an email, and «Material» has its three demo pieces (files served by demo/r2-stub.mjs). */
-const afterSale = ['13', '14'].includes(checkpoint);
+const afterSale = ['13', '14', '15'].includes(checkpoint);
 /**
  * Video 15 starts after video 14 with Laura's first two Hospeda payments: the trial ran three months ago and the payments were
- * credited on the 10th of the month before last and of last month, so «Mis ganancias» shows one row in each month.
+ * credited on the 10th of the month before last and of last month, so «Mis ganancias» shows one row in each month. Video 16 starts
+ * after video 15, which only looks: checkpoint 15 is the same state.
  */
-const withEarnings = checkpoint === '14';
+const withEarnings = ['14', '15'].includes(checkpoint);
 const libraryTitles = { guide: 'Cómo completar tu ficha', internal: 'Guion de llamada · Alojamientos', social: 'Nació la nueva forma de viajar' } as const;
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
