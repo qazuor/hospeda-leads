@@ -32,6 +32,16 @@ try{
  assert.equal(expectStatus(await save(seller,{action:'read_all'}),200,'read all').updated,2);
  assert.equal(expectStatus(await load(seller),200,'empty').notices.length,0);
 
+ // Spec 115 T-001: delivery marks (and sweeps that match nothing) do not bump the work live version; reading does.
+ const liveWork=async()=>(await db.selectFrom('appSettings').select('value').where('key','=','crm_live_version:work').executeTakeFirstOrThrow()).value;
+ const beforeMarks=await liveWork();
+ await db.updateTable('crmNotices').set({pushedAt:new Date(),emailClaimedAt:new Date(),emailAttempts:1}).where('id','=',replied).execute();
+ await db.updateTable('crmNotices').set({pushClaimedAt:new Date()}).where('id','=','-1').execute();
+ assert.equal(await liveWork(),beforeMarks,'delivery marks keep the live version');
+ await db.updateTable('crmNotices').set({readAt:null}).where('id','=',replied).execute();
+ assert.notEqual(await liveWork(),beforeMarks,'a visible change bumps the live version');
+ await db.updateTable('crmNotices').set({readAt:new Date()}).where('id','=',replied).execute();
+
  // Preferences: a switched-off kind is not created.
  const prefs=expectStatus(await save(seller,{action:'preferences',preferences:{business_replied:false}}),200,'prefs').preferences;
  assert.equal(prefs?.business_replied,false);assert.equal(prefs?.sale_decided,true);
