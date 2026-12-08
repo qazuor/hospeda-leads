@@ -44,19 +44,31 @@ export function digestEmailContent({input,appUrl}:{input:DigestInput;appUrl:stri
 }
 
 /** What one morning run did. */
-export type MorningResult={users:number;sent:number;failed:number;skipped:number};
+export type MorningResult={users:number;sent:number;failed:number;skipped:number;errors:number};
 
-/** One morning pass over every active user (§5.6). Users go one at a time, one email at a time (Brevo rate limit). */
-export async function runMorningNotices({db,send,appUrl,now=new Date()}:{db:Kysely<DB>;send:NoticeEmailSender|null;appUrl:string;now?:Date}):Promise<MorningResult> {
- const today=localDay(now),result:MorningResult={users:0,sent:0,failed:0,skipped:0};
+/**
+ * One morning pass over every active user (§5.6). Users go one at a time, one email at a time (Brevo rate limit). An error with one user is
+ * logged and counted in `errors` and the pass goes on with the rest; `shouldStop` (shutdown) ends it between users.
+ */
+export async function runMorningNotices({db,send,appUrl,now=new Date(),log=console.log,shouldStop=()=>false}:{db:Kysely<DB>;send:NoticeEmailSender|null;appUrl:string;now?:Date;log?:(message:string)=>void;shouldStop?:()=>boolean}):Promise<MorningResult> {
+ const today=localDay(now),result:MorningResult={users:0,sent:0,failed:0,skipped:0,errors:0};
  const users=(await sql<{email:string}>`SELECT u.email FROM users u WHERE u.deactivated_at IS NULL AND (
    EXISTS(SELECT 1 FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.status='pending' AND t.deleted_at IS NULL AND t.due_date<=${today}::date)
    OR EXISTS(SELECT 1 FROM crm_notices n WHERE n.user_email=u.email AND n.read_at IS NULL)) ORDER BY u.email`.execute(db)).rows;
  for(const {email} of users){
+  if(shouldStop()){result.errors++;break;}
   result.users++;
+  try{await morningForUser({db,send,appUrl,today,email,result});}
+  catch(error){result.errors++;log(`Morning summary for one user failed: ${error instanceof Error?error.message:String(error)}`);}
+ }
+ return result;
+}
+
+/** The morning work of one user: daily notices with push, then the summary when it is on and there is something to list. */
+async function morningForUser({db,send,appUrl,today,email,result}:{db:Kysely<DB>;send:NoticeEmailSender|null;appUrl:string;today:string;email:string;result:MorningResult}):Promise<void> {
   await ensureDailyNotices(db,{userEmail:email,today,push:true});
   const preferences=await loadNoticeChannelPreferences(db,{userEmail:email});
-  if(!send||!isChannelEnabled({preferences,channel:'email',key:'daily_summary'})){result.skipped++;continue;}
+  if(!send||!isChannelEnabled({preferences,channel:'email',key:'daily_summary'})){result.skipped++;return;}
   const tasks=(base:'today'|'overdue')=>{
    let query=db.selectFrom('crmTasks').leftJoin('crmAccounts','crmAccounts.id','crmTasks.accountId')
     .select(['crmTasks.title','crmAccounts.nombre as accountName',sql<string>`crm_tasks.due_date::text`.as('dueDate')])
@@ -72,40 +84,46 @@ export async function runMorningNotices({db,send,appUrl,now=new Date()}:{db:Kyse
   ]);
   const content=digestEmailContent({appUrl,input:{todayCount:Number(count.rows[0]?.n??0),today:todayTasks.map(task=>({title:task.title,accountName:task.accountName})),
    overdue:overdueTasks.map(task=>({title:task.title,accountName:task.accountName,dueDate:task.dueDate})),notices}});
-  if(!content){result.skipped++;continue;}
+  if(!content){result.skipped++;return;}
   const claimed=await sql`INSERT INTO crm_notice_digests(user_email,day) VALUES(${email},${today}::date) ON CONFLICT DO NOTHING RETURNING day`.execute(db);
-  if(!claimed.rows.length){result.skipped++;continue;}
+  if(!claimed.rows.length){result.skipped++;return;}
   const status=await send({to:email,...content});
   if(status==='sent'){await sql`UPDATE crm_notice_digests SET sent_at=now() WHERE user_email=${email} AND day=${today}::date`.execute(db);result.sent++;}
   else{await sql`UPDATE crm_notice_digests SET failed_at=now() WHERE user_email=${email} AND day=${today}::date`.execute(db);result.failed++;}
- }
- return result;
 }
 
 /**
  * Every 5 minutes: email housekeeping always (so pending rows do not pile up where email is off); with email configured (D12, Brevo key,
- * public URL) the email sweep, then the 08:00 process inside its window, once per Argentina day and process (set only after a full pass).
- * Without email, the 08:00 process still creates the daily notices with push when delivery is allowed. Stop waits for a running tick.
+ * public URL) the email sweep, then the 08:00 process inside its window, once per Argentina day and process (set only after a pass without
+ * errors; the digest rows keep a retry from mailing twice). Each step has its own error handling, so a failing sweep does not skip the
+ * morning pass. Without email, the 08:00 process still creates the daily notices with push when delivery is allowed. Stop tells a running
+ * tick to stop (unsent claims are released) and waits for it.
  */
 export function scheduleNoticeEmailSweep({db,intervalMs=NOTICE_EMAIL_INTERVAL_MS,log=console.log,env=process.env,now=()=>new Date(),fetcher,
  sweep=runNoticeEmailSweep,morning=runMorningNotices,expire=expireNoticeEmails,sender=loadEmailSender}:{
  db:Kysely<DB>;intervalMs?:number;log?:(message:string)=>void;env?:DeliveryEnv;now?:()=>Date;fetcher?:typeof fetch;
  sweep?:typeof runNoticeEmailSweep;morning?:typeof runMorningNotices;expire?:typeof expireNoticeEmails;sender?:typeof loadEmailSender;
 }):()=>Promise<void> {
- let current:Promise<void>|null=null,morningDoneFor:string|null=null;
+ let current:Promise<void>|null=null,morningDoneFor:string|null=null,stopping=false;
+ const shouldStop=()=>stopping;
+ const report=(step:string)=>(error:unknown)=>{log(`${step} failed: ${error instanceof Error?error.message:String(error)}`);};
  const run=async()=>{
   const config=noticeEmailConfig({env});
   let send:NoticeEmailSender|null=null;
   if(config){
-   send=brevoNoticeSender({apiKey:config.apiKey,sender:await sender({db}),fetcher});
-   const r=await sweep({db,send,appUrl:config.appUrl,log});
-   if(r.sent||r.failed||r.retried)log(`Notice email sweep: ${r.sent} sent, ${r.retried} to retry, ${r.failed} failed`);
-  }else await expire({db,log});
+   await (async()=>{
+    send=brevoNoticeSender({apiKey:config.apiKey,sender:await sender({db}),fetcher});
+    const r=await sweep({db,send,appUrl:config.appUrl,log,shouldStop});
+    if(r.sent||r.failed||r.retried)log(`Notice email sweep: ${r.sent} sent, ${r.retried} to retry, ${r.failed} failed`);
+   })().catch(report('Notice email sweep'));
+  }else await expire({db,log}).catch(report('Notice email housekeeping'));
   const at=now(),day=localDay(at);
-  if(noticeDeliveryAllowed({env})&&morningDoneFor!==day&&inMorningWindow({now:at})){
-   const m=await morning({db,send,appUrl:config?.appUrl??'',now:at});
-   morningDoneFor=day;
-   if(m.sent||m.failed)log(`Morning summary: ${m.sent} sent, ${m.failed} failed`);
+  if(!stopping&&noticeDeliveryAllowed({env})&&morningDoneFor!==day&&inMorningWindow({now:at})){
+   await (async()=>{
+    const m=await morning({db,send,appUrl:config?.appUrl??'',now:at,log,shouldStop});
+    if(!m.errors)morningDoneFor=day;
+    if(m.sent||m.failed||m.errors)log(`Morning summary: ${m.sent} sent, ${m.failed} failed, ${m.errors} errors`);
+   })().catch(report('Morning summary'));
   }
  };
  const tick=()=>{
@@ -114,5 +132,5 @@ export function scheduleNoticeEmailSweep({db,intervalMs=NOTICE_EMAIL_INTERVAL_MS
   return current;
  };
  const timer=setInterval(()=>void tick(),intervalMs);timer.unref?.();
- return async()=>{clearInterval(timer);await current;};
+ return async()=>{stopping=true;clearInterval(timer);await current;};
 }

@@ -166,7 +166,8 @@ try{
  const due=async(id:string,interval='1 minute')=>{await db.updateTable('crmNotices').set({emailDueAt:sql`now()-${interval}::interval`}).where('id','=',id).execute();};
  const mailer=await makeUser({role:'user',tag:'nd-mailer'}),quiet=await makeUser({role:'user',tag:'nd-quiet'}),flakyMail=await makeUser({role:'user',tag:'nd-flaky-mail'});
  // Leftover due notices of other scripts must not count below.
- await runNoticeEmailSweep({db,send:sendMail,appUrl,log:()=>{}});mails.length=0;
+ while((await runNoticeEmailSweep({db,send:sendMail,appUrl,log:()=>{}})).claimed>0);
+ mails.length=0;
 
  // 5. Due and unread → one email; not due yet → none; read → none; email off for the kind → none, failed; deactivated → none.
  const mailed=await notice(mailer,'Venta para mail');await due(mailed);
@@ -217,6 +218,33 @@ try{
  assert.ok(mails.some(mail=>mail.subject==='Hace 95 horas'),'within 96 h is mailed');
  assert.equal(await liveWork(),beforeCap,'email marks keep the live version');
 
+ // 7 (email). Two sweeps at once: one email per notice.
+ const pair=await Promise.all([1,2,3].map(async n=>{const id=await notice(mailer,`Paralelo ${n}`);await due(id);return id;}));
+ await Promise.all([runNoticeEmailSweep({db,send:sendMail,appUrl,log:()=>{}}),runNoticeEmailSweep({db,send:sendMail,appUrl,log:()=>{}})]);
+ for(const n of [1,2,3])assert.equal(mails.filter(mail=>mail.subject===`Paralelo ${n}`).length,1,`parallel ${n} mailed once`);
+ assert.ok((await Promise.all(pair.map(emailState))).every(state=>state.emailedAt));
+
+ // §6: read between the batch claim and its send → not mailed. The first send reads the second notice.
+ const firstOfTwo=await notice(mailer,'Primero del lote');await due(firstOfTwo,'2 minutes');
+ const readMeanwhile=await notice(mailer,'Leído en el medio');await due(readMeanwhile,'1 minute');
+ const readingSender:NoticeEmailSender=async input=>{if(input.subject==='Primero del lote')await db.updateTable('crmNotices').set({readAt:new Date()}).where('id','=',readMeanwhile).execute();return sendMail(input);};
+ await runNoticeEmailSweep({db,send:readingSender,appUrl,log:()=>{}});
+ assert.ok(mails.some(mail=>mail.subject==='Primero del lote'));
+ assert.ok(!mails.some(mail=>mail.subject==='Leído en el medio'),'read meanwhile → not mailed');
+ const readState=await emailState(readMeanwhile);assert.ok(readState.emailFailedAt);assert.equal(readState.emailClaimedAt,null);
+
+ // Shutdown in the middle of a batch: the notices not yet attempted get their claim back and go out on the next sweep.
+ const firstStop=await notice(mailer,'Antes del corte');await due(firstStop,'2 minutes');
+ const afterStop=await notice(mailer,'Después del corte');await due(afterStop,'1 minute');
+ let stopNow=false;
+ const stoppingSender:NoticeEmailSender=async input=>{stopNow=true;return sendMail(input);};
+ await runNoticeEmailSweep({db,send:stoppingSender,appUrl,log:()=>{},shouldStop:()=>stopNow});
+ assert.ok(mails.some(mail=>mail.subject==='Antes del corte'));assert.ok(!mails.some(mail=>mail.subject==='Después del corte'));
+ const released=await emailState(afterStop);
+ assert.equal(released.emailClaimedAt,null,'unsent claim released');assert.equal(released.emailFailedAt,null,'and not failed');
+ await runNoticeEmailSweep({db,send:sendMail,appUrl,log:()=>{}});
+ assert.ok(mails.some(mail=>mail.subject==='Después del corte'),'sent on the next sweep');
+
  // 10. Notices from before migration 087 have no email_due_at: never mailed.
  const legacy=await notice(mailer,'Anterior a la 087');
  await db.updateTable('crmNotices').set({emailDueAt:null,createdAt:sql`now()-interval '3 days'`}).where('id','=',legacy).execute();
@@ -241,9 +269,27 @@ try{
  const dailies=await db.selectFrom('crmNotices').select(['kind','pushedAt','emailDueAt']).where('userEmail','=',digestUser.email).where('kind','in',['tasks_today','task_overdue']).execute();
  assert.deepEqual(dailies.map(row=>row.kind).sort(),['task_overdue','tasks_today'],'the 08:00 pass creates the daily notices');
  assert.ok(dailies.every(row=>row.pushedAt===null&&row.emailDueAt===null),'with push pending and no own email (7g)');
- assert.ok((await sql<{sent_at:Date|null}>`SELECT sent_at FROM crm_notice_digests WHERE user_email=${digestUser.email} AND day=${today}::date`.execute(db)).rows[0],'digest row recorded');
+ assert.ok((await sql<{sentAt:Date|null}>`SELECT sent_at FROM crm_notice_digests WHERE user_email=${digestUser.email} AND day=${today}::date`.execute(db)).rows[0]?.sentAt,'digest row recorded as sent');
  await runMorningNotices({db,send:sendMail,appUrl});
  assert.equal(mailsTo(digestUser).length,1,'a second pass the same day sends nothing');
+
+ // A summary Brevo rejects is recorded as failed and never retried that day.
+ const rejected=await makeUser({role:'user',tag:'nd-rejected'});
+ await db.insertInto('crmTasks').values({accountId:digestAccount,title:'Rechazado',typeId:'followup',assignedUserEmail:rejected.email,dueDate:today,kind:'manual',origin:'self'}).execute();
+ replies.set(rejected.email,['failed']);
+ await runMorningNotices({db,send:sendMail,appUrl});
+ assert.ok((await sql<{failedAt:Date|null}>`SELECT failed_at FROM crm_notice_digests WHERE user_email=${rejected.email} AND day=${today}::date`.execute(db)).rows[0]?.failedAt,'failed summary recorded');
+ await runMorningNotices({db,send:sendMail,appUrl});
+ assert.equal(mailsTo(rejected).length,1,'a failed summary is not retried');
+
+ // Without email (no Brevo key) the 08:00 pass still creates the daily notices with push, and mails nothing.
+ const pushOnly=await makeUser({role:'user',tag:'nd-pushonly'});
+ await db.insertInto('crmTasks').values({accountId:digestAccount,title:'Solo push',typeId:'followup',assignedUserEmail:pushOnly.email,dueDate:today,kind:'manual',origin:'self'}).execute();
+ await runMorningNotices({db,send:null,appUrl:''});
+ const pushOnlyDaily=await db.selectFrom('crmNotices').select('pushedAt').where('userEmail','=',pushOnly.email).where('kind','=','tasks_today').executeTakeFirst();
+ assert.ok(pushOnlyDaily&&pushOnlyDaily.pushedAt===null,'daily notice created, pending push');
+ assert.equal(mailsTo(pushOnly).length,0);
+ assert.equal((await sql`SELECT 1 FROM crm_notice_digests WHERE user_email=${pushOnly.email}`.execute(db)).rows.length,0);
 
  // daily_summary off → no summary; nothing to list → no row and no email.
  const noSummary=await makeUser({role:'user',tag:'nd-nosummary'});

@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Kysely} from 'kysely';
 import type {DB} from './schema';
 import {digestEmailContent,inMorningWindow,scheduleNoticeEmailSweep,type MorningResult} from './noticeDigest';
-import type {EmailSweepResult} from './noticeEmail';
+import type {EmailSweepResult,runNoticeEmailSweep} from './noticeEmail';
 
 const at=(local:string)=>new Date(`${local}:00-03:00`);
 const appUrl='https://crm.hospeda.com.ar';
@@ -46,11 +46,11 @@ describe('scheduleNoticeEmailSweep',()=>{
  const db={} as Kysely<DB>;
  const on={NOTICE_DELIVERY_ENABLED:'1',PUBLIC_APP_URL:appUrl,BREVO_API_KEY:'key'};
  const sweepResult:EmailSweepResult={abandoned:0,expired:0,claimed:0,sent:0,skipped:0,retried:0,failed:0};
- const morningResult:MorningResult={users:0,sent:0,failed:0,skipped:0};
+ const morningResult:MorningResult={users:0,sent:0,failed:0,skipped:0,errors:0};
  beforeEach(()=>{vi.useFakeTimers();});
  afterEach(()=>{vi.useRealTimers();});
  const setup=(env:Record<string,string>,clock:{now:Date})=>{
-  const sweep=vi.fn(async()=>sweepResult),morning=vi.fn(async()=>morningResult),expire=vi.fn(async()=>({abandoned:0,expired:0})),sender=vi.fn(async()=>({name:'H',email:'h@x',replyTo:'r@x'}));
+  const sweep=vi.fn(async(_input:Parameters<typeof runNoticeEmailSweep>[0])=>sweepResult),morning=vi.fn(async()=>morningResult),expire=vi.fn(async()=>({abandoned:0,expired:0})),sender=vi.fn(async()=>({name:'H',email:'h@x',replyTo:'r@x'}));
   const stop=scheduleNoticeEmailSweep({db,intervalMs:1000,env,now:()=>clock.now,sweep,morning,expire,sender,log:vi.fn()});
   return {sweep,morning,expire,stop};
  };
@@ -80,6 +80,31 @@ describe('scheduleNoticeEmailSweep',()=>{
   await vi.advanceTimersByTimeAsync(2000);
   expect(morning).toHaveBeenCalledTimes(2);
   await stop();
+ });
+ it('runs the morning pass again while a user failed, and stops once a pass is clean',async()=>{
+  const {morning,stop}=setup(on,{now:at('2026-12-08T08:05')});
+  morning.mockResolvedValueOnce({...morningResult,errors:1});
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(morning).toHaveBeenCalledTimes(2);
+  await stop();
+ });
+ it('runs the morning pass even when the email sweep fails',async()=>{
+  const {sweep,morning,stop}=setup(on,{now:at('2026-12-08T08:05')});
+  sweep.mockRejectedValueOnce(new Error('brevo settings unreadable'));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(morning).toHaveBeenCalledTimes(1);
+  await stop();
+ });
+ it('tells a running sweep to stop on shutdown and waits for it',async()=>{
+  let seen:(()=>boolean)|undefined,release=()=>{};
+  const {sweep,stop}=setup(on,{now:at('2026-12-08T14:00')});
+  sweep.mockImplementationOnce(({shouldStop})=>{seen=shouldStop;return new Promise<EmailSweepResult>(resolve=>{release=()=>resolve(sweepResult);});});
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(seen?.()).toBe(false);
+  let stopped=false;const done=stop().then(()=>{stopped=true;});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen?.()).toBe(true);expect(stopped).toBe(false);
+  release();await done;expect(stopped).toBe(true);
  });
  it('still creates the daily notices with push when email is not configured',async()=>{
   const {sweep,morning,expire,stop}=setup({...on,BREVO_API_KEY:''},{now:at('2026-12-08T08:05')});

@@ -57,7 +57,10 @@ export function brevoNoticeSender({apiKey,sender,fetcher=globalThis.fetch}:{apiK
   try{
    const response=await fetcher(BREVO_URL,{method:'POST',signal:AbortSignal.timeout(NOTICE_EMAIL_TIMEOUT_MS),headers:{'api-key':apiKey,'Content-Type':'application/json'},
     body:JSON.stringify({sender:{name:sender.name,email:sender.email},to:[{email:to}],replyTo:{email:sender.replyTo},subject,htmlContent:html,textContent:text})});
-   return classifyBrevoStatus({status:response.status});
+   const status=classifyBrevoStatus({status:response.status});
+   // Release the connection; a failure here must not change the outcome already decided by the status.
+   await response.body?.cancel().catch(()=>{});
+   return status;
   }catch(error){return classifyFetchError({error});}
  };
 }
@@ -87,47 +90,64 @@ export function noticeEmailContent({notice,appUrl}:{notice:{title:string;body:st
  * marks never bump the live version (migration 087).
  */
 export async function expireNoticeEmails({db,log=console.log}:{db:Kysely<DB>;log?:(message:string)=>void}):Promise<{abandoned:number;expired:number}> {
- const abandoned=Number((await sql`UPDATE crm_notices SET email_failed_at=now() WHERE email_claimed_at<now()-interval '10 minutes' AND emailed_at IS NULL AND email_failed_at IS NULL`.execute(db)).numAffectedRows??0);
+ const abandoned=Number((await sql`UPDATE crm_notices SET email_failed_at=now() WHERE email_due_at IS NOT NULL AND email_claimed_at<now()-interval '10 minutes' AND emailed_at IS NULL AND email_failed_at IS NULL`.execute(db)).numAffectedRows??0);
  if(abandoned)log(`Notice email sweep: ${abandoned} abandoned claims marked failed without resending`);
  const expired=Number((await sql`UPDATE crm_notices SET email_failed_at=now() WHERE emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND email_due_at IS NOT NULL
-  AND (email_due_at<now()-make_interval(hours=>${NOTICE_EMAIL_MAX_AGE_HOURS}) OR (read_at IS NOT NULL AND email_due_at<=now()))`.execute(db)).numAffectedRows??0);
+  AND (email_due_at<now()-make_interval(hours=>${NOTICE_EMAIL_MAX_AGE_HOURS}::int) OR (read_at IS NOT NULL AND email_due_at<=now()))`.execute(db)).numAffectedRows??0);
  return {abandoned,expired};
 }
 
 type ClaimedNotice={id:string;userEmail:string;kind:NoticeKind;title:string;body:string;link:string|null;emailAttempts:number};
-const fail=(db:Kysely<DB>,id:string)=>db.updateTable('crmNotices').set({emailFailedAt:new Date(),emailClaimedAt:null}).where('id','=',id).execute();
+const release=(db:Kysely<DB>,ids:readonly string[])=>ids.length?db.updateTable('crmNotices').set({emailClaimedAt:null}).where('id','in',ids).where('emailedAt','is',null).where('emailFailedAt','is',null).execute():Promise.resolve();
 
-/** One email sweep (§5.5). */
-export async function runNoticeEmailSweep({db,send,appUrl,log=console.log}:{db:Kysely<DB>;send:NoticeEmailSender;appUrl:string;log?:(message:string)=>void}):Promise<EmailSweepResult> {
+/**
+ * One email sweep (§5.5). Each notice is re-claimed right before its send with a conditional UPDATE: one read, sent or failed since the
+ * batch claim is skipped, and the 10-minute abandon window counts from that send. A notice that throws before its send, and every notice
+ * left when `shouldStop` turns true (shutdown), gets its claim released: it was never sent, so the next sweep may send it.
+ */
+export async function runNoticeEmailSweep({db,send,appUrl,log=console.log,shouldStop=()=>false}:{db:Kysely<DB>;send:NoticeEmailSender;appUrl:string;log?:(message:string)=>void;shouldStop?:()=>boolean}):Promise<EmailSweepResult> {
  const {abandoned,expired}=await expireNoticeEmails({db,log});
  const result:EmailSweepResult={abandoned,expired,claimed:0,sent:0,skipped:0,retried:0,failed:0};
  // The camel-case plugin also maps the columns returned by raw queries.
  const claimed=(await sql<ClaimedNotice>`UPDATE crm_notices SET email_claimed_at=now()
-  WHERE id IN (SELECT id FROM crm_notices WHERE email_due_at<=now() AND email_due_at>=now()-make_interval(hours=>${NOTICE_EMAIL_MAX_AGE_HOURS})
-   AND emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND read_at IS NULL AND email_attempts<${NOTICE_EMAIL_MAX_ATTEMPTS}
-   ORDER BY email_due_at LIMIT ${CLAIM_BATCH} FOR UPDATE SKIP LOCKED)
+  WHERE id IN (SELECT id FROM crm_notices WHERE email_due_at<=now() AND email_due_at>=now()-make_interval(hours=>${NOTICE_EMAIL_MAX_AGE_HOURS}::int)
+   AND emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND read_at IS NULL AND email_attempts<${NOTICE_EMAIL_MAX_ATTEMPTS}::int
+   ORDER BY email_due_at LIMIT ${CLAIM_BATCH}::int FOR UPDATE SKIP LOCKED)
   RETURNING id,user_email,kind,title,body,link,email_attempts`.execute(db)).rows.map(row=>({...row,id:String(row.id)}));
  result.claimed=claimed.length;
  const users=new Map<string,{active:boolean;preferences:NoticeChannelPreferences}>();
- for(const notice of claimed){
-  let user=users.get(notice.userEmail);
-  if(!user){
-   const row=await db.selectFrom('users').select('deactivatedAt').where('email','=',notice.userEmail).executeTakeFirst();
-   user={active:!!row&&row.deactivatedAt===null,preferences:await loadNoticeChannelPreferences(db,{userEmail:notice.userEmail})};
-   users.set(notice.userEmail,user);
+ for(const [index,notice] of claimed.entries()){
+  if(shouldStop()){await release(db,claimed.slice(index).map(row=>row.id));break;}
+  let sendStarted=false;
+  try{
+   let user=users.get(notice.userEmail);
+   if(!user){
+    const row=await db.selectFrom('users').select('deactivatedAt').where('email','=',notice.userEmail).executeTakeFirst();
+    user={active:!!row&&row.deactivatedAt===null,preferences:await loadNoticeChannelPreferences(db,{userEmail:notice.userEmail})};
+    users.set(notice.userEmail,user);
+   }
+   const wanted=user.active&&isEmailNoticeKey(notice.kind)&&isChannelEnabled({preferences:user.preferences,channel:'email',key:notice.kind});
+   if(!wanted){await db.updateTable('crmNotices').set({emailFailedAt:new Date(),emailClaimedAt:null}).where('id','=',notice.id).execute();result.skipped++;continue;}
+   // Re-claim right before sending (§5.5 step 5): no row back means it was read, sent or failed meanwhile.
+   const live=await sql`UPDATE crm_notices SET email_claimed_at=now() WHERE id=${notice.id} AND read_at IS NULL AND emailed_at IS NULL AND email_failed_at IS NULL RETURNING id`.execute(db);
+   if(!live.rows.length){
+    await db.updateTable('crmNotices').set({emailFailedAt:new Date(),emailClaimedAt:null}).where('id','=',notice.id).where('emailedAt','is',null).where('emailFailedAt','is',null).execute();
+    result.skipped++;continue;
+   }
+   sendStarted=true;
+   const status=await send({to:notice.userEmail,...noticeEmailContent({notice,appUrl})});
+   if(status==='sent'){await db.updateTable('crmNotices').set({emailedAt:new Date()}).where('id','=',notice.id).execute();result.sent++;continue;}
+   if(status==='retryable'&&notice.emailAttempts+1<NOTICE_EMAIL_MAX_ATTEMPTS){
+    await db.updateTable('crmNotices').set({emailAttempts:notice.emailAttempts+1,emailClaimedAt:null}).where('id','=',notice.id).execute();result.retried++;continue;
+   }
+   await db.updateTable('crmNotices').set({emailFailedAt:new Date(),emailClaimedAt:null,...(status==='retryable'?{emailAttempts:notice.emailAttempts+1}:{})}).where('id','=',notice.id).execute();
+   result.failed++;
+   log(`Notice email ${notice.id}: ${status}, not resent`);
+  }catch(error){
+   // Before the send nothing went out: release the claim. After it the outcome is uncertain: the claim stays and expires as failed.
+   if(!sendStarted)await release(db,[notice.id]).catch(()=>{});
+   log(`Notice email ${notice.id} ${sendStarted?'failed after sending (not resent)':'skipped this time'}: ${error instanceof Error?error.message:String(error)}`);
   }
-  const wanted=user.active&&isEmailNoticeKey(notice.kind)&&isChannelEnabled({preferences:user.preferences,channel:'email',key:notice.kind});
-  // Read right before sending: a notice read since the claim is not mailed (§5.5 step 5).
-  const unread=wanted&&!!(await db.selectFrom('crmNotices').select('id').where('id','=',notice.id).where('readAt','is',null).executeTakeFirst());
-  if(!unread){await fail(db,notice.id);result.skipped++;continue;}
-  const status=await send({to:notice.userEmail,...noticeEmailContent({notice,appUrl})});
-  if(status==='sent'){await db.updateTable('crmNotices').set({emailedAt:new Date()}).where('id','=',notice.id).execute();result.sent++;continue;}
-  if(status==='retryable'&&notice.emailAttempts+1<NOTICE_EMAIL_MAX_ATTEMPTS){
-   await db.updateTable('crmNotices').set({emailAttempts:notice.emailAttempts+1,emailClaimedAt:null}).where('id','=',notice.id).execute();result.retried++;continue;
-  }
-  await db.updateTable('crmNotices').set({emailFailedAt:new Date(),emailClaimedAt:null,...(status==='retryable'?{emailAttempts:notice.emailAttempts+1}:{})}).where('id','=',notice.id).execute();
-  result.failed++;
-  log(`Notice email ${notice.id}: ${status}, not resent`);
  }
  return result;
 }
