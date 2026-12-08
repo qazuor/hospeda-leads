@@ -1,3 +1,13 @@
+## Spec 115 — fase 1: datos y preferencias de avisos — 08/12/2026
+
+Rama `feat/spec-115-notice-data` (T-001 a T-005 de la [spec 115](crm-roadmap/115-avisos-push-y-mail.md)). Todavía no manda nada: sin push, sin mail, sin resumen.
+
+- Migración `087_notice_delivery.sql`: preferencias `notice_push_preferences` / `notice_email_preferences`, estado de entrega en `crm_notices` (con backfill `pushed_at = created_at`), `crm_push_subscriptions` (atada a la sesión, cascada) y `crm_notice_digests`. El trigger `crm_notices_live` ahora solo bumpea `work` en INSERT/DELETE o en un UPDATE de columnas visibles: marcar entregas no recarga a los clientes.
+- `noticeSchedule.ts` (mail a las 2 h, de noche a las 8). `createNotice` guarda `email_due_at` en los no diarios y acepta `push`; `ensureDailyNotices` arranca con `push: false` (D11).
+- `GET /_api/notices` devuelve `channels`; acción nueva `channel_preferences` (push: 10 tipos; mail: 8 no diarios + `daily_summary`). La pantalla de Configuración no cambia hasta la fase 4.
+- Validación local: typecheck, build, unitarios de `noticeSchedule`, `notices`, `notices.schema` y `workDates`; `test:notices` contra Postgres 17 descartable (el test del trigger falla con el trigger viejo). Revisión adversarial sin bloqueantes; hallazgos para las fases 2 y 3 anotados en §9 de la spec.
+- Siguiente: fase 2 (push). No promover la fase 1 a `main` sin resolver el tope del barrido de mail (§9, T-011).
+
 ## Videos de capacitación para vendedores — 08/12/2026
 
 Rama `feat/seller-video-01`: grabadores de los 16 videos (`videos/record/record-v01…v16.mts`), seed de demo por checkpoint (`videos/demo/seed.ts`, 0 a 15) y los dobles locales que necesitan las tomas: Brevo simulado (`demo/brevo-mock.mjs`) y R2 simulado (`demo/r2-stub.mjs`). Cada video se grabó contra la base descartable `crm_video` (el seed se niega a correr con otro `DATABASE_URL`), se revisó con `check:motion` y las hojas de cuadros, y lo aprobó el propietario.
