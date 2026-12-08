@@ -29,84 +29,92 @@ const fingerMove = (distance: number): number => clamp(0.45 + distance / 600, 0.
 const MAX_ZOOM = 1.55;
 const MARGIN = 16;
 const FADE = 0.3;
-const W = VIEWPORT.width;
-const H = VIEWPORT.height;
+/** Size of the recorded page in CSS pixels; every camera function defaults to the mobile reference device. */
+export type Size = { readonly width: number; readonly height: number };
+const MOBILE: Size = VIEWPORT;
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 /** Smooth start and stop (ease-in-out cubic). */
 export const easeInOut = (x: number): number => { const p = clamp(x, 0, 1); return p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2; };
 
 /** Camera that frames `box` whole, with margin, zooming at most `MAX_ZOOM`. */
-export function framing({ box }: { box: Box | null }): Camera {
+export function framing({ box, viewport = MOBILE }: { box: Box | null; viewport?: Size }): Camera {
+  const { width: W, height: H } = viewport;
   if (!box) return { cx: W / 2, cy: H / 2, z: 1 };
   const z = clamp(Math.min(W / (box.w + 2 * MARGIN), H / (box.h + 2 * MARGIN)), 1, MAX_ZOOM);
-  return clampCamera({ camera: { cx: box.x + box.w / 2, cy: box.y + box.h / 2, z } });
+  return clampCamera({ camera: { cx: box.x + box.w / 2, cy: box.y + box.h / 2, z }, viewport });
 }
 
 /** Keeps the visible window inside the page. */
-export function clampCamera({ camera }: { camera: Camera }): Camera {
+export function clampCamera({ camera, viewport = MOBILE }: { camera: Camera; viewport?: Size }): Camera {
+  const { width: W, height: H } = viewport;
   const halfW = W / (2 * camera.z), halfH = H / (2 * camera.z);
   return { cx: clamp(camera.cx, halfW, W - halfW), cy: clamp(camera.cy, halfH, H - halfH), z: camera.z };
 }
 
 /** Visible window of a camera, in page pixels. */
-export function windowOf({ camera }: { camera: Camera }): Box {
+export function windowOf({ camera, viewport = MOBILE }: { camera: Camera; viewport?: Size }): Box {
+  const { width: W, height: H } = viewport;
   const w = W / camera.z, h = H / camera.z;
   return { x: camera.cx - w / 2, y: camera.cy - h / 2, w, h };
 }
 
 const inside = (inner: Box, outer: Box, pad = 6): boolean => inner.x >= outer.x + pad && inner.y >= outer.y + pad && inner.x + inner.w <= outer.x + outer.w - pad && inner.y + inner.h <= outer.y + outer.h - pad;
-type Shot = { readonly t: number; readonly target: Camera };
+/** A camera target that starts at `t`. */
+export type Shot = { readonly t: number; readonly target: Camera };
 
 /**
  * Builds the camera plan: explicit shots, a full-page shot at every navigation, and an extra shot before a touch whose
  * target would fall outside the current window (it frames the target's full-width row so nothing gets cut).
  */
-export function planShots({ events }: { events: readonly EditEvent[] }): Shot[] {
+export function planShots({ events, viewport = MOBILE }: { events: readonly EditEvent[]; viewport?: Size }): Shot[] {
+  const W = viewport.width;
   const sorted = [...events].sort((a, b) => a.t - b.t);
-  const shots: Shot[] = [{ t: -10, target: framing({ box: null }) }];
+  const shots: Shot[] = [{ t: -10, target: framing({ box: null, viewport }) }];
   for (const event of sorted) {
     const current = shots[shots.length - 1]!.target;
-    if (event.kind === 'shot') shots.push({ t: event.t, target: framing({ box: event.box }) });
-    else if (event.kind === 'nav') shots.push({ t: event.t, target: framing({ box: null }) });
-    else if ((event.kind === 'tap' || event.kind === 'type') && !inside(event.box, windowOf({ camera: current }))) {
+    if (event.kind === 'shot') shots.push({ t: event.t, target: framing({ box: event.box, viewport }) });
+    else if (event.kind === 'nav') shots.push({ t: event.t, target: framing({ box: null, viewport }) });
+    else if ((event.kind === 'tap' || event.kind === 'type') && !inside(event.box, windowOf({ camera: current, viewport }))) {
       const row: Box = { x: 0, y: event.box.y - 40, w: W, h: event.box.h + 80 };
-      shots.push({ t: event.t - TOUCH_LEAD, target: framing({ box: row }) });
+      shots.push({ t: event.t - TOUCH_LEAD, target: framing({ box: row, viewport }) });
     }
     // A tap usually changes what is on screen (a dialog opens, a list updates): back off to the whole page right
     // away instead of keeping a close-up of content that is no longer there.
-    if (event.kind === 'tap' && shots[shots.length - 1]!.target.z > 1.15) shots.push({ t: event.t + 0.05, target: framing({ box: null }) });
+    if (event.kind === 'tap' && shots[shots.length - 1]!.target.z > 1.15) shots.push({ t: event.t + 0.05, target: framing({ box: null, viewport }) });
   }
   return shots.sort((a, b) => a.t - b.t);
 }
 
 /** Camera at `time`: eased from the previous target, backing off (zooming out) mid-way when the move is long. */
-export function cameraAt({ shots, time }: { shots: readonly Shot[]; time: number }): Camera {
+export function cameraAt({ shots, time, viewport = MOBILE }: { shots: readonly Shot[]; time: number; viewport?: Size }): Camera {
+  const H = viewport.height;
   let index = 0;
   for (let i = 0; i < shots.length; i++) if (shots[i]!.t <= time) index = i;
   const shot = shots[index]!;
   if (index === 0) return shot.target;
-  const from = cameraAtStart({ shots, index });
+  const from = cameraAtStart({ shots, index, viewport });
   const to = shot.target;
   const distance = Math.hypot(to.cx - from.cx, to.cy - from.cy);
-  const duration = clamp(0.7 + (distance / H) * 0.6 + Math.abs(to.z - from.z) * 0.8, 0.8, 1.3);
+  const far = !inside({ x: to.cx - 1, y: to.cy - 1, w: 2, h: 2 }, windowOf({ camera: from, viewport }), 0);
+  // Backing off and coming back in is two moves in one: it gets extra time so neither half feels rushed.
+  const duration = clamp(0.7 + (distance / H) * 0.6 + Math.abs(to.z - from.z) * 1.2 + (far ? 0.5 : 0), 0.8, 1.8);
   const p = easeInOut((time - shot.t) / duration);
-  const far = !inside({ x: to.cx - 1, y: to.cy - 1, w: 2, h: 2 }, windowOf({ camera: from }), 0);
   const dip = far ? (Math.min(from.z, to.z) - 1) * 0.85 * Math.sin(Math.PI * p) : 0;
-  return clampCamera({ camera: { cx: from.cx + (to.cx - from.cx) * p, cy: from.cy + (to.cy - from.cy) * p, z: Math.max(1, from.z + (to.z - from.z) * p - dip) } });
+  return clampCamera({ camera: { cx: from.cx + (to.cx - from.cx) * p, cy: from.cy + (to.cy - from.cy) * p, z: Math.max(1, from.z + (to.z - from.z) * p - dip) }, viewport });
 }
 
 /** Where the camera actually was when shot `index` started (the previous move may not have finished). */
-function cameraAtStart({ shots, index }: { shots: readonly Shot[]; index: number }): Camera {
+function cameraAtStart({ shots, index, viewport }: { shots: readonly Shot[]; index: number; viewport: Size }): Camera {
   if (index <= 1) return shots[0]!.target;
-  return cameraAt({ shots: shots.slice(0, index), time: shots[index]!.t });
+  return cameraAt({ shots: shots.slice(0, index), time: shots[index]!.t, viewport });
 }
 
 /** Finger state in page pixels; `press` runs 0→1 during the half second after a touch, `opacity` 0 when hidden. */
 export type Finger = { readonly x: number; readonly y: number; readonly opacity: number; readonly press: number; readonly target: Box | null };
 
 /** Finger at `time`: travels to each touch over the lead, presses, lingers and fades when nothing follows. */
-export function fingerAt({ events, time }: { events: readonly EditEvent[]; time: number }): Finger {
+export function fingerAt({ events, time, viewport = MOBILE }: { events: readonly EditEvent[]; time: number; viewport?: Size }): Finger {
   const touches = events.filter((e): e is Extract<EditEvent, { kind: 'tap' | 'type' }> => e.kind === 'tap' || e.kind === 'type').sort((a, b) => a.t - b.t);
   const point = (box: Box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
   const nextIndex = touches.findIndex((touch) => touch.t > time);
@@ -121,7 +129,7 @@ export function fingerAt({ events, time }: { events: readonly EditEvent[]; time:
     const opacity = linked ? 1 : clamp((time - (next.t - move - FINGER_SETTLE)) / 0.25, 0, 1);
     return { x: start.x + (end.x - start.x) * p, y: start.y + (end.y - start.y) * p, opacity, press: 0, target: next.box };
   }
-  if (!prev) return { x: W / 2, y: H / 2, opacity: 0, press: 0, target: null };
+  if (!prev) return { x: viewport.width / 2, y: viewport.height / 2, opacity: 0, press: 0, target: null };
   const since = time - prev.t;
   const linger = next && next.t - prev.t < 3.2 ? Infinity : 1.4;
   const opacity = since < linger ? 1 : clamp(1 - (since - linger) / 0.35, 0, 1);

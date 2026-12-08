@@ -1,0 +1,26 @@
+import type { DeviceName } from './device.js';
+
+/** One video of the series: what the cover and closing card say and which recorded take it uses. */
+export type VideoSpec = {
+  /** Remotion composition id, also the render and take name (lowercase). */
+  readonly id: string;
+  readonly device: DeviceName;
+  readonly chapter: string;
+  readonly title: string;
+  /** Sentence of the closing card. */
+  readonly closing: string;
+};
+
+/** The videos produced so far, in recording order. Words come from `guiones/vNN.md`. */
+export const VIDEOS: readonly VideoSpec[] = [
+  { id: 'V01', device: 'desktop', chapter: 'Capítulo 1', title: 'Bienvenida y recorrido', closing: 'Ya sabés dónde está cada cosa. Ahora, a instalar el script de WhatsApp.' },
+  { id: 'V01M', device: 'mobile', chapter: 'Capítulo 1', title: 'Bienvenida y recorrido', closing: 'Ya sabés dónde está cada cosa. Ahora, a armar tu rutina del día.' },
+  { id: 'V10', device: 'mobile', chapter: 'Capítulo 10', title: 'Registrar una comunicación desde el celular', closing: 'Registrá cada contacto apenas termina. Si no está registrado, para el CRM no pasó.' },
+];
+
+/** Looks up a video by composition id (case-insensitive). */
+export function videoById({ id }: { id: string }): VideoSpec {
+  const spec = VIDEOS.find((video) => video.id.toLowerCase() === id.toLowerCase());
+  if (!spec) throw new Error(`Unknown video «${id}». Known: ${VIDEOS.map((video) => video.id).join(', ')}.`);
+  return spec;
+}

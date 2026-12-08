@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
+/**
+ * Seeds the disposable video database at a story checkpoint: `0` is the demo base (El Ceibo does not exist yet), `9` is
+ * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
+ */
+const checkpoint = process.argv[2] ?? '';
+assert.ok(['0', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0 or 9.');
+const withHero = checkpoint === '9';
+
 const fixed = {
   seller: 'sofia@demo.hospeda.test',
   admin: 'martin@demo.hospeda.test',
@@ -86,7 +94,7 @@ async function runSeed(): Promise<void> {
     { name: 'La Casa de los Lapachos', city: 'Gualeguaychú', status: 'contacted' as const, phone: '+54 9 3446 000-008' },
   ];
   const accountIds = new Map<string, string>();
-  for (const record of records) {
+  for (const record of records.filter((item) => withHero || item.name !== fixed.hero)) {
     const values = {
       nombre: record.name, tipo: 'Alojamiento', ciudad: record.city, telefono: record.phone, whatsapp: record.phone,
       assignedUserEmail: fixed.seller, status: record.status, verifiedAt: now, verifiedByEmail: fixed.seller,
@@ -95,22 +103,25 @@ async function runSeed(): Promise<void> {
     accountIds.set(record.name, String(accountId));
     await db.insertInto('crmAccountClassifications').values({ accountId, tipo: 'Alojamiento', subtipo: null, createdBy: fixed.seller }).execute();
   }
-  const heroId = BigInt(accountIds.get(fixed.hero)!);
-  const contact = await db.insertInto('crmContacts').values({
-    accountId: heroId, name: 'Laura Benítez', position: 'Dueña', phone: '+54 9 3447 000-001', isPrimary: true,
-  }).returning('id').executeTakeFirstOrThrow();
-  await db.insertInto('crmActivities').values({
-    accountId: heroId, typeId: 'message', title: 'WhatsApp · Hablamos', occurredAt: new Date(now.getTime() - 3 * 86400000),
-    how: 'whatsapp', outcome: 'talked', actorEmail: fixed.seller, notes: null,
-  }).execute();
+  if (withHero) {
+    const heroId = BigInt(accountIds.get(fixed.hero)!);
+    const contact = await db.insertInto('crmContacts').values({
+      accountId: heroId, name: 'Laura Benítez', position: 'Dueña', phone: '+54 9 3447 000-001', isPrimary: true,
+    }).returning('id').executeTakeFirstOrThrow();
+    await db.insertInto('crmActivities').values({
+      accountId: heroId, typeId: 'message', title: 'WhatsApp · Hablamos', occurredAt: new Date(now.getTime() - 3 * 86400000),
+      how: 'whatsapp', outcome: 'talked', actorEmail: fixed.seller, notes: null,
+    }).execute();
+    assert.ok(contact.id);
+  }
   const taskId = BigInt(accountIds.get(fixed.taskBusiness)!);
   await db.insertInto('crmTasks').values({
     accountId: taskId, title: 'Contactar', typeId: 'followup', assignedUserEmail: fixed.seller,
     dueDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(now),
     kind: 'next_contact', origin: 'automatic', createdByEmail: fixed.seller,
   }).execute();
-  assert.ok(admin.id && contact.id);
-  process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email }) + '\n');
+  assert.ok(admin.id);
+  process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint }) + '\n');
 }
 
 try {

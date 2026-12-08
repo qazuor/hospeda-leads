@@ -11,5 +11,5 @@
     "types": ["node", "react", "react-dom"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "record/**/*.ts", "record/**/*.mts", "demo/**/*.ts", "config/**/*.ts", "remotion.config.ts", "render-v10.mts", "check-motion.mts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "record/**/*.ts", "record/**/*.mts", "demo/**/*.ts", "config/**/*.ts", "remotion.config.ts", "render.mts", "check-motion.mts"]
 }

@@ -1,11 +1,17 @@
 import React from 'react';
 import { Composition } from 'remotion';
-import { VIDEO } from '../config/device.js';
-import { V10, type V10Props, v10Duration } from './V10.js';
+import { DEVICES } from '../config/device.js';
+import { VIDEOS } from '../config/videos.js';
+import { SellerVideo, type SellerVideoProps, videoDuration } from './SellerVideo.js';
 
-/** Remotion composition registry for the seller video series. */
+/** Remotion composition registry: one composition per video of the catalog. */
 export function Root(): React.ReactElement {
-  const props: V10Props = { events: [], frames: [] };
-  return <Composition id="V10" component={V10} durationInFrames={30 * 60} fps={VIDEO.fps} width={VIDEO.width} height={VIDEO.height} defaultProps={props}
-    calculateMetadata={({ props: input }) => ({ durationInFrames: v10Duration({ events: input.events, frames: input.frames }) })}/>;
+  return <>
+    {VIDEOS.map((spec) => {
+      const { video } = DEVICES[spec.device];
+      const props: SellerVideoProps = { spec, events: [], frames: [], framesSrc: `crm/${spec.id.toLowerCase()}/frames` };
+      return <Composition key={spec.id} id={spec.id} component={SellerVideo} durationInFrames={video.fps * 60} fps={video.fps} width={video.width} height={video.height} defaultProps={props}
+        calculateMetadata={({ props: input }) => ({ durationInFrames: videoDuration({ events: input.events, frames: input.frames, fps: video.fps }), props: { ...input, spec } })}/>;
+    })}
+  </>;
 }
