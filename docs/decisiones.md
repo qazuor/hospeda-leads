@@ -1,5 +1,18 @@
 # Decisiones estables del CRM
 
+## Spec 115 — avisos como notificación del sistema y por mail — 08/12/2026
+
+Detalle en `docs/crm-roadmap/115-avisos-push-y-mail.md`.
+
+- **Canales.** Web Push con una PWA mínima (manifest, íconos del isotipo y `sw.js` sin caché offline) y mail de respaldo por Brevo. Configuración → Avisos tiene tres columnas por tipo («En el CRM», «Notificación», «Mail»), prendidas por defecto. Apagar «En el CRM» deshabilita las otras dos sin borrar sus valores.
+- **Cuándo sale.** La notificación sale al momento; una que no salió en 10 minutos ya no sale. El mail sale si el aviso sigue sin leer a las 2 horas; si eso cae entre las 21:00 y las 08:00 de Argentina, a las 08:00. Los diarios no tienen mail propio: van en el «Resumen de las 8» (08:00–11:59, uno por día, sin reintento) y se notifican solo cuando los crea ese proceso.
+- **Nunca reenviar lo incierto.** Un mail con timeout, conexión cortada u otro 5xx queda fallido; solo se reintenta (hasta 3 veces) cuando el pedido no salió (429, 503, DNS, conexión rechazada). Un reclamo abandonado se marca fallido. Al apagar el servidor se liberan los mails todavía no intentados.
+- **Tope de 96 horas (propietario).** Un mail con más de 96 horas de atraso no se manda nunca: prender el envío después no manda avisos acumulados.
+- **Compuerta de envío.** Solo se manda con `NOTICE_DELIVERY_ENABLED=1` y el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` (por defecto `crm.hospeda.com.ar`); en desarrollo `buildAppEnv` fuerza vacías las claves. Las claves VAPID no se rotan.
+- **Suscripción atada a la sesión.** Cerrar sesión la borra (cascada) y una sesión vencida no recibe. Solo se aceptan endpoints de servicios de push conocidos (FCM, Mozilla, Apple, WNS).
+- **Navegador compartido (propietario).** El navegador recuerda quién activó las notificaciones y solo las sesiones de esa persona reenvían la suscripción; otro usuario ve «Activar notificaciones».
+- **Las marcas de entrega no tocan la versión en vivo** de `work`: el trigger de `crm_notices` ignora las columnas de entrega.
+
 ## Spec 112 — MCP de escritura acotada para administradores — 03/12/2026
 
 Detalle en `docs/crm-roadmap/112-mcp-escritura-admin.md` y operación en `docs/crm-mcp.md`.
