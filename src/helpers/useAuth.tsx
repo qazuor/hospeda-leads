@@ -11,6 +11,7 @@ import { getSession } from "../endpoints/auth/session_GET.schema";
 import { postLogout } from "../endpoints/auth/logout_POST.schema";
 import { User } from "./User";
 import { CrmApiError, SESSION_EXPIRED_EVENT } from "./apiClient";
+import { unsubscribeBrowserPush } from "./pushClient";
 import { authNavigation, broadcastLogout, onLogoutElsewhere } from "./authSync";
 
 // React Query key for auth session. Make sure to optimistically update user infos using this.
@@ -145,6 +146,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setExpiredByRequest(false);
     // Make the actual API call; 401 means the server session is already gone, which is what logout wants.
     try { await postLogout(); } catch (e) { if (!isSessionExpiredError(e)) throw e; }
+    // Only once the server session is gone (a failed sign-out keeps the device subscribed). Not awaited: it must never block or fail the logout (spec 115 §5.7).
+    unsubscribeBrowserPush();
     broadcastLogout();
     // Invalidate all queries after login so previous user's state don't corrupt new user state.
     queryClient.resetQueries();

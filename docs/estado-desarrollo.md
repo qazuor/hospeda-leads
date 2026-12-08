@@ -1,3 +1,11 @@
+## Spec 115 — fase 4: PWA, service worker y Configuración → Avisos — 08/12/2026
+
+Rama `feat/spec-115-pwa` (T-013 a T-016). Manifest e íconos (dibujados desde el isotipo vectorial de Hospeda), `public/sw.js` (muestra la notificación; al tocarla marca leído con el sobre SuperJSON y abre el CRM por `postMessage` sin recargar), `pushClient.ts` (activar, desactivar, resincronizar en cada carga y al reingresar por sesión vencida, baja del navegador al cerrar sesión) y la tabla de tres columnas con el bloque de dispositivo.
+
+- Validación local: typecheck, build, Vitest de `pushClient`, `serviceWorker` (sw.js cargado en `node:vm`), `useAuth`, `user-settings`, `AppLayout` y `staticAssets`; `test:notice-delivery` (incluye el pedido de leído que manda el worker). Revisión independiente con hallazgos corregidos.
+- No probado: push real en navegador (headless no tiene servicio de push); va en el smoke manual de §7.4.
+- Siguiente: fase 5 (Playwright de Configuración, decisiones estables, cierre del pendiente).
+
 ## Spec 115 — fase 3: mail de respaldo y resumen de las 8 — 08/12/2026
 
 Rama `feat/spec-115-email` (T-010 a T-012). Con la compuerta D12, `BREVO_API_KEY` y `PUBLIC_APP_URL`, un aviso sin leer a las 2 horas (de noche, a las 8) sale por mail, y entre las 8:00 y las 11:59 cada vendedor recibe el resumen del día.

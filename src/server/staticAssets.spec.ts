@@ -31,6 +31,7 @@ describe("applyAssetMiddleware + applyStaticFallback", () => {
     mkdirSync(assetsDir);
     writeFileSync(join(assetsDir, "app-abc123.js"), `window.payload = "${"x".repeat(2048)}";`);
     const userscriptsDir=join(distDir,"userscripts");mkdirSync(userscriptsDir);writeFileSync(join(userscriptsDir,"hospeda-crm.user.js"),"// ==UserScript==\n");
+    writeFileSync(join(distDir,"sw.js"),"self.addEventListener('push',()=>{});");writeFileSync(join(distDir,"manifest.webmanifest"),'{"name":"Hospeda CRM"}');
 
     applyAssetMiddleware(app);
     app.get("/_api/x", (c) => c.json({ payload: "x".repeat(2048) }));
@@ -48,6 +49,11 @@ describe("applyAssetMiddleware + applyStaticFallback", () => {
   });
 
   it("serves the public user script as JavaScript without caching it",async()=>{const response=await app.request('/userscripts/hospeda-crm.user.js');expect(response.status).toBe(200);expect(response.headers.get('Content-Type')).toContain('text/javascript');expect(response.headers.get('Cache-Control')).toBe('no-cache');expect(await response.text()).toContain('UserScript');});
+
+  it("serves the service worker without caching and the manifest with its own media type",async()=>{
+    const worker=await app.request('/sw.js');expect(worker.status).toBe(200);expect(worker.headers.get('Cache-Control')).toBe('no-cache');
+    const manifest=await app.request('/manifest.webmanifest');expect(manifest.status).toBe(200);expect(manifest.headers.get('Content-Type')).toContain('application/manifest+json');expect(manifest.headers.get('Cache-Control')).toBe('no-cache');
+  });
 
   it("does not return the SPA shell for missing assets", async () => {
     const response = await app.request("/assets/missing.js");

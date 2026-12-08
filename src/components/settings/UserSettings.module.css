@@ -19,4 +19,4 @@
 .themes{display:flex;gap:8px;flex-wrap:wrap}
 .theme{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);font-weight:600;cursor:pointer;color:var(--foreground)}
 .theme[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-ink)}
-@media (max-width:600px){.page{padding:16px 16px 40px}.grid{grid-template-columns:1fr}}
+@media (max-width:600px){.page{padding:16px 16px 40px}.grid{grid-template-columns:1fr}.table{font-size:13px}.table th,.table td{padding:8px 3px}.table td:last-child,.table th:last-child{width:auto}}
