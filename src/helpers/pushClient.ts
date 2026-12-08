@@ -39,6 +39,24 @@ export async function pushDeviceState():Promise<PushDeviceState> {
  try{return (await currentSubscription())?'enabled':'granted-unsubscribed';}catch{return 'granted-unsubscribed';}
 }
 
+/** True when the browser subscription was made with another VAPID key than the server's (rotated key). A subscription that reports no key cannot be compared and is kept. */
+function sameServerKey({subscription,publicKey}:{subscription:PushSubscription;publicKey:string}):boolean {
+ const current=subscription.options?.applicationServerKey;
+ if(!current)return true;
+ const a=new Uint8Array(current),b=base64UrlToBytes({value:publicKey});
+ return a.length===b.length&&a.every((byte,index)=>byte===b[index]);
+}
+
+/** An error whose message is already user-facing Spanish copy (the settings block shows it as is). */
+const pushError=({message}:{message:string}):Error=>Object.assign(new Error(message),{name:'PushError'});
+const READY_TIMEOUT_MS=10_000;
+/** `serviceWorker.ready` never settles when the worker fails to install, so the wait is bounded and ends in a readable error. */
+async function workerReady():Promise<ServiceWorkerRegistration> {
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(pushError({message:'El navegador no pudo preparar las notificaciones. Probá de nuevo en unos segundos.'})),READY_TIMEOUT_MS);});
+ try{return await Promise.race([navigator.serviceWorker.ready,timeout]);}finally{clearTimeout(timer);}
+}
+
 const toBody=(subscription:PushSubscription)=>{
  const json=subscription.toJSON();
  return {endpoint:json.endpoint??subscription.endpoint,keys:{p256dh:json.keys?.p256dh??'',auth:json.keys?.auth??''},userAgent:navigator.userAgent.slice(0,300)};
@@ -55,8 +73,11 @@ export async function enablePush({publicKey}:{publicKey:string}):Promise<PushDev
  if(permission==='denied')return 'denied';
  if(permission!=='granted')return 'default';
  await navigator.serviceWorker.register(WORKER_URL);
- const registration=await navigator.serviceWorker.ready;
- const subscription=(await registration.pushManager.getSubscription())??await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToBytes({value:publicKey})});
+ const registration=await workerReady();
+ let existing=await registration.pushManager.getSubscription();
+ // A subscription made with an old server key can never receive pushes: replace it.
+ if(existing&&!sameServerKey({subscription:existing,publicKey})){await existing.unsubscribe();existing=null;}
+ const subscription=existing??await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToBytes({value:publicKey})});
  await subscribePush(toBody(subscription));
  return 'enabled';
 }
@@ -79,7 +100,10 @@ export async function resyncPushSubscription():Promise<void> {
   if(!config.enabled)return;
   await navigator.serviceWorker.register(WORKER_URL);
   const subscription=await currentSubscription();
-  if(subscription)await subscribePush(toBody(subscription));
+  if(!subscription)return;
+  // Stale key: drop the browser subscription instead of sending it, so the settings block offers «Activar».
+  if(config.publicKey&&!sameServerKey({subscription,publicKey:config.publicKey})){await subscription.unsubscribe();return;}
+  await subscribePush(toBody(subscription));
  }catch{/* Best effort: the settings block shows the real state. */}
 }
 
@@ -94,5 +118,21 @@ export function unsubscribeBrowserPush():void {
 /** Calls {@link resyncPushSubscription} once per mount while `enabled` (the authenticated shell). */
 export function usePushResync({enabled}:{enabled:boolean}):void {
  const done=React.useRef(false);
- React.useEffect(()=>{if(!enabled||done.current)return;done.current=true;void resyncPushSubscription();},[enabled]);
+ // The shell stays mounted across a session-expired re-login, so `enabled` going false re-arms the resync.
+ React.useEffect(()=>{if(!enabled){done.current=false;return;}if(done.current)return;done.current=true;void resyncPushSubscription();},[enabled]);
+}
+
+/** Only a CRM path: one leading slash, never `//host` or `/\host`. */
+const isCrmPath=(value:unknown):value is string=>typeof value==='string'&&/^\/(?![/\\])/.test(value);
+
+/** Listens for the service worker's `notice-open` message (a notification click on an open CRM window) and navigates inside the SPA, keeping whatever the user typed. */
+export function useNoticeOpenMessages({navigate}:{navigate:(link:string)=>void}):void {
+ const latest=React.useRef(navigate);latest.current=navigate;
+ React.useEffect(()=>{
+  if(typeof navigator==='undefined'||!('serviceWorker' in navigator))return;
+  const container=navigator.serviceWorker;
+  const onMessage=(event:MessageEvent)=>{const data=event.data as {type?:unknown;link?:unknown}|null;if(data?.type==='notice-open'&&isCrmPath(data.link))latest.current(data.link);};
+  container.addEventListener('message',onMessage);
+  return ()=>container.removeEventListener('message',onMessage);
+ },[]);
 }

@@ -138,8 +138,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           : { type: "unauthenticated" };
 
   const logout = useCallback(async () => {
-    // Drop this device's push subscription without waiting: a failure here must never block the sign-out (spec 115 §5.7).
-    unsubscribeBrowserPush();
     // Cancel any in-flight session refresh so it cannot restore the user after logout
     await queryClient.cancelQueries({ queryKey: AUTH_QUERY_KEY });
     // Optimistically update UI
@@ -148,6 +146,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setExpiredByRequest(false);
     // Make the actual API call; 401 means the server session is already gone, which is what logout wants.
     try { await postLogout(); } catch (e) { if (!isSessionExpiredError(e)) throw e; }
+    // Only once the server session is gone (a failed sign-out keeps the device subscribed). Not awaited: it must never block or fail the logout (spec 115 §5.7).
+    unsubscribeBrowserPush();
     broadcastLogout();
     // Invalidate all queries after login so previous user's state don't corrupt new user state.
     queryClient.resetQueries();
