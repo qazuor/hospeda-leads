@@ -237,7 +237,7 @@ try{
  const firstStop=await notice(mailer,'Antes del corte');await due(firstStop,'2 minutes');
  const afterStop=await notice(mailer,'Después del corte');await due(afterStop,'1 minute');
  let stopNow=false;
- const stoppingSender:NoticeEmailSender=async input=>{stopNow=true;return sendMail(input);};
+ const stoppingSender:NoticeEmailSender=async input=>{if(input.subject==='Antes del corte')stopNow=true;return sendMail(input);};
  await runNoticeEmailSweep({db,send:stoppingSender,appUrl,log:()=>{},shouldStop:()=>stopNow});
  assert.ok(mails.some(mail=>mail.subject==='Antes del corte'));assert.ok(!mails.some(mail=>mail.subject==='Después del corte'));
  const released=await emailState(afterStop);
