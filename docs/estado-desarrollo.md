@@ -1,3 +1,13 @@
+## Spec 115 — fase 3: mail de respaldo y resumen de las 8 — 08/12/2026
+
+Rama `feat/spec-115-email` (T-010 a T-012). Con la compuerta D12, `BREVO_API_KEY` y `PUBLIC_APP_URL`, un aviso sin leer a las 2 horas (de noche, a las 8) sale por mail, y entre las 8:00 y las 11:59 cada vendedor recibe el resumen del día.
+
+- `noticeEmail.ts`: envío por Brevo (15 s) y clasificación `sent/retryable/uncertain/failed`; hasta 3 intentos solo si el pedido no salió; lo incierto y los reclamos abandonados no se reenvían nunca. Cada aviso se vuelve a reclamar justo antes de mandarlo (leído en el medio → no sale); al apagar el servidor se liberan los reclamos no intentados.
+- Decisión del propietario: un mail con más de 96 horas de atraso no se manda nunca. La limpieza corre aunque el mail esté apagado.
+- `noticeDigest.ts`: pasada de las 8 (una por día; se repite en la ventana si algún usuario falló, sin mandar dos veces gracias a `crm_notice_digests`), avisos diarios con push (D11) y resumen con «Para hoy», «Vencidas» y «Avisos sin leer» de los tipos con mail prendido. Sin Brevo igual crea los diarios con push.
+- Validación local: typecheck, build, unitarios de `noticeEmail`, `noticeDigest`, `noticePush` y `notices`; `test:notice-delivery` contra Postgres 17 descartable con los casos de §7.2 (más paralelo, leído en el medio, corte a mitad de lote, resumen rechazado, sin Brevo). Prueba de mutación: con el tope en 98 h el test falla. Sin mail real: Brevo se simula.
+- Siguiente: fase 4 (PWA, service worker y Configuración → Avisos).
+
 ## Spec 115 — fase 2: avisos como notificación push — 08/12/2026
 
 Rama `feat/spec-115-push` (T-006 a T-009). Con `NOTICE_DELIVERY_ENABLED=1`, el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` y claves VAPID, el servidor manda cada aviso nuevo como notificación. Todavía no hay forma de activarlas desde la app: el service worker y la pantalla son la fase 4.
