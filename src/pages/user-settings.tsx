@@ -10,6 +10,7 @@ import { getProfile } from '../endpoints/profile_GET.schema';
 import { postProfile } from '../endpoints/profile_POST.schema';
 import { getNotices, saveNotices } from '../endpoints/notices.schema';
 import { getPushConfig } from '../endpoints/push.schema';
+import { CrmApiError } from '../helpers/apiClient';
 import { disablePush, enablePush, pushDeviceState, type PushDeviceState } from '../helpers/pushClient';
 import type { EmailNoticeKey } from '../helpers/notices';
 import { AUTH_QUERY_KEY } from '../helpers/useAuth';
@@ -80,9 +81,13 @@ function DeviceNotifications() {
   const done = (state: PushDeviceState) => qc.setQueryData(['push-device'], state);
   const enable = useGuardedMutation({ mutationFn: () => enablePush({ publicKey: publicKey ?? '' }), onSuccess: done });
   const disable = useGuardedMutation({ mutationFn: disablePush, onSuccess: done });
+  if (config.error && !config.data) return <QueryErrorNotice error={config.error} onRetry={() => void config.refetch()} busy={config.isFetching} label="Reintentar"/>;
   if (!config.data?.enabled || !publicKey || !device.data) return null;
   const state = device.data;
   const busy = enable.isPending || disable.isPending;
+  const failure = enable.error ?? disable.error;
+  // The server and the push client throw readable errors; a raw browser error (DOMException and the like) gets a fixed message.
+  const failureText = !failure ? null : failure instanceof CrmApiError || failure.name === 'PushError' ? failure.message : enable.error ? 'No pudimos activar las notificaciones en este dispositivo.' : 'No pudimos desactivar las notificaciones en este dispositivo.';
   return <div className={styles.status} role="group" aria-label="Notificaciones en este dispositivo">
     <Bell size={20} aria-hidden="true"/>
     <div><b>Notificaciones en este dispositivo</b>
@@ -90,7 +95,8 @@ function DeviceNotifications() {
       {state === 'ios-install' && <p>En iPhone, primero agregá el CRM a la pantalla de inicio: tocá Compartir y después "Agregar a inicio". Abrilo desde ahí y activá las notificaciones.</p>}
       {state === 'denied' && <p>Las bloqueaste en el navegador. Para recibirlas, permitilas en la configuración del sitio.</p>}
       {state === 'enabled' && <p role="status">Activadas en este dispositivo</p>}
-      {(enable.error || disable.error) && <p role="alert" className={styles.error}>{(enable.error ?? disable.error)?.message}</p>}
+      {failureText && <p role="alert" className={styles.error}>{failureText}</p>}
+      {!failure && !enable.isPending && enable.data === 'default' && <p role="status">No diste permiso. Tocá "Activar notificaciones" para intentar de nuevo.</p>}
       {(state === 'default' || state === 'granted-unsubscribed') && <div className={styles.actions}>
         <Button onClick={() => enable.mutate()} disabled={busy} disabledReason={BUSY}>{enable.isPending ? 'Activando…' : enable.error ? 'Reintentar' : 'Activar notificaciones'}</Button></div>}
       {state === 'enabled' && <div className={styles.actions}>

@@ -18,6 +18,7 @@ beforeAll(()=>{window.matchMedia=window.matchMedia||((query:string)=>({matches:f
 beforeEach(()=>{vi.clearAllMocks();mocks.getProfile.mockResolvedValue({profile:{id:2,email:'seller@example.com',displayName:'Morena',fullName:null,phone:null,sex:null,senderEmail:null,role:'user'}});mocks.getNotices.mockResolvedValue({notices:[],preferences:{task_overdue:false,task_assigned:false},channels:{push:{business_replied:true,task_assigned:false},email:{business_replied:true,daily_summary:false}}});mocks.getPushConfig.mockResolvedValue({enabled:false,publicKey:null});});
 afterEach(()=>{for(const key of ['serviceWorker','standalone','userAgent'])delete (navigator as unknown as Record<string,unknown>)[key];vi.unstubAllGlobals();});
 afterEach(cleanup);
+import {CrmApiError} from '../helpers/apiClient';
 const mount=()=>render(<MantineProvider><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><UserSettingsPage/></MemoryRouter></QueryClientProvider></MantineProvider>);
 
 describe('Configuración (spec 111)',()=>{
@@ -44,7 +45,8 @@ describe('Configuración (spec 111)',()=>{
   expect(await screen.findByText(/Instalá el script de Hospeda/)).toBeTruthy();
   expect(screen.getByRole('link',{name:'Cómo instalar el script'}).getAttribute('href')).toBe('/userscript');
   fireEvent.click(screen.getByRole('button',{name:'Oscuro'}));expect(mocks.theme.switchToDarkMode).toHaveBeenCalled();
- }); it('shows three columns, the daily rows inside the summary and the «Resumen de las 8» row',async()=>{
+ });
+ it('shows three columns, the daily rows inside the summary and the «Resumen de las 8» row',async()=>{
   mount();
   await screen.findByRole('switch',{name:'En el CRM: Un negocio te responde'});
   expect(screen.getAllByRole('columnheader').map(h=>h.textContent)).toEqual(['Cuándo','En el CRM','Notificación','Mail']);
@@ -112,7 +114,7 @@ describe('Notificaciones en este dispositivo (spec 115 §5.9)',()=>{
   expect(pushManager.subscribe).toHaveBeenCalledTimes(1);expect(screen.getByRole('button',{name:'Desactivar'})).toBeTruthy();
  });
  it('offers «Reintentar» after a failed subscription and keeps the granted permission',async()=>{
-  const {requestPermission}=stubBrowser({permission:'default'});mocks.subscribePush.mockRejectedValueOnce(new Error('No se pudieron activar las notificaciones.'));
+  const {requestPermission}=stubBrowser({permission:'default'});mocks.subscribePush.mockRejectedValueOnce(new CrmApiError('No se pudieron activar las notificaciones.',500));
   mount();fireEvent.click(await screen.findByRole('button',{name:'Activar notificaciones'}));
   expect((await screen.findByRole('alert')).textContent).toContain('No se pudieron activar');
   fireEvent.click(await screen.findByRole('button',{name:'Reintentar'}));
@@ -124,5 +126,25 @@ describe('Notificaciones en este dispositivo (spec 115 §5.9)',()=>{
   await waitFor(()=>expect(sub.unsubscribe).toHaveBeenCalled());
   expect(mocks.unsubscribePush).toHaveBeenCalledWith({endpoint:sub.endpoint});
   expect(await screen.findByRole('button',{name:'Activar notificaciones'})).toBeTruthy();
+ });
+ it('offers a retry when the push configuration fails to load',async()=>{
+  stubBrowser({permission:'default'});mocks.getPushConfig.mockRejectedValueOnce(new CrmApiError('No pudimos cargar la configuración.',500));
+  mount();
+  expect(await screen.findByText('No pudimos cargar la configuración.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Reintentar'}));
+  expect(await screen.findByRole('button',{name:'Activar notificaciones'})).toBeTruthy();
+ });
+ it('shows a fallback message and «Reintentar» when the browser itself throws',async()=>{
+  const {pushManager}=stubBrowser({permission:'default'});pushManager.subscribe.mockRejectedValueOnce(new DOMException('push service error','AbortError'));
+  mount();fireEvent.click(await screen.findByRole('button',{name:'Activar notificaciones'}));
+  expect((await screen.findByRole('alert')).textContent).toBe('No pudimos activar las notificaciones en este dispositivo.');
+  fireEvent.click(await screen.findByRole('button',{name:'Reintentar'}));
+  expect(await screen.findByText('Activadas en este dispositivo')).toBeTruthy();
+ });
+ it('explains what to do when the permission prompt is dismissed',async()=>{
+  const {requestPermission}=stubBrowser({permission:'default'});requestPermission.mockImplementationOnce(async()=>'default');
+  mount();fireEvent.click(await screen.findByRole('button',{name:'Activar notificaciones'}));
+  expect(await screen.findByText('No diste permiso. Tocá "Activar notificaciones" para intentar de nuevo.')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Activar notificaciones'})).toBeTruthy();
  });
 });
