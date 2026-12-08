@@ -12,14 +12,17 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11 or 12.');
-const withHero = ['9', '10', '11', '12'].includes(checkpoint);
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12', '13'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 or 13.');
+const withHero = ['9', '10', '11', '12', '13'].includes(checkpoint);
 /** Video 11 starts after video 10: El Ceibo «Interesado» and Hostería del Lago «Contactado», each with its automatic task. */
-const afterVisits = ['10', '11', '12'].includes(checkpoint);
+const afterVisits = ['10', '11', '12', '13'].includes(checkpoint);
 /** Video 12 starts after video 11: El Ceibo's task postponed, and Las Glicinas' «No le interesa» from three months ago due today. */
-const afterTasks = ['11', '12'].includes(checkpoint);
+const afterTasks = ['11', '12', '13'].includes(checkpoint);
 /** Video 13 starts after video 12 (its four marks applied), with the dates three days on: El Ceibo's postponed task is due today. */
-const afterStatuses = checkpoint === '12';
+const afterStatuses = ['12', '13'].includes(checkpoint);
+/** Video 14 starts after video 13: El Ceibo is «Cliente», Laura has an email, and «Material» has its three demo pieces (files served by demo/r2-stub.mjs). */
+const afterSale = checkpoint === '13';
+const libraryTitles = { guide: 'Cómo completar tu ficha', internal: 'Guion de llamada · Alojamientos', social: 'Nació la nueva forma de viajar' } as const;
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
 const createHero = ['3', '4', '6', '7'].includes(checkpoint);
@@ -48,7 +51,7 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { handle: verificationPOST }, { storeHospedaEvent, processHospedaEvents }, { hospedaEnvelopeSchema }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { handle: verificationPOST }, { storeHospedaEvent, processHospedaEvents }, { hospedaEnvelopeSchema }, { post: reviewPOST }, { decidePOST: linkDecidePOST }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
@@ -62,6 +65,8 @@ const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commerci
   import('../../src/endpoints/business_verification_POST.js'),
   import('../../src/helpers/hospedaProcessor.js'),
   import('../../src/helpers/hospedaContract.js'),
+  import('../../src/endpoints/admin_review.js'),
+  import('../../src/endpoints/admin_hospeda_links.js'),
   import('superjson'),
 ]);
 
@@ -149,11 +154,12 @@ async function runSeed(): Promise<void> {
   });
 
   // The demo material is recreated on every checkpoint that has it; messages that carried it went with the demo businesses.
-  await sql`delete from crm_message_media where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
-  await sql`delete from crm_sales_material_shares where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
-  await sql`delete from crm_sales_material_category_links where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
-  await sql`delete from crm_sales_material_versions where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
-  await sql`delete from crm_sales_materials where title = ${materialTitle}`.execute(db);
+  const demoMaterials = sql`(select id from crm_sales_materials where title in (${sql.join([materialTitle, ...Object.values(libraryTitles)])}))`;
+  await sql`delete from crm_message_media where material_id in ${demoMaterials}`.execute(db);
+  await sql`delete from crm_sales_material_shares where material_id in ${demoMaterials}`.execute(db);
+  await sql`delete from crm_sales_material_category_links where material_id in ${demoMaterials}`.execute(db);
+  await sql`delete from crm_sales_material_versions where material_id in ${demoMaterials}`.execute(db);
+  await sql`delete from crm_sales_materials where id in ${demoMaterials}`.execute(db);
 
   const records = [
     { name: fixed.hero, city: 'Colón', status: 'contacted' as const, phone: '+54 9 3447 000-001' },
@@ -181,7 +187,7 @@ async function runSeed(): Promise<void> {
   if (withHero) {
     const heroId = BigInt(accountIds.get(fixed.hero)!);
     const contact = await db.insertInto('crmContacts').values({
-      accountId: heroId, name: 'Laura Benítez', position: 'Dueña', phone: '+54 9 3447 000-001', isPrimary: true,
+      accountId: heroId, name: 'Laura Benítez', position: 'Dueña', phone: '+54 9 3447 000-001', isPrimary: true, ...(afterSale ? { email: 'laura@ceibo.demo.test' } : {}),
     }).returning('id').executeTakeFirstOrThrow();
     await db.insertInto('crmActivities').values({
       accountId: heroId, typeId: 'message', title: 'WhatsApp · Hablamos', occurredAt: new Date(now.getTime() - 3 * 86400000),
@@ -278,6 +284,17 @@ async function runSeed(): Promise<void> {
           await storeHospedaEvent({ envelope: hospedaEnvelopeSchema.parse({ id, seq: index + 1, type, version: 1, occurredAt, emittedAt: occurredAt, historical: false, naturalKey: `${type}:${id}`, subject: { userId, vertical: type.startsWith('user.') ? null : 'accommodation' }, data }), via: 'push' });
         }
         await processHospedaEvents({});
+        if (afterSale) {
+          // Video 13: Sofía registers the sale, Martín confirms it and links Laura's Hospeda customer, through the same requests.
+          const adminCookie = await sessionCookie(admin.id);
+          const hero = await accountId(fixed.hero);
+          await callApi({ handler: communicationRegisterPOST, path: '/_api/business/communication', cookie, body: { accountId: hero, requestKey: randomUUID(), how: 'call', outcome: 'sold', next: { kind: 'none' } } });
+          const sale = await db.selectFrom('crmAccountSales').select('id').where('accountId', '=', BigInt(hero)).orderBy('id', 'desc').executeTakeFirstOrThrow();
+          await callApi({ handler: reviewPOST, path: '/_api/admin/review', cookie: adminCookie, body: { action: 'confirm_sale', saleId: String(sale.id) } });
+          const link = await db.selectFrom('hospedaLinks').select(['id', 'version']).where('userId', '=', userId).executeTakeFirstOrThrow();
+          await callApi({ handler: linkDecidePOST, path: `/_api/admin/hospeda/links/${link.id}/decide`, cookie: adminCookie, body: { action: 'confirm', expectedVersion: link.version, business: { kind: 'existing', accountId: hero }, attribution: 'seller', sellerEmail: fixed.seller, commissionBase: 'list', fichaCompleta: false } });
+          await seedLibrary({ adminEmail: admin.email, adminCookie });
+        }
       }
     }
   }
@@ -285,6 +302,63 @@ async function runSeed(): Promise<void> {
   const scriptToken = withScript ? (await callApi({ handler: tokenCreate, path: '/_api/userscript/tokens', cookie, body: { label: 'Notebook oficina' }, json: true })).token : undefined;
   assert.ok(admin.id);
   process.stdout.write(JSON.stringify({ cookie, adminCookie: await sessionCookie(admin.id), sellerEmail: seller.email, checkpoint, scriptToken, whatsappText, seededAt: new Date().toISOString() }) + '\n');
+}
+
+/**
+ * Video 14's «Material»: the guide to send, an internal call script and a «Para tus redes» piece. The two files are written where
+ * demo/r2-stub.mjs serves them and registered the way the e2e material tests do (tests/browser/material-share.e2e.ts): a material row
+ * plus its version row with the object key. The internal script is a link, created through the admin's own request.
+ */
+async function seedLibrary({ adminEmail, adminCookie }: { adminEmail: string; adminCookie: string }): Promise<void> {
+  const r2Dir = process['env'].CRM_VIDEO_R2_DIR;
+  assert.ok(r2Dir, 'Set CRM_VIDEO_R2_DIR (the folder demo/r2-stub.mjs serves) to seed checkpoint 13.');
+  const { mkdir, writeFile, readFile } = await import('node:fs/promises');
+  const { join, dirname } = await import('node:path');
+  const { rm } = await import('node:fs/promises');
+  await rm(join(r2Dir, 'materials'), { recursive: true, force: true });
+  const fileMaterial = async ({ title, description, kind, fileName, mime, body }: { title: string; description: string; kind: 'deliverable' | 'social'; fileName: string; mime: string; body: Buffer }): Promise<void> => {
+    const id = randomUUID();
+    const key = `materials/${id}/v1-${randomUUID()}.${fileName.split('.').pop()}`;
+    await mkdir(dirname(join(r2Dir, key)), { recursive: true });
+    await writeFile(join(r2Dir, key), body);
+    await sql`insert into crm_sales_materials(id, title, description, kind, source, created_by_email, verticals) values (${id}, ${title}, ${description}, ${kind}, 'file', ${adminEmail}, array['Alojamiento']::text[])`.execute(db);
+    await sql`insert into crm_sales_material_versions(id, material_id, version, object_key, file_name, mime_type, byte_size, actor_email) values (${randomUUID()}, ${id}, 1, ${key}, ${fileName}, ${mime}, ${body.length}, ${adminEmail})`.execute(db);
+    await sql`update crm_sales_materials set current_version = 1 where id = ${id}`.execute(db);
+  };
+  // The guide is an image rendered from HTML, so it reads like a real handout in the preview (a PDF would not show in headless Chromium).
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch();
+  const guide = await (async () => {
+    try {
+      const page = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
+      await page.setContent(`<html lang="es"><body style="font-family:system-ui,sans-serif;color:#0f2742;margin:0;padding:48px 40px;background:linear-gradient(#eaf5ff,#ffffff 60%);min-height:772px;box-sizing:border-box;zoom:1.75">
+        <p style="color:#1677c9;font-weight:700;letter-spacing:.08em">HOSPEDA · GUÍA PARA ALOJAMIENTOS</p>
+        <h1 style="font-size:40px;margin:8px 0 24px">Cómo completar tu ficha</h1>
+        <p style="font-size:18px;line-height:1.5">Una ficha completa recibe más consultas. Seguí estos pasos desde tu panel de Hospeda.</p>
+        <ol style="font-size:18px;line-height:1.9">
+          <li><b>Fotos:</b> subí al menos 8, con buena luz. La primera es la portada.</li>
+          <li><b>Descripción:</b> contá qué hace distinto a tu alojamiento y qué hay cerca.</li>
+          <li><b>Servicios:</b> marcá todo lo que ofrecés (wifi, pileta, cochera, desayuno).</li>
+          <li><b>Precios y temporadas:</b> cargá las tarifas para que los viajeros sepan qué esperar.</li>
+          <li><b>Contacto:</b> revisá que tu WhatsApp y tu email estén al día.</li>
+        </ol>
+        <p style="margin-top:32px;font-size:16px;color:#4a6178">¿Dudas? Escribile a tu asesora de Hospeda.</p></body></html>`);
+      return await page.screenshot({ type: 'png' });
+    } finally { await browser.close(); }
+  })();
+  await fileMaterial({ title: libraryTitles.guide, description: 'Paso a paso para que el alojamiento deje su ficha completa en Hospeda.', kind: 'deliverable', fileName: 'como-completar-tu-ficha.png', mime: 'image/png', body: guide });
+  // The launch post, as a JPEG under the cover limit, so the card shows the piece itself instead of a generic icon.
+  const original = await readFile(join(process['env'].HOSPEDA_MARKETING_ASSETS_DIR ?? '/home/qazuor/projects/WEBS/marketing', 'PARA_PUBLICAR', '1.1 - post.png'));
+  const shrink = await chromium.launch();
+  const post = await (async () => {
+    try {
+      const page = await shrink.newPage({ viewport: { width: 1080, height: 1440 } });
+      await page.setContent(`<body style="margin:0"><img style="display:block;width:1080px;height:1440px" src="data:image/png;base64,${original.toString('base64')}"></body>`);
+      return await page.screenshot({ type: 'jpeg', quality: 82 });
+    } finally { await shrink.close(); }
+  })();
+  await fileMaterial({ title: libraryTitles.social, description: 'Posteo de lanzamiento de Hospeda para tu Instagram o tu Facebook.', kind: 'social', fileName: 'hospeda-lanzamiento.jpg', mime: 'image/jpeg', body: post });
+  await callApi({ handler: materialPOST, path: '/_api/sales_materials', cookie: adminCookie, body: { action: 'create', id: randomUUID(), title: libraryTitles.internal, description: 'Qué preguntar en la primera llamada y cómo responder las dudas más comunes.', kind: 'internal', source: 'url', categoryIds: [], verticals: ['Alojamiento'], version: { url: 'https://hospeda.com.ar/' } } });
 }
 
 try {

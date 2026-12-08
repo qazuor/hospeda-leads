@@ -21,6 +21,7 @@
     "record:v11m": "tsx record/record-v11m.mts",
     "record:v12": "tsx record/record-v12.mts",
     "record:v13": "tsx record/record-v13.mts",
+    "record:v14": "tsx record/record-v14.mts",
     "record:v10": "tsx record/record-v10.mts",
     "render": "tsx render.mts",
     "seed": "tsx demo/seed.ts"
