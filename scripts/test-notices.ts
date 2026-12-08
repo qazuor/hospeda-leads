@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {get as readNotices,post as mutateNotices} from '../src/endpoints/notices';
 import type {MutationOutput,OutputType} from '../src/endpoints/notices.schema';
-import {createNotice,dailyNoticeText} from '../src/helpers/notices';
+import {createNotice,dailyNoticeText,ensureDailyNotices} from '../src/helpers/notices';
 import {localDay} from '../src/helpers/workDates';
 import {addDaysTo} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,type ApiError,type TestUser} from './spec111TestKit';
@@ -49,5 +49,35 @@ try{
  assert.equal(expectStatus(await load(seller),200,'prefs read').preferences.business_replied,false);
  expectStatus(await save(seller,{action:'preferences',preferences:{unknown_kind:true}}),400,'unknown kind');
  expectStatus(await save(seller,{action:'read',ids:[]}),400,'empty ids');
+
+ // Spec 115 T-002/T-005: per-channel switches, every one on by default, merged per key and validated per channel.
+ const channels=expectStatus(await load(other),200,'channels').channels;
+ assert.ok(Object.values(channels.push).every(Boolean)&&Object.values(channels.email).every(Boolean),'every channel switch on by default');
+ assert.equal(channels.email.daily_summary,true);assert.ok(!('tasks_today' in channels.email));
+ assert.equal(expectStatus(await save(other,{action:'channel_preferences',channel:'push',preferences:{sale_decided:false}}),200,'push prefs').channels?.push.sale_decided,false);
+ const emailSaved=expectStatus(await save(other,{action:'channel_preferences',channel:'email',preferences:{daily_summary:false}}),200,'email prefs').channels;
+ assert.equal(emailSaved?.email.daily_summary,false);assert.equal(emailSaved?.push.sale_decided,false,'saving one channel keeps the other');
+ const reloaded=expectStatus(await load(other),200,'channels reload');
+ assert.equal(reloaded.channels.push.sale_decided,false);assert.equal(reloaded.channels.email.daily_summary,false);assert.equal(reloaded.preferences.sale_decided,true,'the CRM column is untouched');
+ expectStatus(await save(other,{action:'channel_preferences',channel:'push',preferences:{daily_summary:false}}),400,'summary is email only');
+ expectStatus(await save(other,{action:'channel_preferences',channel:'email',preferences:{task_overdue:false}}),400,'daily kinds have no email');
+
+ // Spec 115 T-004: non-daily notices get email_due_at and wait for push; daily ones from GET are never pushed nor mailed; the 08:00 path pushes them.
+ const delivery=async(id:string)=>db.selectFrom('crmNotices').select(['emailDueAt','pushedAt','createdAt']).where('id','=',id).executeTakeFirstOrThrow();
+ const sale=await createNotice(db,{userEmail:other.email,kind:'sale_decided',accountId:account,title:'Venta confirmada'});
+ assert.ok(sale);
+ const saleRow=await delivery(sale);
+ assert.ok(saleRow.emailDueAt&&saleRow.emailDueAt.getTime()>=saleRow.createdAt.getTime()+2*60*60*1000-60_000,'email due about two hours later or at 08:00');
+ assert.equal(saleRow.pushedAt,null);
+ const silent=await createNotice(db,{userEmail:other.email,kind:'task_assigned',accountId:account,title:'Tarea',push:false});
+ assert.ok(silent);assert.ok((await delivery(silent)).pushedAt,'push: false stores it as pushed');
+ const dailyFromGet=await db.selectFrom('crmNotices').select(['emailDueAt','pushedAt']).where('userEmail','=',seller.email).where('kind','in',['tasks_today','task_overdue']).execute();
+ assert.equal(dailyFromGet.length,2);
+ assert.ok(dailyFromGet.every(row=>row.emailDueAt===null&&row.pushedAt!==null),'daily notices from GET: no email, no push');
+ const morning=await makeUser({role:'user',tag:'nt-morning'});
+ await db.insertInto('crmTasks').values({accountId:account,title:'Mañana',typeId:'followup',assignedUserEmail:morning.email,dueDate:today,kind:'manual',origin:'self'}).execute();
+ await ensureDailyNotices(db,{userEmail:morning.email,today,push:true});
+ const morningRow=await db.selectFrom('crmNotices').select(['emailDueAt','pushedAt']).where('userEmail','=',morning.email).where('kind','=','tasks_today').executeTakeFirstOrThrow();
+ assert.equal(morningRow.pushedAt,null,'the 08:00 path leaves daily notices pending for push');assert.equal(morningRow.emailDueAt,null);
  console.log('notices tests passed');
 }finally{await finish();}
