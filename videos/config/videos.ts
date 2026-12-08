@@ -20,6 +20,7 @@ export const VIDEOS: readonly VideoSpec[] = [
   { id: 'V03', device: 'desktop', chapter: 'Capítulo 3', title: 'Agregar un negocio, con el aviso de duplicados', closing: 'Buscá antes de crear. Así nadie trabaja dos veces el mismo negocio.' },
   { id: 'V04', device: 'desktop', chapter: 'Capítulo 4', title: 'La ficha del negocio', closing: 'Antes de hablar con un negocio, mirá su ficha. Ahí está todo lo que pasó.' },
   { id: 'V05', device: 'desktop', chapter: 'Capítulo 5', title: 'Mis negocios: buscar, filtrar y vistas', closing: 'Filtrá, ordená y guardá tus vistas. Así cada día sabés por dónde empezar.' },
+  { id: 'V06', device: 'desktop', chapter: 'Capítulo 6', title: 'Guardar lo que se dijo y anotar qué pasó', closing: 'Los mensajes cuentan lo que se dijo. «Registrar comunicación» anota qué pasó.' },
   { id: 'V10', device: 'mobile', chapter: 'Capítulo 10', title: 'Registrar una comunicación desde el celular', closing: 'Registrá cada contacto apenas termina. Si no está registrado, para el CRM no pasó.' },
 ];
 
