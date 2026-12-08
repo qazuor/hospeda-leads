@@ -76,6 +76,8 @@ async function runSeed(): Promise<void> {
   }
   // Personal views live in app_settings (video 5 saves «Nuevos de Colón»): every checkpoint starts without them.
   await db.deleteFrom('appSettings').where('key', '=', `lead_saved_views:${seller.id}`).execute();
+  // Video 8 creates Sofía's first script token: every checkpoint starts without tokens (the other takes simulate the script).
+  await db.deleteFrom('crmUserscriptTokens').where('userId', '=', seller.id).execute();
   /** A fresh session for one demo user, as the cookie the CRM sets at sign-in. */
   const sessionCookie = async (userId: number): Promise<string> => {
     await db.deleteFrom('sessions').where('userId', '=', userId).execute();
