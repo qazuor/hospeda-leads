@@ -12,12 +12,14 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10 or 11.');
-const withHero = ['9', '10', '11'].includes(checkpoint);
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9', '10', '11', '12'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8, 9, 10, 11 or 12.');
+const withHero = ['9', '10', '11', '12'].includes(checkpoint);
 /** Video 11 starts after video 10: El Ceibo «Interesado» and Hostería del Lago «Contactado», each with its automatic task. */
-const afterVisits = ['10', '11'].includes(checkpoint);
+const afterVisits = ['10', '11', '12'].includes(checkpoint);
 /** Video 12 starts after video 11: El Ceibo's task postponed, and Las Glicinas' «No le interesa» from three months ago due today. */
-const afterTasks = checkpoint === '11';
+const afterTasks = ['11', '12'].includes(checkpoint);
+/** Video 13 starts after video 12 (its four marks applied), with the dates three days on: El Ceibo's postponed task is due today. */
+const afterStatuses = checkpoint === '12';
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
 const createHero = ['3', '4', '6', '7'].includes(checkpoint);
@@ -46,7 +48,7 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { handle: communicationRegisterPOST }, { post: workPOST }, { handle: verificationPOST }, { storeHospedaEvent, processHospedaEvents }, { hospedaEnvelopeSchema }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
@@ -57,6 +59,9 @@ const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commerci
   import('../../src/endpoints/userscript.js'),
   import('../../src/endpoints/business_communication_POST.js'),
   import('../../src/endpoints/work.js'),
+  import('../../src/endpoints/business_verification_POST.js'),
+  import('../../src/helpers/hospedaProcessor.js'),
+  import('../../src/helpers/hospedaContract.js'),
   import('superjson'),
 ]);
 
@@ -127,6 +132,8 @@ async function runSeed(): Promise<void> {
     await sql`delete from crm_data_evidence where account_id in (${sql.join(oldIds)}) or original_account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_account_merges where source_id in (${sql.join(oldIds)}) or destination_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_communication_reads where account_id in (${sql.join(oldIds)})`.execute(trx);
+    // Hospeda customers: the demo database holds only the ones this seed delivers.
+    for (const table of ['hospeda_link_marks', 'hospeda_links', 'hospeda_refund_decisions', 'hospeda_chargeback_reversals', 'hospeda_payments', 'hospeda_clients', 'hospeda_listings', 'hospeda_users', 'hospeda_events']) await sql`delete from ${sql.table(table)}`.execute(trx);
     await sql`delete from crm_notices where user_email in (${fixed.seller}, ${fixed.admin}) or account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_work_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_commercial_journal where account_id in (${sql.join(oldIds)})`.execute(trx);
@@ -235,7 +242,10 @@ async function runSeed(): Promise<void> {
       // Video 11's «Posponer» on El Ceibo's task: «No llegué», in 3 days, through the same request «Mis tareas» sends.
       const task = await db.selectFrom('crmTasks').innerJoin('crmAccounts', 'crmAccounts.id', 'crmTasks.accountId').select(['crmTasks.id', 'crmTasks.updatedAt'])
         .where('crmAccounts.nombre', '=', fixed.hero).where('crmTasks.completedAt', 'is', null).executeTakeFirstOrThrow();
-      await callApi({ handler: workPOST, path: '/_api/work', cookie, body: { action: 'task_postpone', taskId: String(task.id), expectedUpdatedAt: new Date(task.updatedAt).toISOString(), reasonCode: 'not_reached', date: arDay(3) } });
+      // On checkpoint 12 the dates run three days on: the task was due three days ago and was postponed to today.
+      let version = new Date(task.updatedAt);
+      if (afterStatuses) version = (await db.updateTable('crmTasks').set({ dueDate: arDay(-3) }).where('id', '=', task.id).returning('updatedAt').executeTakeFirstOrThrow()).updatedAt;
+      await callApi({ handler: workPOST, path: '/_api/work', cookie, body: { action: 'task_postpone', taskId: String(task.id), expectedUpdatedAt: new Date(version).toISOString(), reasonCode: 'not_reached', date: arDay(afterStatuses ? 0 : 3) } });
       // Las Glicinas said no three months ago and asked to be called again today: registered now, then dated back.
       await register('Complejo Las Glicinas', 'call', 'not_interested', arDay(0));
       const glicinas = await db.selectFrom('crmAccounts').select('id').where('nombre', '=', 'Complejo Las Glicinas').executeTakeFirstOrThrow();
@@ -245,12 +255,36 @@ async function runSeed(): Promise<void> {
       // Dating back writes its own journal rows (no actor): drop them and date the original ones back too.
       await db.deleteFrom('crmWorkJournal').where('accountId', '=', glicinas.id).where('actorEmail', 'is', null).execute();
       await db.updateTable('crmWorkJournal').set({ createdAt: past }).where('accountId', '=', glicinas.id).execute();
+      if (afterStatuses) {
+        // Video 12's four steps, through the same requests its dialogs send.
+        const accountId = async (name: string): Promise<string> => String((await db.selectFrom('crmAccounts').select('id').where('nombre', '=', name).executeTakeFirstOrThrow()).id);
+        await register('Complejo Las Glicinas', 'call', 'interested', arDay(7));
+        await callApi({ handler: commercialPOST, path: '/_api/commercial', cookie, body: { action: 'dnc_record', accountId: await accountId('La Casa de los Lapachos'), reason: 'No quiere recibir más mensajes' } });
+        await callApi({ handler: verificationPOST, path: '/_api/business/verification', cookie, body: { action: 'report_not_exists', accountId: await accountId('Refugio del Puerto'), note: 'Cerró, ahora hay una farmacia' } });
+        await callApi({ handler: commercialPOST, path: '/_api/commercial', cookie, body: { action: 'refer', accountId: await accountId('Posada Río Uruguay'), referred: true, mode: 'help', note: 'Pide hablar con alguien de Hospeda' } });
+        // Hospeda's video A1: Laura signed up, published El Ceibo and started the free trial. The three events go through the CRM's own
+        // inbox and processor, which suggests the link the admin confirms in «Clientes de Hospeda».
+        const userId = 'video-demo-laura';
+        const at = (daysAgo: number): string => new Date(now.getTime() - daysAgo * 86400000).toISOString();
+        const listing = { listingId: 'video-demo-ceibo', vertical: 'accommodation', ownerUserId: userId, name: fixed.hero, slug: 'casa-de-campo-el-ceibo', publicUrl: null, city: 'Colón', destinationName: 'Colón', email: null, phone: null, whatsapp: '+54 9 3447 000001' };
+        const events: [string, string, Record<string, unknown>][] = [
+          ['user.created', at(3), { userId, email: 'laura@ceibo.demo.test', displayName: 'Laura Benítez', firstName: 'Laura', lastName: 'Benítez', phones: { mobile: '+54 9 3447 000001', whatsapp: null, work: null, home: null }, city: 'Colón', region: 'Entre Ríos', createdAt: at(3) }],
+          ['listing.created', at(3), { ...listing, status: 'DRAFT', previousStatus: null }],
+          ['listing.status_changed', at(2), { ...listing, status: 'PUBLISHED', previousStatus: 'DRAFT' }],
+          ['trial.started', at(2), { trialId: 'video-demo-trial', startedAt: at(2), endsAt: new Date(now.getTime() + 28 * 86400000).toISOString() }],
+        ];
+        for (const [index, [type, occurredAt, data]] of events.entries()) {
+          const id = randomUUID();
+          await storeHospedaEvent({ envelope: hospedaEnvelopeSchema.parse({ id, seq: index + 1, type, version: 1, occurredAt, emittedAt: occurredAt, historical: false, naturalKey: `${type}:${id}`, subject: { userId, vertical: type.startsWith('user.') ? null : 'accommodation' }, data }), via: 'push' });
+        }
+        await processHospedaEvents({});
+      }
     }
   }
   // Video 8's token «Notebook oficina», created through the same request «Crear token» sends; the take hands it to the script.
   const scriptToken = withScript ? (await callApi({ handler: tokenCreate, path: '/_api/userscript/tokens', cookie, body: { label: 'Notebook oficina' }, json: true })).token : undefined;
   assert.ok(admin.id);
-  process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint, scriptToken, whatsappText, seededAt: new Date().toISOString() }) + '\n');
+  process.stdout.write(JSON.stringify({ cookie, adminCookie: await sessionCookie(admin.id), sellerEmail: seller.email, checkpoint, scriptToken, whatsappText, seededAt: new Date().toISOString() }) + '\n');
 }
 
 try {
