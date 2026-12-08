@@ -240,7 +240,7 @@ export function parseDotenv({ text }) {
 /**
  * Environment for the app processes, built in-process.
  * Precedence, highest first: values owned by `npm run local` > `dotenv` (the repo-root dotenv file, ALL its variables) > baseEnv.
- * Owned values: NODE_ENV, DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, PORT, PUBLIC_APP_URL, CRM_DEV_* and an EMPTY BREVO_API_KEY (never send real email from a dev database).
+ * Owned values: NODE_ENV, DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, PORT, PUBLIC_APP_URL, CRM_DEV_*, an EMPTY BREVO_API_KEY (never send real email from a dev database) and EMPTY NOTICE_DELIVERY_ENABLED / VAPID_* keys (spec 115: no push or notice email from a dev database).
  * Dev mode: the browser talks to Vite, so PUBLIC_APP_URL (Origin guard) is the web URL.
  * Built mode: the API serves the SPA itself, so it is the API URL.
  * @param {{baseEnv: Record<string, string>, dotenv?: Record<string, string>, built: boolean, databaseUrl: string, jwtSecret: string, apiPort: number, webPort: number}} input
@@ -255,6 +255,9 @@ export function buildAppEnv({ baseEnv, dotenv = {}, built, databaseUrl, jwtSecre
     JWT_SECRET: jwtSecret,
     ADMIN_EMAIL: "admin@example.com",
     BREVO_API_KEY: "",
+    NOTICE_DELIVERY_ENABLED: "",
+    VAPID_PUBLIC_KEY: "",
+    VAPID_PRIVATE_KEY: "",
     PORT: String(apiPort),
     PUBLIC_APP_URL: built ? `http://localhost:${apiPort}` : `http://localhost:${webPort}`,
     CRM_DEV_API_URL: `http://localhost:${apiPort}`,

@@ -225,7 +225,7 @@ jobs:
           CRM_TEST_DATABASE: "1"
       - name: Spec 111 business workflow integration tests
         if: steps.filter.outputs.code == 'true'
-        run: npm run test:register-communication && npm run test:business-status && npm run test:business-similar && npm run test:business-requests && npm run test:admin-review && npm run test:notices
+        run: npm run test:register-communication && npm run test:business-status && npm run test:business-similar && npm run test:business-requests && npm run test:admin-review && npm run test:notices && npm run test:notice-delivery
         env:
           CRM_TEST_DATABASE: "1"
       - name: Spec 113 Hospeda event reception and projections

@@ -141,6 +141,11 @@ describe("environment building", () => {
       expect(buildAppEnv({ baseEnv, dotenv, ...owned }).BREVO_API_KEY).toBe("");
     });
 
+    it("forces notice delivery off even when the file turns it on (spec 115)", () => {
+      const withPush = { ...dotenv, NOTICE_DELIVERY_ENABLED: "1", VAPID_PUBLIC_KEY: "pub", VAPID_PRIVATE_KEY: "priv" };
+      expect(buildAppEnv({ baseEnv, dotenv: withPush, ...owned })).toMatchObject({ NOTICE_DELIVERY_ENABLED: "", VAPID_PUBLIC_KEY: "", VAPID_PRIVATE_KEY: "" });
+    });
+
     it("the file wins over the base env for non-owned variables", () => {
       expect(buildAppEnv({ baseEnv, dotenv, ...owned }).PATH).toBe("/from/file");
     });
