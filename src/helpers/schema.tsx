@@ -146,6 +146,9 @@ export interface Users {
   userscriptAutoRegisterSince: Generated<Timestamp>;
   /** Spec 111: notice kind → enabled; a missing key means on. */
   noticePreferences: Generated<Json>;
+  /** Spec 115: per-channel notice preferences, same shape as noticePreferences. */
+  noticePushPreferences: Generated<Json>;
+  noticeEmailPreferences: Generated<Json>;
 }
 
 export interface CrmUserscriptTokens {
@@ -337,6 +340,18 @@ export type CrmNoticeKind = "business_replied" | "task_assigned" | "tasks_today"
 export interface CrmNotices {
  id:Generated<Int8>; userEmail:string; kind:CrmNoticeKind; accountId:Int8|null; title:string; body:Generated<string>;
  link:string|null; day:ColumnType<Date,string,string>|null; readAt:Timestamp|null; createdAt:Generated<Timestamp>;
+ /** Spec 115 delivery state. */
+ pushClaimedAt:Timestamp|null; pushedAt:Timestamp|null; emailDueAt:Timestamp|null; emailClaimedAt:Timestamp|null;
+ emailedAt:Timestamp|null; emailFailedAt:Timestamp|null; emailAttempts:Generated<number>;
+}
+/** Spec 115: one row per device that accepted notifications; deleted with the session that created it. */
+export interface CrmPushSubscriptions {
+ id:Generated<Int8>; userEmail:string; sessionId:string; endpoint:string; p256dh:string; auth:string; userAgent:Generated<string>;
+ createdAt:Generated<Timestamp>; lastSuccessAt:Timestamp|null; failureCount:Generated<number>;
+}
+/** Spec 115: the 08:00 summary, one per user and Argentina day. */
+export interface CrmNoticeDigests {
+ userEmail:string; day:ColumnType<Date,string,string>; claimedAt:Generated<Timestamp>; sentAt:Timestamp|null; failedAt:Timestamp|null;
 }
 /** Spec 113 (migration 079): Hospeda events as received (push or pull); processed in seq order per subject (user + vertical). */
 export interface HospedaEvents {
@@ -436,6 +451,8 @@ export interface DB {
  crmBusinessNotDuplicates:CrmBusinessNotDuplicates;
  crmAccountReports:CrmAccountReports;
  crmNotices:CrmNotices;
+ crmPushSubscriptions:CrmPushSubscriptions;
+ crmNoticeDigests:CrmNoticeDigests;
  crmTaskPostponements:CrmTaskPostponements;
  crmAccountClassifications:CrmAccountClassifications;
  crmAccountSellerGroups:CrmAccountSellerGroups;

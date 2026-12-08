@@ -340,12 +340,12 @@ Cada fase termina con typecheck, sus tests y build en verde.
 ### Fase 2 · Push
 - T-006 Dependencia `web-push` y `pushConfig()`.
 - T-007 Endpoints `/_api/push/*` (+ `push.schema.ts`, rutas en `app.ts`) + tests.
-- T-008 `runNoticePushSweep` + tests unitarios.
+- T-008 `runNoticePushSweep` + tests unitarios. Además de no mandar los pendientes de más de 10 minutos, los marca con `pushed_at = now()` (no bumpea el live), así el índice parcial `crm_notices_push_pending` vuelve a vaciarse. Sin esto, en entornos sin envío y después de una caída, el índice crece para siempre.
 - T-009 Timer en `src/server/index.ts` con su parada.
 
 ### Fase 3 · Mail
 - T-010 `noticeEmail.ts` (envío y clasificación) + tests.
-- T-011 `runNoticeEmailSweep` + timer.
+- T-011 `runNoticeEmailSweep` + timer. **Pendiente de decidir antes de implementarla:** desde la fase 1, cada aviso no diario guarda `email_due_at`. Si la fase 1 llega a producción antes que esta, el primer barrido mandaría un mail por cada aviso sin leer acumulado desde entonces. Hace falta un tope de antigüedad en el barrido (o marcar fallidos los pendientes viejos al habilitar el envío), con su test. Encontrado en la revisión de la fase 1.
 - T-012 `noticeDigest.ts` (`runMorningNotices`, contenido del resumen) + tests.
 
 ### Fase 4 · Cliente
