@@ -39,6 +39,7 @@
     "test:business-requests": "node --env-file-if-exists=.env.test --import tsx scripts/test-business-requests.ts",
     "test:admin-review": "node --env-file-if-exists=.env.test --import tsx scripts/test-admin-review.ts",
     "test:notices": "node --env-file-if-exists=.env.test --import tsx scripts/test-notices.ts",
+    "test:notice-delivery": "node --env-file-if-exists=.env.test --import tsx scripts/test-notice-delivery.ts",
     "test:hospeda": "node --env-file-if-exists=.env.test --import tsx scripts/test-hospeda-integration.ts",
     "test:hospeda-linking": "node --env-file-if-exists=.env.test --import tsx scripts/test-hospeda-linking.ts",
     "test:hospeda-earnings": "node --env-file-if-exists=.env.test --import tsx scripts/test-hospeda-earnings.ts",
