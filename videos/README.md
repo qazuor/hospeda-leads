@@ -25,6 +25,7 @@ Use an already migrated, disposable PostgreSQL database named `crm_video` on por
 - `CRM_VIDEO_DATABASE=1`: explicit opt-in required by the seed.
 - `JWT_SECRET`: the same secret the local CRM uses, to sign the demo session.
 - `CRM_URL`: local CRM origin, e.g. `http://localhost:3101`; recording refuses other hosts.
+- `CRM_VIDEO_SEED` (video 9 only): path to the output of `npm run seed -- 7`. The take reads Sofía's script token and the text she sent in video 7 from it, and runs the user script the CRM serves on a simulated WhatsApp Web (`demo/whatsapp-web.ts`).
 
 ```bash
 cd videos

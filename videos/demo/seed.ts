@@ -12,12 +12,14 @@ import { sql } from 'kysely';
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '6', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 8 or 9.');
+assert.ok(['0', '2', '3', '4', '6', '7', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 7, 8 or 9.');
 const withHero = checkpoint === '9';
 const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
 const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
-const createHero = ['3', '4', '6'].includes(checkpoint);
-const heroPeople = ['4', '6'].includes(checkpoint);
+const createHero = ['3', '4', '6', '7'].includes(checkpoint);
+const heroPeople = ['4', '6', '7'].includes(checkpoint);
+/** Video 9 starts after videos 7 and 8: the WhatsApp to Laura was opened and Sofía's script has a token. */
+const withScript = checkpoint === '7';
 const withMaterial = checkpoint === '6';
 const materialTitle = 'Presentación corta · Alojamientos';
 const replyBusiness = 'Cabañas Brisa del Palmar';
@@ -40,20 +42,24 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { post: communicationPOST }, { tokenCreate }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
   import('../../src/endpoints/commercial.js'),
   import('../../src/endpoints/business_notes_POST.js'),
   import('../../src/endpoints/salesMaterials.js'),
+  import('../../src/endpoints/communication.js'),
+  import('../../src/endpoints/userscript.js'),
   import('superjson'),
 ]);
 
 /** Sends the same request the CRM page sends, as the seeded seller, and fails loudly when the handler refuses it. */
-async function callApi({ handler, path, cookie, body }: { handler: (request: Request) => Promise<Response>; path: string; cookie: string; body: unknown }): Promise<void> {
-  const response = await handler(new Request(`http://localhost${path}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: superjson.stringify(body) }));
-  assert.equal(response.status, 200, `${path} failed: ${await response.text()}`);
+async function callApi({ handler, path, cookie, body, json = false }: { handler: (request: Request) => Promise<Response>; path: string; cookie: string; body: unknown; json?: boolean }): Promise<Record<string, unknown>> {
+  const response = await handler(new Request(`http://localhost${path}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: json ? JSON.stringify(body) : superjson.stringify(body) }));
+  const text = await response.text();
+  assert.equal(response.status, 200, `${path} failed: ${text}`);
+  return (json ? JSON.parse(text) : superjson.parse(text)) as Record<string, unknown>;
 }
 
 async function runSeed(): Promise<void> {
@@ -182,6 +188,8 @@ async function runSeed(): Promise<void> {
     assert.ok(inbound, 'The demo email was not stored');
     assert.ok(await notifyBusinessReplied(db, { inboundId: String(inbound.id) }), 'The «te respondió» notice was not created');
   }
+  /** The text Sofía sent Laura in video 7: video 9's simulated chat shows it as her message. */
+  let whatsappText: string | undefined;
   if (createHero) {
     // Same requests the CRM pages send in videos 3 and 4, so the business and its history match the recordings.
     await callApi({ handler: commercialPOST, path: '/_api/commercial', cookie, body: { action: 'account_save', requestKey: randomUUID(), nombre: fixed.hero, rubro: 'Alojamiento', ciudad: 'Colón', whatsapp: '3447 000001', telefono: null, perfilInstagram: null } });
@@ -190,14 +198,25 @@ async function runSeed(): Promise<void> {
       const accountId = String(hero.id);
       await callApi({ handler: commercialPOST, path: '/_api/commercial', cookie, body: { action: 'contact_save', accountId, name: 'Laura Benítez', position: 'Propietario/a', phone: '3447 000001', isPrimary: true } });
       await callApi({ handler: notePOST, path: '/_api/business/notes', cookie, body: { accountId, body: 'Prefiere que le escriban a la tarde', requestKey: randomUUID() } });
+      if (withScript) {
+        // Video 7's «Abrir WhatsApp con Laura Benítez»: the same prepare and dispatch requests the composer sends.
+        const laura = await db.selectFrom('crmContacts').select('id').where('accountId', '=', BigInt(accountId)).where('name', '=', 'Laura Benítez').executeTakeFirstOrThrow();
+        const template = await db.selectFrom('messageTemplates').select('id').where('name', '=', 'Verificación del negocio · WhatsApp').executeTakeFirstOrThrow();
+        const prepared = await callApi({ handler: communicationPOST, path: '/_api/communication', cookie, body: { action: 'prepare_general', id: randomUUID(), accountId, contactId: String(laura.id), channel: 'whatsapp', purpose: 'verification', otherPurpose: null, templateId: String(template.id) } });
+        assert.ok(typeof prepared.id === 'string' && typeof prepared.revision === 'number', 'The WhatsApp draft was not prepared');
+        await callApi({ handler: communicationPOST, path: '/_api/communication', cookie, body: { action: 'dispatch', id: prepared.id, revision: prepared.revision, confirm: true } });
+        whatsappText = String(prepared.body);
+      }
     }
   }
   if (withMaterial) {
     // Created by the admin through the same request «Material» sends; a link, so the demo needs no file storage.
     await callApi({ handler: materialPOST, path: '/_api/sales_materials', cookie: await sessionCookie(admin.id), body: { action: 'create', id: randomUUID(), title: materialTitle, description: 'Qué es Hospeda y cómo te ayuda a recibir más reservas.', kind: 'deliverable', source: 'url', categoryIds: [], verticals: ['Alojamiento'], version: { url: 'https://hospeda.com.ar/' } } });
   }
+  // Video 8's token «Notebook oficina», created through the same request «Crear token» sends; the take hands it to the script.
+  const scriptToken = withScript ? (await callApi({ handler: tokenCreate, path: '/_api/userscript/tokens', cookie, body: { label: 'Notebook oficina' }, json: true })).token : undefined;
   assert.ok(admin.id);
-  process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint }) + '\n');
+  process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint, scriptToken, whatsappText, seededAt: new Date().toISOString() }) + '\n');
 }
 
 try {
