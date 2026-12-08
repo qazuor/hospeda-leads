@@ -72,6 +72,11 @@ HOSPEDA_WEBHOOK_SECRET=<signing secret of the Hospeda integration client `crm`; 
 HOSPEDA_API_URL=<base URL of the Hospeda API, e.g. https://api.example.com; the pull reads /api/v1/integrations/events every 5 minutes and /api/v1/integrations/catalog (plans and prices) on start, every 6 hours and after catalog.changed>
 HOSPEDA_INTEGRATION_KEY=<API key of the Hospeda integration client `crm`, sent as x-hospeda-integration-key>
 HOSPEDA_EARNINGS_START_DATE=<YYYY-MM-DD (Argentina): first day whose credited payments generate seller earnings (spec 113 P2); unset = no earnings are generated or corrected>
+NOTICE_DELIVERY_ENABLED=<optional: 1 turns on notice delivery (spec 115: push every 30 s; email in a later phase); anything else = nothing is sent>
+NOTICE_DELIVERY_HOSTS=<optional, comma-separated, default crm.hospeda.com.ar; delivery runs only when the PUBLIC_APP_URL host is listed, so a staging copy stays silent>
+VAPID_PUBLIC_KEY=<Web Push public key: npx web-push generate-vapid-keys; never rotate it, a new key invalidates every device subscription>
+VAPID_PRIVATE_KEY=<Web Push private key from the same pair>
+VAPID_SUBJECT=<optional, default mailto:notificaciones@hospeda.com.ar>
 ```
 
 No versionar valores reales.
