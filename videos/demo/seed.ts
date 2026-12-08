@@ -7,16 +7,19 @@ import { sql } from 'kysely';
  * the base plus an unread email from Cabañas Brisa del Palmar and its «te respondió» notice (videos 2 and 7), `2` is `8`
  * plus «Casa Ceibo» in Concordia under another seller (the look-alike video 3 warns about), `3` is `2` plus El Ceibo
  * created through the real «Agregar negocio» handler (what video 3 leaves), `4` is `3` plus Laura Benítez and the note
- * «Prefiere que le escriban a la tarde», saved through the real handlers (what video 4 leaves), `9` is
+ * «Prefiere que le escriban a la tarde», saved through the real handlers (what video 4 leaves), `6` is `4` plus the sales
+ * material «Presentación corta · Alojamientos», created through the real admin handler (what video 7 starts from), `9` is
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '2', '3', '4', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 8 or 9.');
+assert.ok(['0', '2', '3', '4', '6', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 2, 3, 4, 6, 8 or 9.');
 const withHero = checkpoint === '9';
-const withReply = ['2', '3', '4', '8'].includes(checkpoint);
-const withLookAlike = ['2', '3', '4'].includes(checkpoint);
-const createHero = ['3', '4'].includes(checkpoint);
-const heroPeople = checkpoint === '4';
+const withReply = ['2', '3', '4', '6', '8'].includes(checkpoint);
+const withLookAlike = ['2', '3', '4', '6'].includes(checkpoint);
+const createHero = ['3', '4', '6'].includes(checkpoint);
+const heroPeople = ['4', '6'].includes(checkpoint);
+const withMaterial = checkpoint === '6';
+const materialTitle = 'Presentación corta · Alojamientos';
 const replyBusiness = 'Cabañas Brisa del Palmar';
 const replyEmail = 'reservas@brisadelpalmar.demo.test';
 
@@ -37,12 +40,13 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { default: superjson }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }, { post: commercialPOST }, { handle: notePOST }, { post: materialPOST }, { default: superjson }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
   import('../../src/helpers/inboundNotice.js'),
   import('../../src/endpoints/commercial.js'),
   import('../../src/endpoints/business_notes_POST.js'),
+  import('../../src/endpoints/salesMaterials.js'),
   import('superjson'),
 ]);
 
@@ -72,13 +76,18 @@ async function runSeed(): Promise<void> {
   }
   // Personal views live in app_settings (video 5 saves «Nuevos de Colón»): every checkpoint starts without them.
   await db.deleteFrom('appSettings').where('key', '=', `lead_saved_views:${seller.id}`).execute();
-  await db.deleteFrom('sessions').where('userId', '=', seller.id).execute();
-  const sessionId = randomUUID();
-  await db.insertInto('sessions').values({ id: sessionId, userId: seller.id, expiresAt: new Date(now.getTime() + 7 * 86400000) }).execute();
-  const response = new Response();
-  await setServerSession(response, { id: sessionId, createdAt: now.getTime(), lastAccessed: now.getTime() });
-  const cookie = response.headers.get('set-cookie')?.split(';')[0];
-  assert.ok(cookie, 'Session cookie was not created');
+  /** A fresh session for one demo user, as the cookie the CRM sets at sign-in. */
+  const sessionCookie = async (userId: number): Promise<string> => {
+    await db.deleteFrom('sessions').where('userId', '=', userId).execute();
+    const sessionId = randomUUID();
+    await db.insertInto('sessions').values({ id: sessionId, userId, expiresAt: new Date(now.getTime() + 7 * 86400000) }).execute();
+    const response = new Response();
+    await setServerSession(response, { id: sessionId, createdAt: now.getTime(), lastAccessed: now.getTime() });
+    const value = response.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(value, 'Session cookie was not created');
+    return value;
+  };
+  const cookie = await sessionCookie(seller.id);
 
   const names = [fixed.hero, fixed.taskBusiness, 'Cabañas Brisa del Palmar', 'Posada Río Uruguay', 'Complejo Las Glicinas', 'Refugio del Puerto', 'Termas del Molino', 'La Casa de los Lapachos', fixed.lookAlike];
   const oldAccounts = await db.selectFrom('crmAccounts').select('id').where('nombre', 'in', names).execute();
@@ -115,6 +124,13 @@ async function runSeed(): Promise<void> {
     await sql`delete from crm_accounts where id in (${sql.join(oldIds)})`.execute(trx);
     await sql`delete from crm_resource_journal r using video_demo_history_ids h where r.entity=h.entity and r.entity_id=h.entity_id`.execute(trx);
   });
+
+  // The demo material is recreated on every checkpoint that has it; messages that carried it went with the demo businesses.
+  await sql`delete from crm_message_media where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
+  await sql`delete from crm_sales_material_shares where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
+  await sql`delete from crm_sales_material_category_links where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
+  await sql`delete from crm_sales_material_versions where material_id in (select id from crm_sales_materials where title = ${materialTitle})`.execute(db);
+  await sql`delete from crm_sales_materials where title = ${materialTitle}`.execute(db);
 
   const records = [
     { name: fixed.hero, city: 'Colón', status: 'contacted' as const, phone: '+54 9 3447 000-001' },
@@ -173,6 +189,10 @@ async function runSeed(): Promise<void> {
       await callApi({ handler: commercialPOST, path: '/_api/commercial', cookie, body: { action: 'contact_save', accountId, name: 'Laura Benítez', position: 'Propietario/a', phone: '3447 000001', isPrimary: true } });
       await callApi({ handler: notePOST, path: '/_api/business/notes', cookie, body: { accountId, body: 'Prefiere que le escriban a la tarde', requestKey: randomUUID() } });
     }
+  }
+  if (withMaterial) {
+    // Created by the admin through the same request «Material» sends; a link, so the demo needs no file storage.
+    await callApi({ handler: materialPOST, path: '/_api/sales_materials', cookie: await sessionCookie(admin.id), body: { action: 'create', id: randomUUID(), title: materialTitle, description: 'Qué es Hospeda y cómo te ayuda a recibir más reservas.', kind: 'deliverable', source: 'url', categoryIds: [], verticals: ['Alojamiento'], version: { url: 'https://hospeda.com.ar/' } } });
   }
   assert.ok(admin.id);
   process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint }) + '\n');

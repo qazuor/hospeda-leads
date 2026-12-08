@@ -19,7 +19,7 @@ Raw captures and renders live outside the repository under `$HOSPEDA_MARKETING_A
 
 ## Local setup
 
-Use an already migrated, disposable PostgreSQL database named `crm_video` on port `5492`; the pipeline never starts services. Run the built CRM against it (`npm run build && npm start` at the repo root with `PORT` and `DATABASE_URL` exported, `BREVO_API_KEY` empty). Export in your shell, never in a file in this folder:
+Use an already migrated, disposable PostgreSQL database named `crm_video` on port `5492`; the pipeline never starts services. Run the built CRM against it (`npm run build && npm start` at the repo root with `PORT` and `DATABASE_URL` exported, `BREVO_API_KEY` empty). Takes that send an email (video 7 on) need Brevo simulated instead: start the server with `BREVO_API_KEY=video-demo-fake-key NODE_OPTIONS="--import <absolute path>/videos/demo/brevo-mock.mjs"`. The preload refuses any database but `crm_video` and answers Brevo's send endpoint locally; without it the fake key is rejected and nothing is sent. Export in your shell, never in a file in this folder:
 
 - `DATABASE_URL`: local connection URL to `crm_video`.
 - `CRM_VIDEO_DATABASE=1`: explicit opt-in required by the seed.

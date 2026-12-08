@@ -4,6 +4,11 @@ import { chromium, type Locator, type Page } from 'playwright';
 import { assetPaths } from '../../config/asset-paths.js';
 import { DEVICES, type DeviceName } from '../../config/device.js';
 import { type Box, type CaptureFrame, type EditEvent, TOUCH_LEAD } from '../../src/edit/timeline.js';
+import { CONNECTION_ATTRIBUTE, INSTALLED_ATTRIBUTE, INSTALLED_EVENT, USER_ATTRIBUTE } from '../../../userscript/src/announce.js';
+import { USERSCRIPT_VERSION } from '../../../userscript/src/version.js';
+
+/** The seeded seller every take signs in as: the simulated script announces itself connected to this account. */
+const SELLER_EMAIL = 'sofia@demo.hospeda.test';
 
 /** What the camera frames: one element, the union of several, or the whole page (`null`). */
 export type Region = Locator | readonly Locator[] | null;
@@ -53,6 +58,9 @@ export async function recordTake({ video, device = 'mobile', showUserscriptGate 
   const browser = await chromium.launch({ channel: 'chromium', args: [`--force-device-scale-factor=${DPR}`] });
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: DPR, isMobile: isTouch, hasTouch: isTouch, locale: 'es-AR', timezoneId: 'America/Argentina/Buenos_Aires' });
   if (showUserscriptGate) await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false })");
+  // On a computer the CRM blocks WhatsApp and Instagram until the script announces itself (src/helpers/userscriptGate.ts).
+  // Takes after video 8 record with the script installed: set the same <html> attributes the current, connected script sets.
+  else if (!isTouch) await context.addInitScript(`(() => { const announce = () => { const html = document.documentElement; if (!html) return; html.setAttribute(${JSON.stringify(INSTALLED_ATTRIBUTE)}, ${JSON.stringify(USERSCRIPT_VERSION)}); html.setAttribute(${JSON.stringify(CONNECTION_ATTRIBUTE)}, 'connected'); html.setAttribute(${JSON.stringify(USER_ATTRIBUTE)}, ${JSON.stringify(SELLER_EMAIL)}); document.dispatchEvent(new Event(${JSON.stringify(INSTALLED_EVENT)})); }; announce(); document.addEventListener('DOMContentLoaded', announce); })()`);
   await context.addCookies([{ name: 'hospeda_leads_session', value: cookie.split('=')[1] ?? cookie, url: crmUrl }]);
   await context.route('**/*', async (route) => {
     const host = new URL(route.request().url()).hostname.toLowerCase();
