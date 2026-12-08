@@ -8,6 +8,8 @@
     "check:motion": "tsx check-motion.mts",
     "record:v01": "tsx record/record-v01.mts",
     "record:v01m": "tsx record/record-v01m.mts",
+    "record:v02": "tsx record/record-v02.mts",
+    "record:v02m": "tsx record/record-v02m.mts",
     "record:v10": "tsx record/record-v10.mts",
     "render": "tsx render.mts",
     "seed": "tsx demo/seed.ts"

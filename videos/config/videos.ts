@@ -15,6 +15,8 @@ export type VideoSpec = {
 export const VIDEOS: readonly VideoSpec[] = [
   { id: 'V01', device: 'desktop', chapter: 'Capítulo 1', title: 'Bienvenida y recorrido', closing: 'Ya sabés dónde está cada cosa. Ahora, a instalar el script de WhatsApp.' },
   { id: 'V01M', device: 'mobile', chapter: 'Capítulo 1', title: 'Bienvenida y recorrido', closing: 'Ya sabés dónde está cada cosa. Ahora, a armar tu rutina del día.' },
+  { id: 'V02', device: 'desktop', chapter: 'Capítulo 2', title: 'Tu rutina diaria: Inicio y Ctrl+K', closing: 'Inicio, mensajes, tareas. Esa es tu rutina de todos los días.' },
+  { id: 'V02M', device: 'mobile', chapter: 'Capítulo 2', title: 'Tu rutina diaria: Inicio y el buscador', closing: '¿Hablaste con un negocio desde el celular? Mirá ahora el video 10: «Registrar comunicación».' },
   { id: 'V10', device: 'mobile', chapter: 'Capítulo 10', title: 'Registrar una comunicación desde el celular', closing: 'Registrá cada contacto apenas termina. Si no está registrado, para el CRM no pasó.' },
 ];
 

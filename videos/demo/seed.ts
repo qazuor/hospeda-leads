@@ -3,12 +3,16 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
 /**
- * Seeds the disposable video database at a story checkpoint: `0` is the demo base (El Ceibo does not exist yet), `9` is
+ * Seeds the disposable video database at a story checkpoint: `0` is the demo base (El Ceibo does not exist yet), `8` is
+ * the base plus an unread email from Cabañas Brisa del Palmar and its «te respondió» notice (videos 2 and 7), `9` is
  * the state video 10 starts from (El Ceibo «Contactado» with Laura Benítez). Usage: `tsx demo/seed.ts <checkpoint>`.
  */
 const checkpoint = process.argv[2] ?? '';
-assert.ok(['0', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0 or 9.');
+assert.ok(['0', '8', '9'].includes(checkpoint), 'Pass the checkpoint to seed: 0, 8 or 9.');
 const withHero = checkpoint === '9';
+const withReply = checkpoint === '8';
+const replyBusiness = 'Cabañas Brisa del Palmar';
+const replyEmail = 'reservas@brisadelpalmar.demo.test';
 
 const fixed = {
   seller: 'sofia@demo.hospeda.test',
@@ -25,9 +29,10 @@ assert.ok(
   parsedUrl && ['localhost', '127.0.0.1'].includes(parsedUrl.hostname) && parsedUrl.port === '5492' && parsedUrl.pathname === '/crm_video' && parsedUrl.search === '',
   'Refusing to seed: DATABASE_URL must point to localhost/127.0.0.1:5492/crm_video, with no query parameters. Use only the disposable crm_video database.',
 );
-const [{ db }, { setServerSession }] = await Promise.all([
+const [{ db }, { setServerSession }, { notifyBusinessReplied }] = await Promise.all([
   import('../../src/helpers/db.js'),
   import('../../src/helpers/getSetServerSession.js'),
+  import('../../src/helpers/inboundNotice.js'),
 ]);
 
 async function runSeed(): Promise<void> {
@@ -98,6 +103,7 @@ async function runSeed(): Promise<void> {
     const values = {
       nombre: record.name, tipo: 'Alojamiento', ciudad: record.city, telefono: record.phone, whatsapp: record.phone,
       assignedUserEmail: fixed.seller, status: record.status, verifiedAt: now, verifiedByEmail: fixed.seller,
+      email: record.name === replyBusiness ? replyEmail : null,
     };
     const accountId = (await db.insertInto('crmAccounts').values(values).returning('id').executeTakeFirstOrThrow()).id;
     accountIds.set(record.name, String(accountId));
@@ -120,6 +126,14 @@ async function runSeed(): Promise<void> {
     dueDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(now),
     kind: 'next_contact', origin: 'automatic', createdByEmail: fixed.seller,
   }).execute();
+  if (withReply) {
+    // The same unread email video 7 answers; storing it through the real notice helper creates «… te respondió».
+    const accountId = accountIds.get(replyBusiness)!;
+    const inbound = (await sql<{ id: string }>`INSERT INTO crm_inbound_messages(id,account_id,channel,match_method,from_address,from_name,subject,text_body,received_at,status,source,external_id)
+      VALUES(${randomUUID()}::uuid,${accountId}::bigint,'email','sender_email',${replyEmail},'Graciela Sosa','Consulta','¿Me pasás los precios?',${new Date(now.getTime() - 40 * 60000)},'pending_review','email_worker',${`video-demo-${randomUUID()}`}) RETURNING id::text`.execute(db)).rows[0];
+    assert.ok(inbound, 'The demo email was not stored');
+    assert.ok(await notifyBusinessReplied(db, { inboundId: String(inbound.id) }), 'The «te respondió» notice was not created');
+  }
   assert.ok(admin.id);
   process.stdout.write(JSON.stringify({ cookie, sellerEmail: seller.email, checkpoint }) + '\n');
 }
