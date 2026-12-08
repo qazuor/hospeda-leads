@@ -97,7 +97,7 @@ export async function expireNoticeEmails({db,log=console.log}:{db:Kysely<DB>;log
  return {abandoned,expired};
 }
 
-type ClaimedNotice={id:string;userEmail:string;kind:NoticeKind;title:string;body:string;link:string|null;emailAttempts:number};
+type ClaimedNotice={id:string;userEmail:string;kind:NoticeKind;title:string;body:string;link:string|null;emailAttempts:number;emailDueAt:Date};
 const release=(db:Kysely<DB>,ids:readonly string[])=>ids.length?db.updateTable('crmNotices').set({emailClaimedAt:null}).where('id','in',ids).where('emailedAt','is',null).where('emailFailedAt','is',null).execute():Promise.resolve();
 
 /**
@@ -113,7 +113,9 @@ export async function runNoticeEmailSweep({db,send,appUrl,log=console.log,should
   WHERE id IN (SELECT id FROM crm_notices WHERE email_due_at<=now() AND email_due_at>=now()-make_interval(hours=>${NOTICE_EMAIL_MAX_AGE_HOURS}::int)
    AND emailed_at IS NULL AND email_failed_at IS NULL AND email_claimed_at IS NULL AND read_at IS NULL AND email_attempts<${NOTICE_EMAIL_MAX_ATTEMPTS}::int
    ORDER BY email_due_at LIMIT ${CLAIM_BATCH}::int FOR UPDATE SKIP LOCKED)
-  RETURNING id,user_email,kind,title,body,link,email_attempts`.execute(db)).rows.map(row=>({...row,id:String(row.id)}));
+  RETURNING id,user_email,kind,title,body,link,email_attempts,email_due_at`.execute(db)).rows.map(row=>({...row,id:String(row.id)}))
+  // RETURNING does not keep the subquery's ORDER BY: send the oldest due first.
+  .sort((a,b)=>new Date(a.emailDueAt).getTime()-new Date(b.emailDueAt).getTime()||Number(a.id)-Number(b.id));
  result.claimed=claimed.length;
  const users=new Map<string,{active:boolean;preferences:NoticeChannelPreferences}>();
  for(const [index,notice] of claimed.entries()){
