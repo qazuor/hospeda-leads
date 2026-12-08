@@ -117,6 +117,16 @@ export async function recordTake({ video, device = 'mobile', showUserscriptGate 
     return box;
   };
 
+  /**
+   * The screencast only sends a frame when the page repaints, and a page that settles quietly may send none: an
+   * invisible change forces the current screen into the capture (after a page change and before closing).
+   */
+  const repaint = async (): Promise<void> => {
+    await page.evaluate("document.body.style.opacity = '0.999'");
+    await page.waitForTimeout(120);
+    await page.evaluate("document.body.style.opacity = ''");
+  };
+
   const take: Take = {
     page,
     start: async (path, ready) => {
@@ -153,13 +163,15 @@ export async function recordTake({ video, device = 'mobile', showUserscriptGate 
     go: async (via, ready) => {
       const t = typeof via === 'function' ? (await via(), now()) : await take.tap(via, { settle: 0 });
       await ready();
-      await page.waitForTimeout(350);
+      await repaint();
+      await page.waitForTimeout(230);
       events.push({ kind: 'nav', t, end: now() });
       region = null;
     },
     clear: async () => { events.push({ kind: 'clear', t: now() }); },
     hold: async (ms) => { await page.waitForTimeout(ms); },
     close: async () => {
+      await repaint();
       await page.waitForTimeout(800);
       await cdp.send('Page.stopScreencast').catch(() => undefined);
       await context.close();
