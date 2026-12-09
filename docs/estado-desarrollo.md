@@ -1,3 +1,10 @@
+## Spec 115 — fase 5: cierre — 08/12/2026
+
+Rama `feat/spec-115-close` (T-017 a T-020). T-017 y T-019 ya habían entrado con las fases 1 a 3 (`test:notice-delivery` en CI, `NOTICE_DELIVERY_HOSTS`, `.env.example`, `COOLIFY_DEPLOY.md`, `buildAppEnv`). Se suma `tests/browser/notice-channels.e2e.ts` (Configuración muestra las tres columnas, guarda un «Mail» que sobrevive a la recarga y «En el CRM» apagado deshabilita los otros dos), decisiones estables en `decisiones.md` y el pendiente cerrado.
+
+- Validación local: el test nuevo pasa dos veces seguidas contra el build de producción y Postgres descartable (restaura lo que cambia).
+- Queda: smoke manual de §7.4 antes de promover a `main`; en producción, claves VAPID y `NOTICE_DELIVERY_ENABLED=1`.
+
 ## Spec 115 — fase 4: PWA, service worker y Configuración → Avisos — 08/12/2026
 
 Rama `feat/spec-115-pwa` (T-013 a T-016). Manifest e íconos (dibujados desde el isotipo vectorial de Hospeda), `public/sw.js` (muestra la notificación; al tocarla marca leído con el sobre SuperJSON y abre el CRM por `postMessage` sin recargar), `pushClient.ts` (activar, desactivar, resincronizar en cada carga y al reingresar por sesión vencida, baja del navegador al cerrar sesión) y la tabla de tres columnas con el bloque de dispositivo.
