@@ -30,7 +30,8 @@ export function taskBucket(dueDate:string,dueAt:Date|string|null,now=new Date())
 export function postponeBase(dueDate:string,now=new Date()):string{return dueDate>localDay(now)?dueDate:localDay(now)}
 export function prettyInstant(value:Date|string){return new Date(value).toLocaleString('es-AR',{timeZone:CRM_TIME_ZONE,dateStyle:'medium',timeStyle:'short',hourCycle:'h23'});}
 
-const addDays=(day:string,n:number)=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+/** Adds `n` calendar days to a `YYYY-MM-DD` day. */
+export const addDays=(day:string,n:number):string=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 /** Earliest date in the postpone picker; today's task may move to today, future tasks must move beyond their due date. A timed task whose hour already passed today starts tomorrow (postponing it to today would leave it overdue). */
 export function postponeMinimum(dueDate:string,now=new Date(),dueAt:Date|string|null=null):string{
  const today=localDay(now);if(dueDate>today)return addDays(dueDate,1);

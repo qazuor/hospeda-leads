@@ -1,3 +1,65 @@
+## Spec 115 — fase 5: cierre — 08/12/2026
+
+Rama `feat/spec-115-close` (T-017 a T-020). T-017 y T-019 ya habían entrado con las fases 1 a 3 (`test:notice-delivery` en CI, `NOTICE_DELIVERY_HOSTS`, `.env.example`, `COOLIFY_DEPLOY.md`, `buildAppEnv`). Se suma `tests/browser/notice-channels.e2e.ts` (Configuración muestra las tres columnas, guarda un «Mail» que sobrevive a la recarga y «En el CRM» apagado deshabilita los otros dos), decisiones estables en `decisiones.md` y el pendiente cerrado.
+
+- Validación local: el test nuevo pasa dos veces seguidas contra el build de producción y Postgres descartable (restaura lo que cambia).
+- Queda: smoke manual de §7.4 antes de promover a `main`; en producción, claves VAPID y `NOTICE_DELIVERY_ENABLED=1`.
+
+## Spec 115 — fase 4: PWA, service worker y Configuración → Avisos — 08/12/2026
+
+Rama `feat/spec-115-pwa` (T-013 a T-016). Manifest e íconos (dibujados desde el isotipo vectorial de Hospeda), `public/sw.js` (muestra la notificación; al tocarla marca leído con el sobre SuperJSON y abre el CRM por `postMessage` sin recargar), `pushClient.ts` (activar, desactivar, resincronizar en cada carga y al reingresar por sesión vencida, baja del navegador al cerrar sesión) y la tabla de tres columnas con el bloque de dispositivo.
+
+- Validación local: typecheck, build, Vitest de `pushClient`, `serviceWorker` (sw.js cargado en `node:vm`), `useAuth`, `user-settings`, `AppLayout` y `staticAssets`; `test:notice-delivery` (incluye el pedido de leído que manda el worker). Revisión independiente con hallazgos corregidos.
+- No probado: push real en navegador (headless no tiene servicio de push); va en el smoke manual de §7.4.
+- Siguiente: fase 5 (Playwright de Configuración, decisiones estables, cierre del pendiente).
+
+## Spec 115 — fase 3: mail de respaldo y resumen de las 8 — 08/12/2026
+
+Rama `feat/spec-115-email` (T-010 a T-012). Con la compuerta D12, `BREVO_API_KEY` y `PUBLIC_APP_URL`, un aviso sin leer a las 2 horas (de noche, a las 8) sale por mail, y entre las 8:00 y las 11:59 cada vendedor recibe el resumen del día.
+
+- `noticeEmail.ts`: envío por Brevo (15 s) y clasificación `sent/retryable/uncertain/failed`; hasta 3 intentos solo si el pedido no salió; lo incierto y los reclamos abandonados no se reenvían nunca. Cada aviso se vuelve a reclamar justo antes de mandarlo (leído en el medio → no sale); al apagar el servidor se liberan los reclamos no intentados.
+- Decisión del propietario: un mail con más de 96 horas de atraso no se manda nunca. La limpieza corre aunque el mail esté apagado.
+- `noticeDigest.ts`: pasada de las 8 (una por día; se repite en la ventana si algún usuario falló, sin mandar dos veces gracias a `crm_notice_digests`), avisos diarios con push (D11) y resumen con «Para hoy», «Vencidas» y «Avisos sin leer» de los tipos con mail prendido. Sin Brevo igual crea los diarios con push.
+- Validación local: typecheck, build, unitarios de `noticeEmail`, `noticeDigest`, `noticePush` y `notices`; `test:notice-delivery` contra Postgres 17 descartable con los casos de §7.2 (más paralelo, leído en el medio, corte a mitad de lote, resumen rechazado, sin Brevo). Prueba de mutación: con el tope en 98 h el test falla. Sin mail real: Brevo se simula.
+- Siguiente: fase 4 (PWA, service worker y Configuración → Avisos).
+
+## Spec 115 — fase 2: avisos como notificación push — 08/12/2026
+
+Rama `feat/spec-115-push` (T-006 a T-009). Con `NOTICE_DELIVERY_ENABLED=1`, el host de `PUBLIC_APP_URL` en `NOTICE_DELIVERY_HOSTS` y claves VAPID, el servidor manda cada aviso nuevo como notificación. Todavía no hay forma de activarlas desde la app: el service worker y la pantalla son la fase 4.
+
+- `web-push` (tipos propios en `src/types/web-push.d.ts`). `noticePush.ts`: barrido cada 30 s con reclamo `FOR UPDATE SKIP LOCKED`, relectura antes de enviar, un intento por aviso, borrado de suscripciones 404/410 o con 10 fallos seguidos. Los pendientes de más de 10 minutos se marcan sin enviar en cada vuelta, aunque el push esté apagado.
+- `noticeDelivery.ts`: control D12 compartido (la spec lo ubicaba en `noticeEmail.ts`).
+- Endpoints `GET /_api/push/config`, `POST /_api/push/subscribe` y `/unsubscribe`. Solo se aceptan endpoints de FCM, Mozilla, Apple y WNS (SSRF); una sesión tiene una sola suscripción; cerrar sesión la borra (cascada).
+- `npm run local` fuerza vacías `NOTICE_DELIVERY_ENABLED` y las claves VAPID. Variables nuevas en `docs/COOLIFY_DEPLOY.md` y `.env.example`.
+- Validación local: typecheck, build, unitarios de `noticePush`, `noticeDelivery`, `pushEndpoint`, `push.schema`, `notices`, `scripts/local/lib.spec.ts` y rutas; `test:notice-delivery` (nuevo, en CI) contra Postgres 17 descartable; envío real con `web-push` contra un puerto cerrado (carga, VAPID, cifrado y clasificación del error). Sin envío a un dispositivo real: eso queda para el smoke de §7.4.
+- Siguiente: fase 3 (mail y resumen de las 8). Antes, decidir el tope de antigüedad del barrido de mail (§9, T-011).
+
+## Spec 115 — fase 1: datos y preferencias de avisos — 08/12/2026
+
+Rama `feat/spec-115-notice-data` (T-001 a T-005 de la [spec 115](crm-roadmap/115-avisos-push-y-mail.md)). Todavía no manda nada: sin push, sin mail, sin resumen.
+
+- Migración `087_notice_delivery.sql`: preferencias `notice_push_preferences` / `notice_email_preferences`, estado de entrega en `crm_notices` (con backfill `pushed_at = created_at`), `crm_push_subscriptions` (atada a la sesión, cascada) y `crm_notice_digests`. El trigger `crm_notices_live` ahora solo bumpea `work` en INSERT/DELETE o en un UPDATE de columnas visibles: marcar entregas no recarga a los clientes.
+- `noticeSchedule.ts` (mail a las 2 h, de noche a las 8). `createNotice` guarda `email_due_at` en los no diarios y acepta `push`; `ensureDailyNotices` arranca con `push: false` (D11).
+- `GET /_api/notices` devuelve `channels`; acción nueva `channel_preferences` (push: 10 tipos; mail: 8 no diarios + `daily_summary`). La pantalla de Configuración no cambia hasta la fase 4.
+- Validación local: typecheck, build, unitarios de `noticeSchedule`, `notices`, `notices.schema` y `workDates`; `test:notices` contra Postgres 17 descartable (el test del trigger falla con el trigger viejo). Revisión adversarial sin bloqueantes; hallazgos para las fases 2 y 3 anotados en §9 de la spec.
+- Siguiente: fase 2 (push). No promover la fase 1 a `main` sin resolver el tope del barrido de mail (§9, T-011).
+
+## Videos de capacitación para vendedores — 08/12/2026
+
+Rama `feat/seller-video-01`: grabadores de los 16 videos (`videos/record/record-v01…v16.mts`), seed de demo por checkpoint (`videos/demo/seed.ts`, 0 a 15) y los dobles locales que necesitan las tomas: Brevo simulado (`demo/brevo-mock.mjs`) y R2 simulado (`demo/r2-stub.mjs`). Cada video se grabó contra la base descartable `crm_video` (el seed se niega a correr con otro `DATABASE_URL`), se revisó con `check:motion` y las hojas de cuadros, y lo aprobó el propietario.
+
+- El seed entrega los clientes de Hospeda por el procesador real de eventos. Para el video 15 procesa cada pago con el reloj del proceso del seed en el día del pago, así el ledger real anota «pago 1» y «pago 2» en sus meses (sin «Retroactivo»); el CRM de demo corre con `HOSPEDA_EARNINGS_START_DATE`.
+- Validación: `tsc -p videos/tsconfig.json` y `npm run typecheck` en verde; seed repetido por checkpoint con el mismo resultado. `videos/` no entra en el build, el CI ni la imagen Docker del CRM.
+- Siguiente: publicar los videos (el 15 cuando «Mis ganancias» esté activo en producción).
+
+## Promoción #436 — 07/12/2026
+
+`staging` → `main` con #436 (merge `16316553`), pedido por el propietario. Entró #432 (sucesiones), #433 (docs), #434 (test) y #435 (eventos históricos sin deadlock). Sin migraciones: producción ya estaba en la 086.
+
+- Respaldo previo en el VPS: `~/backups/hospeda-crm/promote-435-pre-20261207-1504.dump` (`pg_restore -l` lo lee entero, 80 tablas con datos; sin restauración de prueba).
+- Coolify redesplegó solo: contenedor con la imagen `16316553`, healthy, `/_api/health/ready` 200, log sin migraciones nuevas. Verificado por el agente en el VPS (solo lectura).
+- La integración con Hospeda sigue apagada en producción (sin variables `HOSPEDA_*`).
+
 ## Spec 113 — smoke de la carga histórica de Hospeda y deadlock del procesador — 07/12/2026
 
 Smoke con el CRM local (Postgres descartable) contra Hospeda staging (`a9f09ff80f`, con el PR 5 de Hospeda: carga histórica, outbox, retención), con una key rotada del cliente `crm` que Hospeda borró al terminar. Carga histórica corrida por Hospeda (run `82bd3ac2`).

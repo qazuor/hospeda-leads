@@ -4,6 +4,9 @@ import { vi } from "vitest";
 import { AuthProvider, useAuth, AUTH_QUERY_KEY, RELOGIN_GRACE_MS, SESSION_REFRESH_INTERVAL_MS, SESSION_STALE_MS } from "./useAuth";
 import { authNavigation, LOGOUT_STORAGE_KEY } from "./authSync";
 import { SESSION_EXPIRED_EVENT } from "./apiClient";
+import { unsubscribeBrowserPush } from "./pushClient";
+
+vi.mock("./pushClient", () => ({ unsubscribeBrowserPush: vi.fn() }));
 
 const USER = { id: 1, email: "a@b.c", displayName: "A", fullName: "A", avatarUrl: null, role: "admin" };
 
@@ -300,6 +303,24 @@ describe("AuthProvider session keepalive", () => {
       expect(assignMock).not.toHaveBeenCalled();
     });
 
+    it("logout drops the device push subscription and still completes", async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      mountWith(queryClient);
+      await advance(0);
+      await act(async () => { await auth!.logout(); });
+      expect(unsubscribeBrowserPush).toHaveBeenCalledTimes(1);
+      expect(window.localStorage.getItem(LOGOUT_STORAGE_KEY)).not.toBeNull();
+    });
+
+    it("logout keeps the device subscribed when the sign-out request fails", async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      mountWith(queryClient);
+      await advance(0);
+      respond = () => new Response(JSON.stringify({ json: { error: "boom" } }), { status: 500 });
+      await act(async () => { await auth!.logout().catch(() => undefined); });
+      expect(unsubscribeBrowserPush).not.toHaveBeenCalled();
+    });
+
     it("logout succeeds when the server session is already gone", async () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       mountWith(queryClient);
@@ -307,6 +328,7 @@ describe("AuthProvider session keepalive", () => {
       await fire();
       respond = unauthorized;
       await act(async () => { await auth!.logout(); await vi.advanceTimersByTimeAsync(2000); });
+      expect(unsubscribeBrowserPush).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId("state").textContent).toBe("unauthenticated");
       expect(screen.getByTestId("expired").textContent).toBe("false");
     });
