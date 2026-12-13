@@ -207,8 +207,10 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
     // The plan_changed got here before the creation of its chain (unordered push, or the root backfilled later with a higher seq). It still
     // makes the successor current: the late creations of the chain then find a current subscription and leave it alone.
     moved=Number((await trx.insertInto('hospedaClients').values({userId,vertical,chainId:d.chainId,...values,subscriptionOccurredAt:null}).onConflict(oc=>oc.columns(['userId','vertical']).doNothing()).executeTakeFirst()).numInsertedOrUpdatedRows??0);
-   }else if(before.chainId===d.chainId){
-    const updated=await trx.updateTable('hospedaClients').set({...values,updatedAt:sql`now()`}).where('userId','=',userId).where('vertical','=',vertical).where('chainId','=',d.chainId)
+   }else if(before.chainId==null||before.chainId===d.chainId){
+    // A row with no chain (made by a trial or a payment) is unclaimed: this chain takes it. A row of another chain is never touched.
+    const updated=await trx.updateTable('hospedaClients').set({...values,chainId:d.chainId,updatedAt:sql`now()`}).where('userId','=',userId).where('vertical','=',vertical)
+     .where(eb=>eb.or([eb('chainId','is',null),eb('chainId','=',d.chainId)]))
      .where(eb=>eb.or([eb('planOccurredAt','is',null),eb('planOccurredAt','<=',occurredAt)])).executeTakeFirst();
     moved=Number(updated.numUpdatedRows);
    }
