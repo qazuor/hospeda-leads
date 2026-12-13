@@ -10,6 +10,7 @@ import {signHospedaBody} from '../src/helpers/hospedaSignature';
 import {setStateChangeOrigin} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,stamp,type ApiError} from './spec111TestKit';
 import {envelope,nextSeq,planRef,sampleData} from './lib/hospedaFixtures';
+import {statusFromProjection} from '../src/helpers/hospedaLinkRules';
 
 /** Spec 113 phase 1a: Hospeda event reception, processor, projections, pull and admin diagnostics. */
 const SECRET='hospeda-integration-test-secret';
@@ -155,7 +156,7 @@ try{
  assert.deepEqual([sub?.chainId,sub?.subscriptionId,sub?.subscriptionStatus,sub?.planSlug,sub?.monthlyListAmountMinor,sub?.cycleMonths],['chain-s','sub-s2','PAST_DUE','professional','2500000',1],'complement status never touches the client');
 
  // --- Successions (Hospeda: the current subscription is the root, or the toSubscriptionId of the last plan_changed by seq) ---
- const subCreated=(userId:string,subscriptionId:string,chainId:string,status:string,occurredAt:string)=>envelope({type:'subscription.created',userId,occurredAt,data:{...sampleData['subscription.created'],subscriptionId,chainId,status}});
+ const subCreated=(userId:string,subscriptionId:string,chainId:string,status:string,occurredAt:string,plan:Record<string,unknown>=planRef())=>envelope({type:'subscription.created',userId,occurredAt,data:{...sampleData['subscription.created'],subscriptionId,chainId,status,plan}});
  const subMoved=(userId:string,subscriptionId:string,chainId:string,from:string|null,to:string,occurredAt:string)=>envelope({type:'subscription.status_changed',userId,occurredAt,data:{subscriptionId,chainId,from,to,cancellationReason:null,serviceEndsAt:null}});
  const subSucceeded=(userId:string,chainId:string,fromSubscriptionId:string,toSubscriptionId:string,occurredAt:string)=>envelope({type:'subscription.plan_changed',userId,occurredAt,data:{...sampleData['subscription.plan_changed'],chainId,fromSubscriptionId,toSubscriptionId,direction:'cycle_change',effectiveAt:occurredAt}});
  const subState=async(userId:string)=>{const c=await client(userId);return [c?.subscriptionId,c?.subscriptionStatus];};
@@ -201,13 +202,65 @@ try{
   subMoved(sb,'old-b','old-b',null,'CANCELLED','2027-01-10T00:00:00.000Z'),subMoved(sb,'new-b','old-b',null,'ACTIVE','2027-01-10T00:00:00.000Z'),subSucceeded(sb,'old-b','old-b','new-b','2026-09-02T00:00:00.000Z'));
  assert.deepEqual(await subState(sb),['new-b','ACTIVE'],'a backfilled succession ends on the successor current state');
 
+ // Issue #452: the plan shown for a chain is the current subscription's plan (contract §6), not the root's.
+ const historical=(e:ReturnType<typeof envelope>)=>({...e,historical:true});
+ const pro=planRef({planId:'plan-pro',planSlug:'professional',planName:'Profesional',planVersionId:'pv-pro-1',listAmountMinor:2500000,monthlyListAmountMinor:2500000});
+ const planOf=async(userId:string)=>(await client(userId))?.planName;
+ const pc=(userId:string,chainId:string,from:string,to:string,occurredAt:string)=>envelope({type:'subscription.plan_changed',userId,occurredAt,data:{...sampleData['subscription.plan_changed'],chainId,fromSubscriptionId:from,toSubscriptionId:to,to:pro,effectiveAt:occurredAt}});
+ const sw=uid('u-plan');
+ await deliver(subCreated(sw,'root-w','root-w','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sw,'next-w','root-w','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z',pro));
+ assert.equal(await planOf(sw),'Básico','a pending successor without plan_changed keeps the root plan');
+ await deliver(subMoved(sw,'next-w','root-w','PENDING_AUTHORIZATION','ACTIVE','2027-01-02T00:05:00.000Z'),subMoved(sw,'root-w','root-w','ACTIVE','CANCELLED','2027-01-02T00:06:00.000Z'),pc(sw,'root-w','root-w','next-w','2027-01-02T00:06:00.000Z'));
+ assert.deepEqual([await planOf(sw),...await subState(sw)],['Profesional','next-w','ACTIVE'],'root → successor with plan_changed shows the successor plan and status');
+ // The plan_changed reaches the CRM before the root creation (unordered push, or the root backfilled later with a higher seq): the plan must not fall back to the root.
+ const so=uid('u-plan-late');
+ const lateRoot=subCreated(so,'root-o','root-o','ACTIVE','2027-01-01T00:00:00.000Z'),lateNext=subCreated(so,'next-o','root-o','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z',pro);
+ const lateActive=subMoved(so,'next-o','root-o','PENDING_AUTHORIZATION','ACTIVE','2027-01-02T00:05:00.000Z'),lateChange=pc(so,'root-o','root-o','next-o','2027-01-02T00:06:00.000Z');
+ await deliver(lateChange);
+ await deliver(historical(lateRoot),historical(lateNext),historical(lateActive));
+ assert.deepEqual([await planOf(so),...await subState(so)],['Profesional','next-o','ACTIVE'],'a plan_changed processed before the root creation still makes the successor current');
+ const lateRow=await client(so);
+ assert.deepEqual([lateRow?.chainId,lateRow?.planOccurredAt?.toISOString()],['root-o','2027-01-02T00:06:00.000Z'],'the late creations keep the chain and the plan_changed instant');
+ // Pre-existing row without a chain (created by a trial or a payment): it is unclaimed, so a late plan_changed takes it and the late root cannot override it.
+ const lateTrial=uid('u-plan-trial');
+ await deliver(envelope({type:'trial.started',userId:lateTrial,occurredAt:'2026-12-20T00:00:00.000Z',data:{trialId:'t-late',startedAt:'2026-12-20T00:00:00.000Z',endsAt:'2027-01-19T00:00:00.000Z'}}));
+ assert.equal((await client(lateTrial))?.chainId,null,'a trial creates the client row without a chain');
+ await deliver(pc(lateTrial,'root-t','root-t','next-t','2027-01-02T00:06:00.000Z'));
+ await deliver(historical(subCreated(lateTrial,'root-t','root-t','ACTIVE','2027-01-01T00:00:00.000Z')),historical(subCreated(lateTrial,'next-t','root-t','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z',pro)),
+  historical(subMoved(lateTrial,'next-t','root-t','PENDING_AUTHORIZATION','ACTIVE','2027-01-02T00:05:00.000Z')));
+ const trialRow=await client(lateTrial);
+ assert.deepEqual([trialRow?.planName,trialRow?.subscriptionId,trialRow?.subscriptionStatus,trialRow?.chainId,trialRow?.trialStatus],['Profesional','next-t','ACTIVE','root-t','active'],'a plan_changed over a trial row (no chain) makes the successor current and keeps the trial');
+ const latePaid=uid('u-plan-paid');
+ await deliver(envelope({type:'payment.credited',userId:latePaid,occurredAt:'2027-01-01T12:00:00.000Z',naturalKey:'payment.credited:credit-late-'+stamp,
+  data:{...sampleData['payment.credited'],creditId:'credit-late-'+stamp,subscriptionId:'root-y',chainId:'root-y',creditedAt:'2027-01-01T12:00:00.000Z',periodStart:'2027-01-01T12:00:00.000Z'}}));
+ assert.deepEqual([(await client(latePaid))?.chainId,(await client(latePaid))?.firstPaymentAt!==null],[null,true],'a payment creates the client row without a chain');
+ await deliver(pc(latePaid,'root-y','root-y','next-y','2027-01-02T00:06:00.000Z'));
+ await deliver(historical(subCreated(latePaid,'root-y','root-y','ACTIVE','2027-01-01T00:00:00.000Z')));
+ const paidRow=await client(latePaid);
+ assert.deepEqual([paidRow?.planName,paidRow?.subscriptionId,paidRow?.chainId,paidRow?.firstPaymentAt!==null],['Profesional','next-y','root-y',true],'a plan_changed over a payment row (no chain) makes the successor current');
+ // The status rules read this row sanely while the successor has no status yet (chain set, subscription status still null).
+ const noStatus=statusFromProjection({client:{trialStatus:paidRow?.trialStatus??null,firstPaymentAt:paidRow?.firstPaymentAt??null,subscriptionStatus:paidRow?.subscriptionStatus??null}});
+ assert.equal(noStatus?.status,'client','paid with an unknown successor status is still Cliente');
+ assert.equal(statusFromProjection({client:{trialStatus:'converted',firstPaymentAt:null,subscriptionStatus:null}})?.status,'trial','converted trial with no subscription status yet stays En prueba (never a loss)');
+ assert.equal(statusFromProjection({client:{trialStatus:null,firstPaymentAt:null,subscriptionStatus:null}}),null,'nothing known: no change');
+ // A row of ANOTHER chain is never touched by a plan_changed of a different chain.
+ const otherChain=uid('u-plan-other');
+ await deliver(subCreated(otherChain,'root-a','root-a','ACTIVE','2027-01-01T00:00:00.000Z'));
+ await deliver(pc(otherChain,'root-b','root-b','next-b','2027-01-03T00:00:00.000Z'));
+ assert.deepEqual([await planOf(otherChain),...await subState(otherChain)],['Básico','root-a','ACTIVE'],'a plan_changed of another chain leaves the row alone');
+ // Reprocessing the same plan_changed (reprocess or redelivery) changes nothing.
+ const again=pc(sw,'root-w','root-w','next-w','2027-01-02T00:06:00.000Z');// fresh id and seq, same content
+ const beforeAgain=await client(sw);
+ await deliver(again);
+ const afterAgain=await client(sw);
+ assert.deepEqual([afterAgain?.planName,afterAgain?.subscriptionId,afterAgain?.subscriptionStatus,afterAgain?.chainId],[beforeAgain?.planName,beforeAgain?.subscriptionId,beforeAgain?.subscriptionStatus,beforeAgain?.chainId],'the same plan_changed twice is idempotent');
+
  // Succession closed before capture (R→S1), then a live one (S1→S2); the backfill later sends R, S1 and plan_changed R→S1 as historical with a
  // higher seq but an older effectiveAt. The current subscription follows the most recent effectiveAt (the planOccurredAt guard), so it stays S2.
  const sp=uid('u-precapture');
  await deliver(subCreated(sp,'s2-p','root-p','PENDING_AUTHORIZATION','2027-01-10T00:00:00.000Z'),subMoved(sp,'s2-p','root-p','PENDING_AUTHORIZATION','ACTIVE','2027-01-10T00:05:00.000Z'),
   subMoved(sp,'s1-p','root-p','ACTIVE','CANCELLED','2027-01-10T00:06:00.000Z'),subSucceeded(sp,'root-p','s1-p','s2-p','2027-01-10T00:06:00.000Z'));
  assert.deepEqual(await subState(sp),['s2-p','ACTIVE'],'a live succession seen without its root ends on the successor');
- const historical=(e:ReturnType<typeof envelope>)=>({...e,historical:true});
  await deliver(historical(subCreated(sp,'root-p','root-p','CANCELLED','2026-01-01T00:00:00.000Z')),historical(subCreated(sp,'s1-p','root-p','CANCELLED','2026-06-01T00:00:00.000Z')),
   historical(subSucceeded(sp,'root-p','root-p','s1-p','2026-06-02T00:00:00.000Z')));
  assert.deepEqual(await subState(sp),['s2-p','ACTIVE'],'a backfilled older succession (higher seq, older effectiveAt) never moves the current subscription back');
