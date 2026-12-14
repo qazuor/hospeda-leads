@@ -76,14 +76,20 @@ async function upsertClient(trx:Trx,{userId,vertical,values,guard,occurredAt}:{u
   .where(sql<boolean>`hospeda_clients.${sql.raw(guardColumn[guard])} IS NULL OR hospeda_clients.${sql.raw(guardColumn[guard])}<=${occurredAt}`)).execute();
 }
 
+/** Plan columns of a takeover whose chain carries no readable plan: never keep the previous chain's plan beside the new chain id. */
+const NO_PLAN={planId:null,planSlug:null,planName:null,planVersionId:null,billingCycle:null,cycleMonths:null,listAmountMinor:null,monthlyListAmountMinor:null,currency:null} as const;
+
 /** Statuses that show a subscription was authorized (or already running): the chain behind it is a real one, not an attempt. */
 const AUTHORIZED_STATUSES=['ACTIVE','GRACE_PERIOD','PAUSED','SUSPENDED','CANCEL_SCHEDULED'] as const;
 
 /**
  * A chain is "engaged" when it is not just an attempt: it has a non-released PRINCIPAL period payment (it charged), or one of its
  * subscriptions was ever authorized (status ACTIVE, GRACE_PERIOD, PAUSED, SUSPENDED or CANCEL_SCHEDULED, in its creation or a status change).
- * A chain that only ever was PENDING_AUTHORIZATION, ABANDONED or CHARGE_DECLINED is not. Cancelling later does not undo it. It reads every stored
- * event (not only the earlier ones), so the answer does not depend on the arrival order.
+ * A `subscription.plan_changed` of the chain also engages it (a succession only happens on an authorized subscription). A status change counts only
+ * when the chain has a PRINCIPAL creation (a complement chain never engages a client). A chain that only ever was PENDING_AUTHORIZATION, ABANDONED or
+ * CHARGE_DECLINED is not engaged. Cancelling later does not undo it, and neither does a payment release or refund: a refunded chain still charged,
+ * and a chain whose only credit was released but that was never authorized does not exist in practice (so `payment.released` / `payment.refunded`
+ * do not re-evaluate the card). It reads every stored event (not only the earlier ones), so the answer does not depend on the arrival order.
  */
 async function chainEngaged(trx:Trx,{userId,vertical,chainId}:{userId:string;vertical:string;chainId:string}):Promise<boolean> {
  const authorized=sql.join(AUTHORIZED_STATUSES.map(s=>sql`${s}`));
@@ -91,7 +97,9 @@ async function chainEngaged(trx:Trx,{userId,vertical,chainId}:{userId:string;ver
     AND p.subscription_class='PRINCIPAL' AND p.kind='period' AND p.released_at IS NULL)
   OR EXISTS (SELECT 1 FROM hospeda_events e WHERE e.subject_user_id=${userId} AND e.subject_vertical=${vertical} AND e.data->>'chainId'=${chainId}
     AND ((e.type='subscription.created' AND e.data->>'class'='PRINCIPAL' AND e.data->>'status' IN (${authorized}))
-      OR (e.type='subscription.status_changed' AND e.data->>'to' IN (${authorized}))))`.execute(trx)).rows[0];
+      OR (e.type='subscription.plan_changed')
+      OR (e.type='subscription.status_changed' AND e.data->>'to' IN (${authorized}) AND EXISTS (SELECT 1 FROM hospeda_events c WHERE c.subject_user_id=${userId} AND c.subject_vertical=${vertical}
+        AND c.type='subscription.created' AND c.data->>'class'='PRINCIPAL' AND c.data->>'chainId'=${chainId}))))`.execute(trx)).rows[0];
  return !!found;
 }
 
@@ -109,13 +117,14 @@ async function chainStartedAt(trx:Trx,{userId,vertical,chainId}:{userId:string;v
  * is replaced by the chain's current subscription (the root, or the target of its last plan_changed) with the status of its latest event by
  * `occurred_at`, so the arrival order does not matter. Returns true when it took the row.
  */
-async function considerChain(trx:Trx,{userId,vertical,chainId}:{userId:string;vertical:string;chainId:string}):Promise<boolean> {
+async function considerChain(trx:Trx,{userId,vertical,chainId,beforeSeq}:{userId:string;vertical:string;chainId:string;beforeSeq:string}):Promise<boolean> {
  const row=await trx.selectFrom('hospedaClients').select('chainId').where('userId','=',userId).where('vertical','=',vertical).executeTakeFirst();
  if(!row?.chainId||row.chainId===chainId)return false;
  if(!await chainEngaged(trx,{userId,vertical,chainId}))return false;
  if(await chainEngaged(trx,{userId,vertical,chainId:row.chainId})){
   const [candidate,current]=[await chainStartedAt(trx,{userId,vertical,chainId}),await chainStartedAt(trx,{userId,vertical,chainId:row.chainId})];
-  if(!candidate||(current&&candidate<=current))return false;
+  // The row's chain start is unknown (a plan_changed made the row before the creation arrived): we cannot tell which chain is newer, so the row stays.
+  if(!candidate||!current||candidate<=current)return false;
  }
  const changed=(await sql<{subscriptionId:string;to:unknown;occurredAt:Date}>`SELECT data->>'toSubscriptionId' AS subscription_id,data->'to' AS "to",occurred_at FROM hospeda_events
    WHERE subject_user_id=${userId} AND subject_vertical=${vertical} AND type='subscription.plan_changed' AND data->>'chainId'=${chainId} ORDER BY occurred_at DESC,seq DESC LIMIT 1`.execute(trx)).rows[0];
@@ -131,11 +140,13 @@ async function considerChain(trx:Trx,{userId,vertical,chainId}:{userId:string;ve
  const text=(v:unknown)=>typeof v==='string'?v:null;
  const status=last?text(last.type==='subscription.created'?last.data.status:last.data.to):null;
  if(!created||!last||!status)return false;
+ // The subscription died while its successor is alive (the plan_changed that adopts the successor has not arrived): same hold as `status_changed`.
+ if(SUBSCRIPTION_LOST_STATUSES.includes(status)&&await hasLiveSuccessor(trx,{userId,chainId,subscriptionId,beforeSeq}))return false;
  const plan=planRefSchema.safeParse(changed?changed.to:created.data.plan);
  const moved=last.type==='subscription.status_changed';
  const serviceEndsAt=moved?text(last.data.serviceEndsAt):null;
  await trx.updateTable('hospedaClients').set({chainId,subscriptionId,subscriptionStatus:status,paymentMethod:text(created.data.paymentMethod),cancellationReason:moved?text(last.data.cancellationReason):null,
-   serviceEndsAt:serviceEndsAt?new Date(serviceEndsAt):null,subscriptionOccurredAt:last.occurredAt,...(plan.success?{...planColumns(plan.data),planOccurredAt:changed?changed.occurredAt:created.occurredAt}:{}),
+   serviceEndsAt:serviceEndsAt?new Date(serviceEndsAt):null,subscriptionOccurredAt:last.occurredAt,...(plan.success?planColumns(plan.data):NO_PLAN),planOccurredAt:changed?changed.occurredAt:created.occurredAt,
    updatedAt:sql`now()`}).where('userId','=',userId).where('vertical','=',vertical).execute();
  return true;
 }
@@ -197,7 +208,7 @@ const pseudonymiseOwnEvent=(trx:Trx,row:StoredHospedaEvent)=>pseudonymiseEvents(
 
 /** Applies one known event to the projections. May return a readable note of what it did not apply (stored in `process_note`). */
 async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<string|void> {
- const occurredAt=row.occurredAt;
+ const occurredAt=row.occurredAt,nextSeq=String(BigInt(row.seq)+1n);// Events up to and including this one.
  switch(event.type){
   case 'user.created':case 'user.updated':{
    const d=event.data;
@@ -243,7 +254,7 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
    if(onCard?.chainId&&onCard.chainId!==d.chainId){
     // Issue #452: another chain is on the card. This one takes it only if it is already authorized or charged; an attempt (pending, abandoned,
     // declined) never replaces a chain that charged, and replaces one that never charged as before.
-    if(await considerChain(trx,{...client,chainId:d.chainId}))return;
+    if(await considerChain(trx,{...client,chainId:d.chainId,beforeSeq:nextSeq}))return;
     if(await chainEngaged(trx,{...client,chainId:onCard.chainId}))return;
    }
    const current=await trx.selectFrom('hospedaClients').select(['subscriptionId']).where('userId','=',client.userId).where('vertical','=',client.vertical)
@@ -260,7 +271,7 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
    const d=event.data,{userId,vertical}=clientOf(row),closed=await isClosedUser(trx,userId);
    if(closed)await pseudonymiseOwnEvent(trx,row);// The cancellation reason is free text.
    const onCard=await trx.selectFrom('hospedaClients').select('chainId').where('userId','=',userId).where('vertical','=',vertical).executeTakeFirst();
-   if(onCard?.chainId&&onCard.chainId!==d.chainId){await considerChain(trx,{userId,vertical,chainId:d.chainId});return;}// Issue #452: a chain that just got authorized may take the card.
+   if(onCard?.chainId&&onCard.chainId!==d.chainId){await considerChain(trx,{userId,vertical,chainId:d.chainId,beforeSeq:nextSeq});return;}// Issue #452: a chain that just got authorized may take the card.
    // The old subscription ends while its successor is alive (normal succession: successor ACTIVE → old CANCELLED → plan_changed, or the old
    // one dying first): the client is not lost, so its status is held until the plan_changed adopts the successor. Otherwise the live
    // transitions would read a transient CANCELLED and move an unpaid business back.
@@ -286,7 +297,7 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
      .where(eb=>eb.or([eb('chainId','is',null),eb('chainId','=',d.chainId)]))
      .where(eb=>eb.or([eb('planOccurredAt','is',null),eb('planOccurredAt','<=',occurredAt)])).executeTakeFirst();
     moved=Number(updated.numUpdatedRows);
-   }else if(await considerChain(trx,{userId,vertical,chainId:d.chainId}))return;// Issue #452: the successor of another chain, already authorized, may take the card.
+   }else if(await considerChain(trx,{userId,vertical,chainId:d.chainId,beforeSeq:nextSeq}))return;// Issue #452: the successor of another chain, already authorized, may take the card.
 
    // A succession makes the successor current: the client takes its last known state (it may still be PENDING_AUTHORIZATION when the old
    // subscription died first). A same-subscription change (deferred downgrade, migration) keeps the status as it is.
@@ -304,7 +315,7 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
      AND type IN ('payment.released','payment.refunded','payment.chargeback_reversed')
      AND subject_user_id IS NOT DISTINCT FROM ${row.subjectUserId} AND subject_vertical IS NOT DISTINCT FROM ${row.subjectVertical}`.execute(trx);
    await refreshFirstPayment(trx,client);
-   if(d.subscriptionClass==='PRINCIPAL'&&d.chainId)await considerChain(trx,{...client,chainId:d.chainId});// Issue #452: a chain that charged may take the card.
+   if(d.subscriptionClass==='PRINCIPAL'&&d.chainId)await considerChain(trx,{...client,chainId:d.chainId,beforeSeq:nextSeq});// Issue #452: a chain that charged may take the card.
    return;
   }
   case 'payment.released':{
