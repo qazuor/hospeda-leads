@@ -87,9 +87,10 @@ const AUTHORIZED_STATUSES=['ACTIVE','GRACE_PERIOD','PAUSED','SUSPENDED','CANCEL_
  * subscriptions was ever authorized (status ACTIVE, GRACE_PERIOD, PAUSED, SUSPENDED or CANCEL_SCHEDULED, in its creation or a status change).
  * A `subscription.plan_changed` of the chain also engages it (a succession only happens on an authorized subscription). A status change counts only
  * when the chain has a PRINCIPAL creation (a complement chain never engages a client). A chain that only ever was PENDING_AUTHORIZATION, ABANDONED or
- * CHARGE_DECLINED is not engaged. Cancelling later does not undo it, and neither does a payment release or refund: a refunded chain still charged,
- * and a chain whose only credit was released but that was never authorized does not exist in practice (so `payment.released` / `payment.refunded`
- * do not re-evaluate the card). It reads every stored event (not only the earlier ones), so the answer does not depend on the arrival order.
+ * CHARGE_DECLINED is not engaged. Cancelling later does not undo it. A refund does not undo "charged" either (the chain did charge), so
+ * `payment.refunded` does not re-evaluate the card. A chain engaged only by a credit that was then released stops being engaged, and it is
+ * re-evaluated on the next event of any chain of the client (each of those runs `considerChain` or the re-election); `payment.released` itself does
+ * not trigger it. It reads every stored event (not only the earlier ones), so the answer does not depend on the arrival order.
  */
 async function chainEngaged(trx:Trx,{userId,vertical,chainId}:{userId:string;vertical:string;chainId:string}):Promise<boolean> {
  const authorized=sql.join(AUTHORIZED_STATUSES.map(s=>sql`${s}`));
@@ -149,6 +150,17 @@ async function considerChain(trx:Trx,{userId,vertical,chainId,beforeSeq}:{userId
    serviceEndsAt:serviceEndsAt?new Date(serviceEndsAt):null,subscriptionOccurredAt:last.occurredAt,...(plan.success?planColumns(plan.data):NO_PLAN),planOccurredAt:changed?changed.occurredAt:created.occurredAt,
    updatedAt:sql`now()`}).where('userId','=',userId).where('vertical','=',vertical).execute();
  return true;
+}
+
+/**
+ * Re-election: when the creation of the row's own chain arrives, its start becomes known, so the other engaged chains of the client that were
+ * refused earlier for lack of it (see `considerChain`) are evaluated again. Returns true when one of them took the row.
+ */
+async function reelectChain(trx:Trx,{userId,vertical,beforeSeq}:{userId:string;vertical:string;beforeSeq:string}):Promise<boolean> {
+ const others=(await sql<{chainId:string}>`SELECT data->>'chainId' AS chain_id FROM hospeda_events WHERE subject_user_id=${userId} AND subject_vertical=${vertical}
+   AND type='subscription.created' AND data->>'class'='PRINCIPAL' GROUP BY 1 ORDER BY min(occurred_at) DESC`.execute(trx)).rows;
+ for(const {chainId} of others)if(await considerChain(trx,{userId,vertical,chainId,beforeSeq}))return true;
+ return false;
 }
 
 /**
@@ -257,6 +269,8 @@ async function project({trx,row}:ProjectionContext,event:HospedaEvent):Promise<s
     if(await considerChain(trx,{...client,chainId:d.chainId,beforeSeq:nextSeq}))return;
     if(await chainEngaged(trx,{...client,chainId:onCard.chainId}))return;
    }
+   // The creation of the row's own chain makes its start known: a newer engaged chain refused for lack of it gets another chance.
+   if(onCard?.chainId===d.chainId&&await reelectChain(trx,{...client,beforeSeq:nextSeq}))return;
    const current=await trx.selectFrom('hospedaClients').select(['subscriptionId']).where('userId','=',client.userId).where('vertical','=',client.vertical)
     .where('chainId','=',d.chainId).executeTakeFirst();
    if(current?.subscriptionId&&current.subscriptionId!==d.subscriptionId)return;

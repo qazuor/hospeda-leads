@@ -348,8 +348,22 @@ try{
  await deliver(...replay(dy));
  const firstPass=await cardOf(dy);
  assert.deepEqual(firstPass,['chain-y3','sub-y3','ACTIVE','Profesional'],'setup: the authorized chain is on the card');
- await deliver(...replay(dy).map(e=>e.type==='payment.credited'?{...e,naturalKey:e.naturalKey+'-again',data:{...e.data,creditId:`${e.data.creditId}-again`}}:e));
+ const storedFor=async(u:string)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM hospeda_events WHERE subject_user_id=${u}`.execute(db)).rows[0].n);
+ const unprocessedFor=async(u:string)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM hospeda_events WHERE subject_user_id=${u} AND processed_at IS NULL`.execute(db)).rows[0].n);
+ const storedBefore=await storedFor(dy),paymentsBefore=(await db.selectFrom('hospedaPayments').select('creditId').where('userId','=',dy).execute()).length;
+ // Fresh ids, seqs and natural keys for the same facts (the credit keeps its creditId): the events are stored and processed again for real.
+ await deliver(...replay(dy).map(e=>e.type==='payment.credited'?{...e,naturalKey:e.naturalKey+'-again'}:e));
+ assert.equal(await storedFor(dy),storedBefore+7,'the replayed events went through ingestion (stored again)');
+ assert.equal(await unprocessedFor(dy),0,'and all of them were processed');
+ assert.equal((await db.selectFrom('hospedaPayments').select('creditId').where('userId','=',dy).execute()).length,paymentsBefore,'the replayed credit is not counted twice');
  assert.deepEqual(await cardOf(dy),firstPass,'replaying the same events changes nothing');
+ // Re-election: the row is made by a plan_changed (chain start unknown), a newer charged chain is refused, then the creation of the row chain arrives: the newer chain takes the card.
+ const de=uid('u-452-reelect');
+ await deliver(pc(de,'chain-e1','root-e1','next-e1','2027-03-01T00:06:00.000Z'));
+ await deliver(subCreated(de,'sub-e2','chain-e2','ACTIVE','2027-04-01T00:00:00.000Z',pro),credit(de,'chain-e2','sub-e2','2027-04-01T00:05:00.000Z','e2'));
+ assert.deepEqual(await cardOf(de),['chain-e1','next-e1',null,'Profesional'],'setup: the newer charged chain is refused while the row chain start is unknown');
+ await deliver(historical(subCreated(de,'root-e1','chain-e1','ACTIVE','2027-02-01T00:00:00.000Z')));
+ assert.deepEqual(await cardOf(de),['chain-e2','sub-e2','ACTIVE','Profesional'],'once the row chain start is known the newer charged chain takes the card');
 
  // Succession closed before capture (R→S1), then a live one (S1→S2); the backfill later sends R, S1 and plan_changed R→S1 as historical with a
  // higher seq but an older effectiveAt. The current subscription follows the most recent effectiveAt (the planOccurredAt guard), so it stays S2.
