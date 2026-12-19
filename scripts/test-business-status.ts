@@ -7,6 +7,7 @@ import {handle as verification} from '../src/endpoints/business_verification_POS
 import {handle as notes} from '../src/endpoints/business_notes_POST';
 import {localDay} from '../src/helpers/workDates';
 import {registerUserscriptBatch} from '../src/helpers/userscriptRegister';
+import {revertContactedOnVoid} from '../src/helpers/inboundContacted';
 import {addDaysTo,dayText,SALE_REJECTED_TASK_RESULT} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
@@ -129,6 +130,16 @@ try{
   const foreign=await makeAccount({assignedUserEmail:seller.email});
   await db.transaction().execute(trx=>registerUserscriptBatch(trx,{accountId:foreign,chat:{title:'Chat ajeno',phone:null},messages:[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola',sentAt:null,author:'Contacto'}]},other as never));
   assert.equal(await statusOf(foreign),'new','another seller registering a reply does not move the business');
+  // Voiding one reply keeps Contactado while another live reply from the business remains.
+  const twice=await makeAccount({assignedUserEmail:seller.email});
+  const [first]=await register(twice,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola'}]);
+  await register(twice,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Sigo interesado'}]);
+  await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${first.id}::uuid`.execute(db);
+  const kept=await db.transaction().execute(trx=>revertContactedOnVoid(trx,{inboundId:first.id!,accountId:twice}));
+  assert.ok(kept,'the revert explains why the status stays');assert.equal(await statusOf(twice),'contacted','another live reply keeps Contactado');
+  // With its only reply voided, the business goes back to Nuevo.
+  await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${result.id}::uuid`.execute(db);
+  assert.equal(await db.transaction().execute(trx=>revertContactedOnVoid(trx,{inboundId:result.id!,accountId:replied})),null);assert.equal(await statusOf(replied),'new','voiding the only reply undoes the automatic Contactado');
   const already=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
   await register(already,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Gracias'}]);
   assert.equal(await statusOf(already),'interested','only Nuevo moves on an inbound');

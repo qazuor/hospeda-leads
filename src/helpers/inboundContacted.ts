@@ -27,6 +27,9 @@ export async function markContactedOnInbound(e:Executor,{inboundId,actor=null}:{
 export async function revertContactedOnVoid(e:Executor,{inboundId,accountId}:{inboundId:string;accountId:string}):Promise<string|null>{
  const last=(await sql<{cause:string|null}>`SELECT metadata->>'cause' AS cause FROM crm_commercial_journal WHERE account_id=${accountId}::bigint AND action='business_status_changed' ORDER BY id DESC LIMIT 1`.execute(e)).rows[0];
  if(last?.cause!==`inbound:${inboundId}`)return null;
+ // Another live reply from the business still proves the conversation, so the status stays.
+ const other=(await sql<{id:string}>`SELECT id::text FROM crm_inbound_messages WHERE account_id=${accountId}::bigint AND id<>${inboundId}::uuid AND status IN ('pending_review','registered') AND NOT is_automatic AND NOT coalesce(is_outgoing,false) LIMIT 1`.execute(e)).rows[0];
+ if(other)return 'El negocio sigue en Contactado porque tiene otra respuesta registrada.';
  const previous=(await sql<{origin:string|null;cause:string|null}>`SELECT current_setting('crm.state_change_origin',true) AS origin,current_setting('crm.state_change_cause',true) AS cause`.execute(e)).rows[0];
  await sql`SELECT set_config('crm.state_change_origin','communication',true),set_config('crm.state_change_cause',${`void:inbound:${inboundId}`},true)`.execute(e);
  try{
