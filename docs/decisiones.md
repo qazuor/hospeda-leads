@@ -611,3 +611,12 @@ Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-w
 - Un `payment.credited` nuevo reinicia los intentos de los `payment.released`, `payment.refunded` y `payment.chargeback_reversed` pendientes de su sujeto con ese `creditId`, aunque se hubieran rendido. Para dejar un evento sin aplicar a propósito, el camino es «saltear», no dejarlo vencido.
 - Propietario: opción 1, 07/12/2026.
 
+
+## Todos los propósitos en cualquier estado y respuesta recibida pasa Nuevo a Contactado — 19/12/2026
+
+Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
+
+- A. Se eliminan los modelos de verificación del negocio (Email, WhatsApp e Instagram) y el propósito `verification` deja de ofrecerse. Todos los demás propósitos están disponibles en cualquier estado del negocio. Se mantienen «Atención» solo para clientes, «Otro» con su aclaración, No contactar, Archivado y las restricciones por canal (son reglas de seguridad, no de estado). El servidor rechaza con 400 un mensaje nuevo con `verification`; el valor sigue válido en la base y en el historial, así que los mensajes viejos conservan su etiqueta. La migración 088 desactiva (`active=false`) los tres modelos sin borrar filas. El registro automático ya no excluye a Nuevo, y el script ya no limita a Nuevo a registrar solo recibidos.
+- B. Cuando un negocio responde (mensaje recibido no automático y no un eco saliente, por WhatsApp del script, email, Instagram o al asociar un mensaje sin negocio), un negocio en Nuevo pasa solo a Contactado en la misma transacción. Se audita como cualquier cambio automático: origen `communication`, causa `inbound:<id>` (se muestra como automático). Solo se mueve Nuevo; los demás estados no cambian.
+- Motivo: una respuesta recibida es evidencia de conversación, equivalente a «Hablamos». Un mensaje enviado sin respuesta no lo es (igual que el resultado «No atendió»), por eso un saliente solo nunca cambia el estado.
+- Propietario: 19/12/2026.
