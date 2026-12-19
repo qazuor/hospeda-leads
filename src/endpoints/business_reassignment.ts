@@ -1,7 +1,6 @@
 import {assertActiveAssignee} from '../helpers/activeAssignee';
 import {acceptedInvitation} from '../helpers/operationalUsersSql';
 import superjson from 'superjson';
-import {z} from 'zod';
 import {sql} from 'kysely';
 import type {Kysely,Transaction} from 'kysely';
 import {db} from '../helpers/db';
@@ -11,15 +10,21 @@ import {createBusinessReassignmentPlan,type ReassignmentAccount} from '../helper
 import type {DB} from '../helpers/schema';
 import {parseBody} from '../helpers/parseBody';
 import {reassignPendingTasks} from '../helpers/businessWorkflow';
+import {postSchema,recipientsSchema} from './business_reassignment.schema';
 
-async function loadPlan(executor:Kysely<DB>|Transaction<DB>,lock=false){
+/** Builds the plan for the selected recipients (default every candidate). Throws a 400-class error when a selected email is not a candidate. */
+async function loadPlan(executor:Kysely<DB>|Transaction<DB>,lock=false,selected?:readonly string[]){
  if(lock){await sql`SELECT id FROM crm_accounts WHERE merged_into_id IS NULL ORDER BY id FOR UPDATE`.execute(executor);await sql`SELECT account_id FROM crm_account_seller_group_members ORDER BY account_id FOR SHARE`.execute(executor);}
  const [accounts,users]=await Promise.all([
   sql<{id:string;status:string;assignedUserEmail:string|null;deletedAt:Date|null;archivedAt:Date|null;mergedIntoId:string|null;groupId:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;referralMode:string|null}>`SELECT a.id::text AS "id",a.status,a.assigned_user_email AS "assignedUserEmail",a.deleted_at AS "deletedAt",a.archived_at AS "archivedAt",a.merged_into_id::text AS "mergedIntoId",m.group_id::text AS "groupId",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.referral_mode AS "referralMode" FROM crm_accounts a LEFT JOIN crm_account_seller_group_members m ON m.account_id=a.id WHERE a.merged_into_id IS NULL ORDER BY a.id`.execute(executor),
   executor.selectFrom('users').select(['email','displayName']).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').orderBy('email').execute()
  ]);
+ const picked=selected?new Set(selected):null;
+ if(picked){const known=new Set(users.map(row=>row.email));if([...picked].some(email=>!known.has(email)))throw new Error('Hay vendedores seleccionados que ya no pueden recibir negocios. Actualizá la vista previa.');}
+ const recipients=picked?users.filter(row=>picked.has(row.email)):users;
  const activeUsers=await executor.selectFrom('users').select('email').where('deactivatedAt','is',null).where(acceptedInvitation('users')).execute();
- return createBusinessReassignmentPlan(users,accounts.rows.map(account=>({...account,effectiveSellerEmail:account.assignedUserEmail})) as ReassignmentAccount[],new Set(activeUsers.map(row=>row.email)));
+ const plan=createBusinessReassignmentPlan(recipients,accounts.rows.map(account=>({...account,effectiveSellerEmail:account.assignedUserEmail})) as ReassignmentAccount[],new Set(activeUsers.map(row=>row.email)),new Set(users.filter(row=>!recipients.includes(row)).map(row=>row.email)));
+ return {...plan,candidates:users};
 }
 
 const response=(value:unknown,status=200)=>new Response(superjson.stringify(value),{status,headers:{'Content-Type':'application/json'}});
@@ -28,7 +33,9 @@ export async function get(request:Request){
  try{
   const {user}=await getServerUserSession(request);
   if(user.role!=='admin')return response({error:'Solo administradores pueden redistribuir negocios.'},403);
-  const plan=await loadPlan(db);
+  const raw=new URL(request.url).searchParams.get('recipients');
+  const selected=raw===null?undefined:recipientsSchema.parse(raw.split(',').map(email=>email.trim()).filter(Boolean));
+  const plan=await loadPlan(db,false,selected);
   if(!plan.users.length)throw new Error('No hay usuarios vendedores para recibir negocios.');
   return response(plan);
  }catch(error){return errorResponse(error);}
@@ -38,10 +45,10 @@ export async function post(request:Request){
  try{
   const {user}=await getServerUserSession(request);
   if(user.role!=='admin')return response({error:'Solo administradores pueden redistribuir negocios.'},403);
-  const input=z.object({fingerprint:z.string()}).parse(await parseBody(request));
+  const input=postSchema.parse(await parseBody(request));
   if(!/^[a-f0-9]{64}$/.test(input.fingerprint))return response({error:'Actualizá la vista previa antes de ejecutar.'},400);
   const result=await db.transaction().execute(async trx=>{
-   const plan=await loadPlan(trx,true);
+   const plan=await loadPlan(trx,true,input.recipients);
    if(!plan.users.length)throw new Error('No hay usuarios vendedores para recibir negocios.');
    if(plan.fingerprint!==input.fingerprint)throw new Error('Los datos cambiaron desde la vista previa. Actualizala y revisá el nuevo reparto.');
    if(!plan.moves.length)return {ok:true,moved:0,plan};
