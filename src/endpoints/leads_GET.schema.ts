@@ -116,7 +116,7 @@ export const schema=z.object({
   /** Spec 111: admin export (up to 5000 rows, no paging); a seller gets 403. */exportAll:z.preprocess(v=>v==='true'?true:v==='false'?false:v,z.boolean()).default(false)
 });
 /** What each row adds to the projection: stable business id, code, write permission and the «Último contacto» text. */
-export type BusinessTableMetadata={code:string;canModify:boolean;lastContactText:{line:string;detail:string|null}};
+export type BusinessTableMetadata={code:string;canModify:boolean;/** Owner decision N15: a note is not a contact, so her own No contactar business still takes one; false on someone else's (read only). */canAddNote:boolean;lastContactText:{line:string;detail:string|null}};
 /**
  * Spec 111 response of the advanced list. The input schema still parses pre-111 set filters and sorts so saved views keep loading, and
  * drops advanced-filter rules on removed fields before validation; the server says so with `removedLegacyFilters`.

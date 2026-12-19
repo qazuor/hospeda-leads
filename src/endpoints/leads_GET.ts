@@ -1,5 +1,5 @@
 import {normalizeSearchSql} from "../helpers/searchSql";
-import {CrmForbidden,canModifyBusiness} from '../helpers/crmPermissions';
+import {CrmForbidden,canAddBusinessNote,canModifyBusiness} from '../helpers/crmPermissions';
 import {localDay,argentinaInstant} from "../helpers/workDates";
 import type {z} from "zod";
 import {db} from "../helpers/db";
@@ -194,7 +194,7 @@ export async function handle(request:Request){
     const now=new Date();
     const rows:OutputType["rows"]=loaded.map(row=>{
       const lastContact=row.lastContactKind&&row.fechaUltimoContacto?({kind:row.lastContactKind,at:row.fechaUltimoContacto,channel:row.lastContactChannel,how:row.lastContactHow,outcome:row.lastContactOutcome} as LastContact):null;
-      return {...row,referredOriginalOwnerEmail:user.role==='admin'||row.referredOriginalOwnerEmail===user.email?row.referredOriginalOwnerEmail:null,id:String(row.id),accountId:String(row.accountId),code:businessCode(row.id),canModify:!row.deletedAt&&canModifyBusiness(user,row),lastContactText:lastContactText({lastContact,noAnswerStreak:row.noAnswerStreak,now})};
+      return {...row,referredOriginalOwnerEmail:user.role==='admin'||row.referredOriginalOwnerEmail===user.email?row.referredOriginalOwnerEmail:null,id:String(row.id),accountId:String(row.accountId),code:businessCode(row.id),canModify:!row.deletedAt&&canModifyBusiness(user,row),canAddNote:!row.deletedAt&&canAddBusinessNote(user,row),lastContactText:lastContactText({lastContact,noAnswerStreak:row.noAnswerStreak,now})};
     });
     const distinct=async(column:'ciudad'|'suscripcion'|'origen')=>(await source().select(column).where(column,"is not",null).distinct().orderBy(column).execute()).map(x=>x[column]).filter((x):x is string=>!!x);
     const [ciudades,tipos,suscripciones,origenes]=input.filterOptions==="include"?await Promise.all([
