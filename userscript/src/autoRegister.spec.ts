@@ -35,18 +35,18 @@ describe("auto-register notices",()=>{
  });
  it("has a distinct message per kind",()=>{expect(new Set(Object.values(AUTO_MESSAGES)).size).toBe(Object.keys(AUTO_MESSAGES).length);expect(severalMessage(3)).toContain("3 negocios");});
  it("builds the inbox link and the confirmation",()=>{expect(inboxUrl({base:"https://crm.example",accountId:"12"})).toBe("https://crm.example/inbox?account=12");expect(registeredMessage(1)).toBe("Se registró 1 mensaje en el CRM");expect(registeredMessage(3)).toBe("Se registraron 3 mensajes en el CRM");});
- it("calls onRegistered with the accepted count",async()=>{
+ it("calls onRegistered with only the newly created count (duplicates were already in the CRM)",async()=>{
   vi.useFakeTimers();vi.stubGlobal("GM_getValue",(k:string,f:unknown)=>f);vi.stubGlobal("GM_setValue",()=>{});
   const panel=document.createElement("main");const row=document.createElement("div");row.dataset.id="one";panel.append(row);document.body.replaceChildren(panel);
   vi.mocked(getConversationPanel).mockReturnValue(panel);vi.mocked(readChat).mockReturnValue({ok:true,title:"H",phone:null,code:"H12",group:false,messages:[message("one")]});
-  vi.mocked(registerBatch).mockResolvedValue({results:[{externalId:"one",status:"created"},{externalId:"x",status:"rejected",reason:"r"}]});
+  vi.mocked(registerBatch).mockResolvedValue({results:[{externalId:"one",status:"created"},{externalId:"d",status:"duplicate"},{externalId:"x",status:"rejected",reason:"r"}]});
   const done=vi.fn();new AutoRegisterController("b","t","12","2026-10-25T00:00:00.000Z","chat",()=>"chat",()=>{},done).start();
   vi.setSystemTime(new Date("2026-10-26T12:00:00Z"));await vi.advanceTimersByTimeAsync(5000);expect(done).toHaveBeenCalledWith(1);
   vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();
  });
 });
 describe("panel styles for small screens",()=>{
- it("has short-height, narrow and touch rules",()=>{for(const rule of ["@media (max-height:820px)","@media (max-width:1100px)","@media (pointer:coarse)",".tpl-list",".mat-list"])expect(PANEL_CSS).toContain(rule);});
+ it("has short-height, narrow and touch rules",()=>{for(const rule of ["@media (max-height:820px)","@media (max-height:820px) and (pointer:coarse)","@media (max-width:1100px)","@media (pointer:coarse)",".tpl-list",".mat-list"])expect(PANEL_CSS).toContain(rule);});
 });
 describe("AutoRegisterController",()=>{
  beforeEach(()=>{gm.clear();vi.stubGlobal("GM_getValue",(key:string,fallback:unknown)=>gm.get(key)??fallback);vi.stubGlobal("GM_setValue",(key:string,value:unknown)=>gm.set(key,value));vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-26T12:00:00Z"));setup();});afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();});
