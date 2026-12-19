@@ -81,4 +81,18 @@ describe('createBusinessReassignmentPlan current behavior',()=>{
   expect(createBusinessReassignmentPlan(users,[account('10',{groupId:'3'}),initial[1]!]).fingerprint).not.toBe(first.fingerprint);
   expect(createBusinessReassignmentPlan(users,[account('10',{groupId:'2',effectiveSellerEmail:'ana@example.com'}),initial[1]!]).fingerprint).not.toBe(first.fingerprint);
  });
+ it('redistributes the new businesses of an excluded seller among the selected ones and leaves other states in place',()=>{
+  const ana=[users[0]!];
+  const plan=createBusinessReassignmentPlan(ana,[account('1',{assignedUserEmail:'bruno@example.com'}),account('2',{assignedUserEmail:'bruno@example.com'}),account('3',{status:'reviewed',assignedUserEmail:'bruno@example.com'})],new Set(users.map(user=>user.email)),new Set(['bruno@example.com']));
+  expect(plan.moves.map(move=>[move.accountId,move.toEmail])).toEqual([['1','ana@example.com'],['2','ana@example.com']]);
+  expect(plan.users.map(user=>user.email)).toEqual(['ana@example.com']);
+ });
+ it('leaves a group anchored to an excluded seller untouched',()=>{
+  const plan=createBusinessReassignmentPlan([users[0]!],[account('1',{groupId:'7',assignedUserEmail:'ana@example.com'}),account('2',{groupId:'7',status:'in_management',assignedUserEmail:'bruno@example.com'})],new Set(users.map(user=>user.email)),new Set(['bruno@example.com']));
+  expect(plan.groups[0]).toMatchObject({kind:'conflict',toEmail:null});expect(plan.moves).toEqual([]);
+ });
+ it('changes the fingerprint when the selected recipients change',()=>{
+  const accounts=[account('1')];
+  expect(createBusinessReassignmentPlan([users[0]!],accounts).fingerprint).not.toBe(createBusinessReassignmentPlan(users,accounts).fingerprint);
+ });
 });

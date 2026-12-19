@@ -7,7 +7,8 @@ export type ReassignmentGroup={groupId:string;accountIds:string[];toEmail:string
 export type ReassignmentUserSummary=ReassignmentUser&{before:number;locked:number;newBefore:number;newAfter:number;after:number;lockedDeleted:number;lockedByStatus:Record<string,number>};
 export type ReassignmentPlan={fingerprint:string;eligibleCount:number;moves:ReassignmentMove[];users:ReassignmentUserSummary[];unassignedLocked:number;groups:ReassignmentGroup[]};
 
-export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts:ReassignmentAccount[],activeAssignableEmails:ReadonlySet<string>=new Set(users.map(user=>user.email))):ReassignmentPlan{
+export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts:ReassignmentAccount[],activeAssignableEmails:ReadonlySet<string>=new Set(users.map(user=>user.email)),excludedEmails:ReadonlySet<string>=new Set()):ReassignmentPlan{
+ // `users` are the selected recipients. Sellers the admin left out (`excludedEmails`) receive nothing and a group anchored to one of them is left untouched.
  const recipients=[...users].sort((a,b)=>a.displayName.localeCompare(b.displayName,'es')||a.email.localeCompare(b.email));
  const eligible=accounts.filter(account=>account.status==='new'&&!account.deletedAt&&!account.archivedAt&&!account.mergedIntoId&&!account.referredToLeandro).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
  const eligibleIds=new Set(eligible.map(account=>account.id));
@@ -31,7 +32,7 @@ export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts
   const members=accounts.filter(row=>row.groupId===groupId&&!row.deletedAt&&!row.archivedAt&&!row.mergedIntoId&&!(row.referredToLeandro&&row.referralMode==='handover')).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
   const selected=eligibleByGroup.get(groupId)??[];for(const row of selected)handled.add(row.id);
   const anchors=members.filter(row=>!eligibleIds.has(row.id));const anchorSellers=[...new Set(anchors.map(row=>row.effectiveSellerEmail??row.assignedUserEmail))];
-  if(anchors.length){const conflict=anchorSellers.length>1, candidate=conflict?null:anchorSellers[0]??null, invalidTarget=!!candidate&&!activeAssignableEmails.has(candidate),toEmail=conflict||invalidTarget?null:candidate;groups.push({groupId,accountIds:members.map(row=>row.id),toEmail,kind:conflict||invalidTarget?'conflict':'anchored'});units.push({accounts:selected,groupId,kind:conflict||invalidTarget?'conflict':'anchored',fixedTo:toEmail});}
+  if(anchors.length){const conflict=anchorSellers.length>1, candidate=conflict?null:anchorSellers[0]??null, invalidTarget=!!candidate&&(!activeAssignableEmails.has(candidate)||excludedEmails.has(candidate)),toEmail=conflict||invalidTarget?null:candidate;groups.push({groupId,accountIds:members.map(row=>row.id),toEmail,kind:conflict||invalidTarget?'conflict':'anchored'});units.push({accounts:selected,groupId,kind:conflict||invalidTarget?'conflict':'anchored',fixedTo:toEmail});}
   else{groups.push({groupId,accountIds:members.map(row=>row.id),toEmail:null,kind:'together'});units.push({accounts:selected,groupId,kind:'together',fixedTo:null});}
  }
  units.sort((a,b)=>BigInt(a.accounts[0]?.id??'0')<BigInt(b.accounts[0]?.id??'0')?-1:BigInt(a.accounts[0]?.id??'0')>BigInt(b.accounts[0]?.id??'0')?1:0);
