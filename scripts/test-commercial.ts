@@ -138,10 +138,14 @@ try{
  assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id)],[admin.email,admin.email],'the seller\'s pending tasks move to the admin');
  // Owner decision 2026-12-02: a reminder the admin creates for herself stays with her when the business goes back.
  const adminSelf=await db.insertInto('crmTasks').values({accountId:created.id,title:'Recordatorio del admin',typeId:'followup',assignedUserEmail:admin.email,createdByEmail:admin.email,dueDate:today,kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
- {const closed=expectStatus(await open(seller,created.id),403,'a handed-over business is closed to the seller') as ApiError&{code?:string;handedOverByMe?:boolean;responsibleIsAdmin?:boolean;requestPending?:boolean};
-  assert.equal(closed.code,'BUSINESS_OTHER_SELLER');
-  // Smoke 3 m4: the no-access screen knows she handed it over to the admin, so it can say so instead of «otro vendedor».
-  assert.deepEqual([closed.handedOverByMe,closed.responsibleIsAdmin,closed.requestPending],[true,true,false]);}
+ {// Owner decision 2026-12-19: a handed-over business is read only for the seller (no longer a 403); `access` knows she handed it over to the admin.
+  const readOnly=expectStatus(await open(seller,created.id),200,'a handed-over business is readable by the seller');
+  assert.deepEqual([readOnly.canModify,readOnly.canEditContactData,readOnly.canAddNote,readOnly.access?.readOnly],[false,false,false,true]);
+  assert.deepEqual([readOnly.access?.handedOverByMe,readOnly.access?.responsibleIsAdmin,readOnly.access?.requestPending,readOnly.access?.requestKind],[true,true,false,'transfer']);
+  // Option A (2026-12-19): the responsible of any business is visible to a seller; task assignees stay masked (N14).
+  assert.equal(readOnly.account.assignedUserEmail,roleAdmin);
+  assert.ok(readOnly.nextTasks.every(t=>t.assigneeName===null||t.mine),'no other task assignee name');
+  expectStatus(await save(seller,{action:'account_save',id:created.id,nombre:'Nombre cambiado',ciudad:'Rosario'}),403,'the seller cannot write the handed-over business');}
  assert.equal(await listed(),false,'a handed-over business leaves Mis negocios');
  { const [n]=await notices(/se quedó con/);assert.ok(n&&n.link===null&&!JSON.stringify(n).includes(admin.email)&&!JSON.stringify(n).includes('cm-admin'),'switch notice, without link or admin name'); }
  assert.ok(queue=expectStatus(await call<ReviewOutput&ApiError>(review,{user:admin,path:'/_api/admin/review'}),200,'queue'));
@@ -162,7 +166,7 @@ try{
  assert.notEqual((await state())[3],ghostAdmin.email,'a pending-invitation admin is never the referral owner');
  assert.deepEqual(await state(),[true,'handover',seller.email,roleAdmin]);
  assert.deepEqual([await taskOf(reg.createdTask.id),await taskOf(manual.id),await taskOf(otherAdminTask.id)],[roleAdmin,roleAdmin,admin.email],'another person\'s task stays');
- assert.equal(expectStatus(await open(seller,created.id),403,'handed over').code,'BUSINESS_OTHER_SELLER');
+ assert.equal(expectStatus(await open(seller,created.id),200,'handed over, read only').access?.readOnly,true);
  const roleAdminSelf=await db.insertInto('crmTasks').values({accountId:created.id,title:'Recordatorio propio',typeId:'followup',assignedUserEmail:roleAdmin,createdByEmail:roleAdmin,dueDate:today,kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
  // Admin gives it back: the seller is responsible again with the tasks the admin held, except the admin's own reminders.
  expectStatus(await save(admin,{action:'refer',accountId:created.id,referred:false}),200,'give back');
@@ -215,11 +219,19 @@ try{
  assert.equal(cleared?.cause,'Volvió a escribir','the reason is journaled');
  expectStatus(await save(admin,{action:'dnc_clear',accountId:dncAccount,reason:'Volvió a escribir'}),200,'idempotent clear');
 
- // Smoke 2: a seller opening an unowned business is told it has no responsible (code for «Pedir que me lo asignen»), not «otro vendedor».
+ // Owner decision 2026-12-19 (was smoke 2): a seller reads an unowned business and another seller's one, read only; `access` tells which
+ // request «Reclamar este negocio» sends (`assign` / `transfer`) and no write is allowed.
  const unowned=await makeAccount({assignedUserEmail:null});
- const unownedRead=expectStatus(await open(seller,unowned),403,'unowned business');
- assert.deepEqual([unownedRead.code,unownedRead.error],['BUSINESS_UNASSIGNED','Este negocio no tiene responsable. Podés pedir que te lo asignen.']);
- assert.equal(expectStatus(await open(seller,await makeAccount({assignedUserEmail:other.email})),403,'other seller business').code,'BUSINESS_OTHER_SELLER');
+ const unownedRead=expectStatus(await open(seller,unowned),200,'unowned business is readable');
+ assert.deepEqual([unownedRead.canModify,unownedRead.access?.readOnly,unownedRead.access?.unassigned,unownedRead.access?.requestKind],[false,true,true,'assign']);
+ const foreignAccount=await makeAccount({assignedUserEmail:other.email});
+ const foreignRead=expectStatus(await open(seller,foreignAccount),200,'other seller business is readable');
+ assert.deepEqual([foreignRead.canModify,foreignRead.access?.unassigned,foreignRead.access?.requestKind,foreignRead.account.assignedUserEmail,foreignRead.account.responsibleName],[false,false,'transfer',other.email,other.displayName],'option A: the responsible is named for a seller');
+ for(const target of [unowned,foreignAccount]){
+  expectStatus(await save(seller,{action:'account_save',id:target,nombre:'Nombre cambiado',ciudad:'Rosario'}),403,'seller cannot edit a business that is not hers');
+  expectStatus(await save(seller,{action:'contact_save',accountId:target,name:'Persona'}),403,'seller cannot add a person to a business that is not hers');
+ }
+ assert.equal(expectStatus(await open(admin,foreignAccount),200,'admin reads it').access,null,'admins have no read-only access block');
 
  // --- Admin-only: archive and trash ---
  const archivable=await makeAccount({assignedUserEmail:seller.email});
@@ -256,20 +268,27 @@ try{
  await sql`INSERT INTO crm_inbound_messages(id,channel,match_method,from_address,text_body,status,source,external_id,account_id,received_at) VALUES(gen_random_uuid(),'whatsapp','phone','5493447000000','Hola','registered','userscript',${'cm-'+randomUUID()},${replied},now())`.execute(db);
  await makeAccount({nombre:`Ajeno ${word}`,assignedUserEmail:other.email});
  const basic=expectStatus(await mine(seller,{q:word}),200,'my businesses');
- assert.ok(basic.rows.every(r=>!r.name.startsWith('Ajeno')),'only own businesses');
+ assert.ok(basic.rows.every(r=>!r.name.startsWith('Ajeno')),'without «Responsable» a seller starts on her own businesses');
+ assert.ok(basic.rows.every(r=>r.canModify),'her own rows are modifiable');
  assert.equal(basic.rows[0]?.id,replied,'«Lo urgente primero»: replied first');assert.equal(basic.rows[0]?.unreadCount,1);
  assert.equal(basic.counts.replied,1);assert.ok(basic.counts.all>=2);
  assert.deepEqual(expectStatus(await mine(seller,{q:word,chip:'replied'}),200,'chip').rows.map(r=>r.id),[replied]);
  assert.deepEqual(expectStatus(await mine(seller,{q:`H${created.id}`}),200,'by code').rows.map(r=>r.id),[created.id]);
  assert.ok(expectStatus(await mine(seller,{q:'3447 400 100'}),200,'by phone').rows.some(r=>r.id===created.id));
- const forOther=expectStatus(await mine(seller,{q:word,responsible:other.email}),200,'responsible ignored for sellers');
- assert.ok(forOther.rows.every(r=>!r.name.startsWith('Ajeno')));
+ // Owner decision 2026-12-19: a seller may pick «Todos», «Sin responsable» or another responsible; other people's rows are read only and carry no «Te respondió».
+ const forOther=expectStatus(await mine(seller,{q:word,responsible:other.email}),200,'a seller may filter by another responsible');
+ assert.ok(forOther.rows.length>0&&forOther.rows.every(r=>r.name.startsWith('Ajeno')&&!r.canModify&&r.unreadCount===0));
+ const allForSeller=expectStatus(await mine(seller,{q:word,responsible:'all'}),200,'a seller may list all');
+ assert.ok(allForSeller.rows.some(r=>r.name.startsWith('Ajeno')&&!r.canModify)&&allForSeller.rows.some(r=>r.id===replied&&r.canModify));
+ const noOwner=await makeAccount({nombre:`Libre ${word}`,assignedUserEmail:null});
+ assert.deepEqual(expectStatus(await mine(seller,{q:word,responsible:'none'}),200,'unassigned for a seller').rows.map(r=>[r.id,r.canModify]),[[noOwner,false]]);
  assert.ok(expectStatus(await mine(admin,{q:word,responsible:other.email}),200,'admin by responsible').rows.some(r=>r.name.startsWith('Ajeno')));
  assert.ok(basic.cities.includes('Colón'));
 
- // --- Advanced list (/_api/leads): seller scope, export admin only, legacy filters dropped ---
+ // --- Advanced list (/_api/leads): every live business for a seller (read only when not hers), export admin only, legacy filters dropped ---
  const sellerList=expectStatus(await advanced(seller,{q:word,pageSize:'50'}),200,'advanced seller');
- assert.ok(sellerList.rows.length>0&&sellerList.rows.every(r=>r.assignedUserEmail===seller.email));
+ assert.ok(sellerList.rows.some(r=>r.assignedUserEmail===seller.email&&r.canModify)&&sellerList.rows.some(r=>r.assignedUserEmail===other.email&&!r.canModify),'own rows modifiable, other sellers\' rows read only');
+ assert.ok(sellerList.rows.some(r=>r.id===noOwner&&r.assignedUserEmail===null&&!r.canModify),'unassigned rows are listed and read only');
  assert.equal(sellerList.rows.find(r=>r.id===replied)?.lastContactText.line.startsWith('Te respondió'),true);
  expectStatus(await advanced(seller,{exportAll:'true'}),403,'seller export');
  assert.ok(expectStatus(await advanced(admin,{exportAll:'true',q:word}),200,'admin export').rows.some(r=>r.assignedUserEmail===other.email));

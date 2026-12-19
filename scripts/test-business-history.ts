@@ -46,8 +46,8 @@ try{
  const assignment=all.find((item):item is Extract<TimelineItem,{kind:'assignment'}>=>item.kind==='assignment');
  assert.equal(assignment?.fromName,'Marta Vendedora');
 
- // A seller never sees an admin's name (the business is now another seller's, so the original owner cannot open it).
- expectStatus(await read(seller,account),403,'former owner cannot open');
+ // A seller never sees an admin's name. Owner decision 2026-12-19: the business is now another seller's, and the original owner may read it (read only), still without the admin's name.
+ assert.ok(!JSON.stringify(expectStatus(await read(seller,account),200,'former owner reads it').items).includes('Admin Secreto'),'no admin name for the former owner');
  const sellerView=expectStatus(await read(other,account),200,'new owner timeline').items;
  const adminNote=sellerView.find((item):item is Extract<TimelineItem,{kind:'note'}>=>item.kind==='note'&&item.body==='Nota del admin');
  assert.equal(adminNote?.authorName,null);assert.equal(adminNote?.byAdmin,true);assert.equal(adminNote?.canDelete,false);

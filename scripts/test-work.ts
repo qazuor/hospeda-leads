@@ -138,7 +138,8 @@ try{
  assert((await read(seller,{filter:'general'})).tasks.every(t=>t.accountId===null));
  assert((await read(seller,{filter:'with_business'})).tasks.every(t=>t.accountId!==null));
  await read(seller,{responsible:'all'},403);await read(seller,{responsible:other.email},403);
- await read(seller,{accountId:foreign},403);
+ // Owner decision 2026-12-19: the tasks of a foreign live business are readable (read only) and never name another assignee.
+ { const foreignTasks=await read(seller,{accountId:foreign});assert.ok(foreignTasks.tasks.every(t=>t.assignedUserEmail===null||t.mine),'no other assignee email for a seller'); }
  const team=await read(admin,{responsible:'all'});
  assert(team.assignableUsers.some(u=>u.email===seller.email));assert(!team.assignableUsers.some(u=>u.email===inactive.email));
  const ficha=await read(seller,{accountId:own});

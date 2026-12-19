@@ -90,15 +90,22 @@ export function assertCanRecordDoNotContact(user:Actor, account:AccountAccess, d
   if(!canRecordDoNotContact({admin:user.role==='admin',userEmail:user.email,businessOwnerEmail:account.assignedUserEmail}))throw new CrmForbidden(denied);
 }
 
-/** Spec 111 matrix («Ver ficha»): a seller opens only her own businesses (also archived / No contactar, read-only); admins open every live one. */
+/**
+ * Owner decision 2026-12-19 (supersedes the spec 111 «Ver ficha» matrix for foreign live businesses): a seller READS every live,
+ * non-archived business, also the ones of another seller, unassigned or No contactar, but only her own are writable (the write guards are
+ * untouched). Her archived business stays readable (`assertAccountViewable`); an archived or merged business of someone else still answers
+ * with its access code and the request the server expects (`requestKind`, null for merged ones, which cannot be requested), plus the facts
+ * for the no-access screen and the business it is about (`accountId`: the merge target when the record resolved one).
+ */
 export function assertBusinessVisible(user:Actor, account:AccountAccess, /** Smoke 3 m4/m7: extra facts for the seller's no-access screen (who has it, a pending request). */extra:Record<string,unknown>={}):void {
-  // Review of ac1001ca: a live business that is not hers (archived ones included) answers with its access code and the request the server
-  // expects (`requestKind`, null for No contactar and merged businesses, which cannot be requested) and the business it is about
-  // (`accountId`: the merge target when the record resolved one), so a request never goes to a merged id, so the screen never offers a request that would fail.
-  if(user.role!=='admin'&&!account.deletedAt&&!isOwnBusiness(user,account)){
+  if(user.role!=='admin'&&!account.deletedAt&&!isOwnBusiness(user,account)&&(account.archivedAt||account.mergedIntoId)){
     const requestKind=account.doNotContact||account.mergedIntoId?null:expectedRequestKind({account});
-    if(!account.assignedUserEmail)throw new CrmForbidden(BUSINESS_UNASSIGNED_MESSAGE,'BUSINESS_UNASSIGNED',{...extra,requestKind,...(account.id!=null?{accountId:String(account.id)}:{})});
-    throw new CrmForbidden(BUSINESS_OTHER_SELLER_MESSAGE,'BUSINESS_OTHER_SELLER',{...extra,requestKind,...(account.id!=null?{accountId:String(account.id)}:{})});
+    const details={...extra,requestKind,...(account.id!=null?{accountId:String(account.id)}:{})};
+    if(!account.assignedUserEmail)throw new CrmForbidden(BUSINESS_UNASSIGNED_MESSAGE,'BUSINESS_UNASSIGNED',details);
+    throw new CrmForbidden(BUSINESS_OTHER_SELLER_MESSAGE,'BUSINESS_OTHER_SELLER',details);
   }
   assertAccountViewable(user,account);
 }
+
+/** True when a seller opens a live business that is not hers: she reads it, someone else writes it (`assertBusinessVisible`). */
+export const isForeignReadOnly=(user:Actor, account:AccountAccess):boolean=>user.role!=='admin'&&!account.deletedAt&&!isOwnBusiness(user,account);
