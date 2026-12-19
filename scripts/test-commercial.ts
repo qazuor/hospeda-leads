@@ -143,7 +143,7 @@ try{
   assert.deepEqual([readOnly.canModify,readOnly.canEditContactData,readOnly.canAddNote,readOnly.access?.readOnly],[false,false,false,true]);
   assert.deepEqual([readOnly.access?.handedOverByMe,readOnly.access?.responsibleIsAdmin,readOnly.access?.requestPending,readOnly.access?.requestKind],[true,true,false,'transfer']);
   // Option A (2026-12-19): the responsible of any business is visible to a seller; task assignees stay masked (N14).
-  assert.equal(readOnly.account.assignedUserEmail,roleAdmin);
+  assert.equal(readOnly.account.assignedUserEmail,admin.email,'the acting admin is the visible responsible');
   assert.ok(readOnly.nextTasks.every(t=>t.assigneeName===null||t.mine),'no other task assignee name');
   expectStatus(await save(seller,{action:'account_save',id:created.id,nombre:'Nombre cambiado',ciudad:'Rosario'}),403,'the seller cannot write the handed-over business');}
  assert.equal(await listed(),false,'a handed-over business leaves Mis negocios');
