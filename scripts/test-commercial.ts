@@ -277,7 +277,7 @@ try{
  assert.ok(expectStatus(await mine(seller,{q:'3447 400 100'}),200,'by phone').rows.some(r=>r.id===created.id));
  // Owner decision 2026-12-19: a seller may pick «Todos», «Sin responsable» or another responsible; other people's rows are read only and carry no «Te respondió».
  const forOther=expectStatus(await mine(seller,{q:word,responsible:other.email}),200,'a seller may filter by another responsible');
- assert.ok(forOther.rows.length>0&&forOther.rows.every(r=>r.name.startsWith('Ajeno')&&!r.canModify&&r.unreadCount===0));
+ assert.ok(forOther.rows.some(r=>r.name.startsWith('Ajeno'))&&forOther.rows.every(r=>!r.canModify&&r.unreadCount===0)&&!forOther.rows.some(r=>r.id===replied));
  const allForSeller=expectStatus(await mine(seller,{q:word,responsible:'all'}),200,'a seller may list all');
  assert.ok(allForSeller.rows.some(r=>r.name.startsWith('Ajeno')&&!r.canModify)&&allForSeller.rows.some(r=>r.id===replied&&r.canModify));
  const noOwner=await makeAccount({nombre:`Libre ${word}`,assignedUserEmail:null});
