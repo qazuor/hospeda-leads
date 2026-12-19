@@ -70,7 +70,8 @@ try{
  assert((await paletteIds(seller,`${marker} ajeno colon`)).includes(colleague),'A seller finds a colleague\'s live business (read only)');
  assert((await paletteIds(admin,`${marker} ajeno colon`)).includes(colleague),'Admins find every business');
  for(const [q,expected] of [['cana',plain],['caña',enye]] as const)assert.deepEqual(await paletteIds(seller,`${marker} ${q}`),[expected],`Ctrl+K ñ ≠ n (${q})`);
- assert.deepEqual(await paletteIds(seller,'H'+phone),[phone],'Code H{id}');assert.deepEqual(await paletteIds(seller,String(phone)),[phone],'Bare id');
+ assert.deepEqual(await paletteIds(seller,'H'+phone),[phone],'Code H{id}');// A bare number also matches phones that contain those digits (sellers search every live business since 19/12/2026), so only require the business itself.
+ assert((await paletteIds(seller,String(phone))).includes(phone),'Bare id');
  assert.deepEqual(await paletteIds(other,'H'+phone),[phone],'A code finds another seller\'s live business');
  assert.deepEqual(await paletteIds(seller,'3447 15-123456'),[phone],'Ctrl+K phone');
  assert.deepEqual(await paletteIds(seller,`@${marker}_ig`),[phone],'Ctrl+K Instagram');
