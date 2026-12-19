@@ -611,3 +611,12 @@ Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-w
 - Un `payment.credited` nuevo reinicia los intentos de los `payment.released`, `payment.refunded` y `payment.chargeback_reversed` pendientes de su sujeto con ese `creditId`, aunque se hubieran rendido. Para dejar un evento sin aplicar a propósito, el camino es «saltear», no dejarlo vencido.
 - Propietario: opción 1, 07/12/2026.
 
+
+## Script de WhatsApp 2.2.0: pantallas chicas y registro automático claro — 19/12/2026
+
+- **Tablet y pantallas bajas.** Con alto menor a 820 px el panel sube (top 8 px) y compacta paddings; con el launcher flotante conserva el margen inferior para no taparlo, y con el riel lo baja. Bajo 1100 px de ancho el panel crece hasta 440 px. Con puntero táctil (`pointer: coarse`) botones y filas miden al menos 44 px.
+- **Modelos y material** viven en una lista con scroll propio (`.tpl-list`, `.mat-list`, mínimo ~200 px) para que el scroll del panel no sea lo único que se ve. En táctil no se usa el popover de hover: al tocar un modelo se prepara y su vista previa se desplaza a la vista.
+- **Registro automático visible.** Un aviso en la ficha dice si está activo (verde, «N registrados hoy», «Ver», «Ver en la Bandeja» a `/inbox?account=<id>`) o la causa exacta si no: varios negocios, sin negocio, apagado por el vendedor (botón «Activar»), apagado por un admin, No contactar o restricción, archivado, sin permiso del responsable, u otra causa. La causa sale del `reason` del servidor más los indicadores del negocio que ya trae el contexto; no cambió el contrato del servidor ni las reglas de elegibilidad. Tras aceptarse un lote se muestra seis segundos «Se registraron N mensajes en el CRM».
+- Versión del script 2.2.0; el mínimo exigido sigue en 2.0.0.
+- **WhatsApp Web directo cuando el script está instalado.** Si la página del CRM detecta el script (`data-hospeda-userscript`), «Enviar» abre `https://web.whatsapp.com/send?phone=…&text=…` en lugar de `wa.me` (`src/helpers/whatsappWebUrl.ts`). Motivo: en una tablet Android `wa.me` lo toma la app de WhatsApp y saca al vendedor del navegador; en la computadora se saltea la página intermedia. Sin script (un celular) sigue `wa.me` para abrir la app. En la tablet además hay que activar «Sitio de escritorio» para `web.whatsapp.com` y desactivar «Abrir vínculos compatibles» de la app de WhatsApp.
+- Nota: «Verificado» es una marca (`verified_at`), no un estado; no saca a un negocio de Nuevo. Por eso no se agregó un botón «Marcar como revisado» en el script.
