@@ -1428,7 +1428,8 @@
         "example": [],
         "notes": [
           "Registrar mensajes guarda lo que se escribió. Para dejar qué pasó (le interesa, no le interesa, vendió), usá «Registrar comunicación».",
-          "Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal»."
+          "Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal».",
+          "Si el chat no se registra solo, el panel lo dice con un aviso amarillo y la causa (negocio sin responsable tuyo, No contactar, varios negocios, apagado por vos o por un admin). Cuando está activo, «Ver en la Bandeja» abre las conversaciones de ese negocio en el CRM."
         ],
         "url": "/userscript",
         "linkLabel": "Script de WhatsApp",
@@ -1442,6 +1443,7 @@
           "Script de WhatsApp",
           "Registrar solo los chats seguros",
           "Registro automático activo",
+          "Ver en la Bandeja",
           "Registrados solos",
           "Deshacer",
           "Era de otro negocio",
