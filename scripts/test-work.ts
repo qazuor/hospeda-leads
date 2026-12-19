@@ -217,6 +217,24 @@ try{
  assert.equal(dncResult.code,'DO_NOT_CONTACT_READ_ONLY');
  await write(admin,{action:'task_status',id:String(dncTask.id),status:'cancelled'});
 
+ // «Nota (opcional)»: a business task saves one real note in the same transaction; a replay never repeats it; a general task keeps it as description.
+ // A fresh business keeps the counts above untouched.
+ const noted=await makeAccount({assignedUserEmail:seller.email});
+ const notesOf=async(accountId:string)=>db.selectFrom('crmAccountNotes').select(['authorEmail','body']).where('accountId','=',accountId).where('deletedAt','is',null).orderBy('id').execute();
+ await write(seller,{action:'task_save',title:'Nota larga',accountId:noted,dueDate:today,note:'x'.repeat(4001),requestKey:key()},400);
+ await write(seller,{action:'task_save',title:'Nota en general',general:true,dueDate:today,note:'no',requestKey:key()},400);
+ await write(seller,{action:'task_save',title:'Nota en ajena',accountId:foreign,dueDate:today,note:'no',requestKey:key()},403);
+ assert.deepEqual(await notesOf(noted),[],'Rejected notes leave nothing behind');
+ const noteKey=key();
+ const withNote=await write(seller,{action:'task_save',title:'Con nota',accountId:noted,dueDate:today,note:'  Pidió precios  ',requestKey:noteKey});
+ assert.deepEqual(await notesOf(noted),[{authorEmail:seller.email,body:'Pidió precios'}]);
+ assert.deepEqual(await write(seller,{action:'task_save',title:'Con nota',accountId:noted,dueDate:today,note:'  Pidió precios  ',requestKey:noteKey}),{id:withNote.id,ids:[withNote.id],batchId:null});
+ assert.equal((await notesOf(noted)).length,1,'A replayed requestKey does not repeat the note');
+ await write(seller,{action:'task_save',title:'Nota vacía',accountId:noted,dueDate:today,note:'   ',requestKey:key()});
+ assert.equal((await notesOf(noted)).length,1,'An empty note creates nothing');
+ const generalWithText=await write(seller,{action:'task_save',title:'General con detalle',general:true,dueDate:today,description:'Detalle',requestKey:key()});
+ assert.equal((await db.selectFrom('crmTasks').select('description').where('id','=',generalWithText.id).executeTakeFirstOrThrow()).description,'Detalle');
+
  // Removed actions answer 400; types are admin-only and «Seguimiento» stays active.
  for(const action of ['activity_save','activity_delete','task_reschedule','followup_settings'])await write(seller,{action,id:ownTask.id},400);
  await write(seller,{action:'type_save',id:'demo',name:'Demo',agenda:false,active:true},403);

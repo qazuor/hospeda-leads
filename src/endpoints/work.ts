@@ -4,9 +4,10 @@ import {db} from '../helpers/db';
 import type {CrmAccounts,CrmTasks,DB} from '../helpers/schema';
 import {getServerUserSession} from '../helpers/getServerUserSession';
 import {parseBody} from '../helpers/parseBody';
-import {CrmForbidden,assertAccountReadable,assertAccountWritable,assertBusinessVisible,lockAccounts} from '../helpers/crmPermissions';
+import {CrmForbidden,assertAccountNoteWritable,assertAccountReadable,assertAccountWritable,assertBusinessVisible,lockAccounts} from '../helpers/crmPermissions';
 import {DO_NOT_CONTACT_READ_ONLY} from '../helpers/doNotContactPermission';
 import {BUSINESS_TASK_ALL_SELLERS_MESSAGE,BUSINESS_TASK_ASSIGNEE_MESSAGE,businessTaskAssignees} from '../helpers/businessPermissions';
+import {insertBusinessNote} from '../helpers/businessNotes';
 import {setWorkActor} from '../helpers/workAudit';
 import {assertActiveAssignee} from '../helpers/activeAssignee';
 import {calendarDay,localDay} from '../helpers/workDates';
@@ -205,6 +206,8 @@ async function createTasks(trx:Trx,user:Actor,input:Extract<WorkMutation,{action
   if(origin==='admin')await createNotice(trx,{userEmail:assignee,kind:'task_assigned',accountId:input.accountId??null,link:'/tasks',
    title:`Tenés una tarea nueva del admin: ${input.title}`,body:account?`${account.nombre} · ${businessCode(account.id)} · para el ${formatTaskDay({day:input.dueDate})}`:`Tarea general · para el ${formatTaskDay({day:input.dueDate})}`});
  }
+ // «Nota (opcional)»: one real business note for the whole batch, in the same transaction (a replay returned above, so it never repeats).
+ if(account&&input.note){assertAccountNoteWritable(user,account);await insertBusinessNote(trx,{accountId:String(account.id),authorEmail:user.email,body:input.note});}
  return {id:ids[0]!,ids,batchId};
 }
 
