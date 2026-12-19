@@ -61,6 +61,46 @@ describe('MyBusinessesBasic (desktop)', () => {
     fireEvent.change(screen.getByLabelText('Responsable'), { target: { value: 'mine' } });
     await waitFor(() => expect(screen.getByLabelText('url').textContent).toBe(''));
   });
+  it('starts a seller on «Mis negocios» first in the row and «Todos» switches «Responsable» to everyone', async () => {
+    setup();
+    await screen.findByText('Hostería Río');
+    const row = screen.getByRole('group', { name: 'Filtrar por' });
+    expect(within(row).getAllByRole('button')[0]!.textContent).toMatch(/^Mis negocios/);
+    expect(within(row).getByRole('button', { name: /Mis negocios/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(api.list.mock.calls[0]![0]).toMatchObject({ chip: 'all' });
+    fireEvent.click(within(row).getByRole('button', { name: /^Todos/ }));
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ chip: 'all', responsible: 'all' }), expect.anything()));
+    expect((screen.getByLabelText('Responsable') as HTMLSelectElement).value).toBe('all');
+    expect(screen.getByLabelText('url').textContent).toBe('?chip=all&responsible=all');
+    fireEvent.click(within(row).getByRole('button', { name: /Te respondieron/ }));
+    await waitFor(() => expect((screen.getByLabelText('Responsable') as HTMLSelectElement).value).toBe('mine'));
+    expect(screen.getByLabelText('url').textContent).toBe('?chip=replied');
+    expect(api.list.mock.calls.at(-1)?.[0].responsible).toBeUndefined();
+  });
+  it('respects a manual «Responsable» change until the next chip tap', async () => {
+    setup({ entry: '/accounts?chip=replied' });
+    await screen.findByText('Hostería Río');
+    fireEvent.change(screen.getByLabelText('Responsable'), { target: { value: 'none' } });
+    await waitFor(() => expect(screen.getByLabelText('url').textContent).toBe('?chip=replied&responsible=none'));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Filtrar por' })).getByRole('button', { name: /Nunca contactados/ }));
+    await waitFor(() => expect(screen.getByLabelText('url').textContent).toBe('?chip=never'));
+  });
+  it('shows Limpiar on «Todos» and returns the seller to «Mis negocios»', async () => {
+    setup({ entry: '/accounts?chip=all&responsible=all' });
+    await screen.findByText('Hostería Río');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
+    await waitFor(() => expect(screen.getByLabelText('url').textContent).toBe(''));
+  });
+  it('keeps admins without the «Mis negocios» chip and on «Todos»', async () => {
+    setup({ admin: true });
+    await screen.findByText('Hostería Río');
+    const row = screen.getByRole('group', { name: 'Filtrar por' });
+    expect(within(row).queryByRole('button', { name: /Mis negocios/ })).toBeNull();
+    expect(within(row).getAllByRole('button')[0]!.textContent).toMatch(/^Todos/);
+    fireEvent.click(within(row).getByRole('button', { name: /Te respondieron/ }));
+    await waitFor(() => expect(screen.getByLabelText('url').textContent).toBe('?chip=replied'));
+    expect((screen.getByLabelText('Responsable') as HTMLSelectElement).value).toBe('all');
+  });
   it('keeps «Ordenar por» apart from the chips and writes both to the URL', async () => {
     setup();
     await screen.findByText('Hostería Río');
@@ -122,6 +162,15 @@ describe('MyBusinessesBasic (desktop)', () => {
 });
 
 describe('MyBusinessesBasic (phone)', () => {
+  it('puts «Mis negocios» and «Todos» first in the seller row', async () => {
+    api.mobile.value = true;
+    setup();
+    await screen.findByText('Hostería Río');
+    const names = screen.getAllByRole('button').map(button => button.textContent ?? '');
+    const mine = names.findIndex(name => /^Mis negocios/.test(name)), all = names.findIndex(name => /^Todos/.test(name));
+    expect(mine).toBeGreaterThan(-1);
+    expect(all).toBe(mine + 1);
+  });
   it('lists cards and applies filters and sort from the sheet only on «Ver N negocios»', async () => {
     api.mobile.value = true;
     setup();
