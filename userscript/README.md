@@ -1,5 +1,9 @@
 # Hospeda CRM para WhatsApp Web e Instagram
 
+## Novedades 2.2.1
+
+- Sin avisos de «solo en Nuevo»: el registro automático también funciona en negocios Nuevos y todos los propósitos están disponibles en cualquier estado.
+
 ## Novedades 2.2.0
 
 - Pantallas chicas y tablets: el panel aprovecha el alto disponible, la lista de modelos y de material tiene su propio scroll y, con pantalla táctil, los botones y filas son más grandes. Al tocar un modelo se ve su vista previa (sin depender del cursor).
