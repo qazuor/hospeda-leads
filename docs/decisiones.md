@@ -1,5 +1,16 @@
 # Decisiones estables del CRM
 
+## Vendedores leen todos los negocios, escriben solo los suyos — 19/12/2026 (propietario)
+
+Reemplaza la matriz «Ver ficha» de la spec 111 para los negocios ajenos vivos.
+
+- **Listas.** Un vendedor lista todos los negocios vivos (no eliminados, no fusionados, no archivados), en el modo básico y en el avanzado, como un admin. El modo básico arranca en «Mis negocios» y su selector «Responsable» ofrece «Mis negocios», «Todos» y «Sin responsable»; el avanzado ofrece las vistas «Todos», «Mis negocios» y «Sin responsable» y el filtro «Responsable». Se quitó la condición «Responsable: vos (fijo)» y el subtítulo es el conteo simple. Exportar, Papelera y reasignación masiva siguen siendo solo de admin.
+- **Ficha en solo lectura.** `assertBusinessVisible` deja pasar a un vendedor en un negocio vivo, no archivado y no fusionado de otra persona (de otro vendedor, sin responsable, del admin o «No contactar»). Datos, personas, notas, historia, conversaciones y tareas se leen. Archivado de otro vendedor sigue siendo 403 con `requestKind: 'assign'`; el archivado propio y el eliminado no cambian.
+- **Escrituras sin cambios.** Siguen cerradas en el servidor (`assertAccountWritable`, `canModifyBusiness`, notas, datos de contacto). La lista marca `canModify=false` en las filas ajenas y la ficha devuelve `canModify=false` y un bloque `access` (`readOnly`, `unassigned`, `requestKind`, `responsibleIsAdmin`, `handedOverByMe`, `requestPending`).
+- **«Reclamar este negocio».** La ficha ajena muestra un aviso («A cargo de otro vendedor», «Sin responsable» o «A cargo del admin», nunca un nombre) con el botón que manda el pedido existente (`transfer` o `assign`, un admin decide). Con un pedido pendiente muestra ese estado; en «No contactar» no hay botón. Sin acciones de contacto ni de registro en la ficha ni en las filas ajenas.
+- **Opción A (propietario, mismo día): el vendedor ve quién es el responsable de cualquier negocio.** La ficha devuelve el `assignedUserEmail` y el `responsibleName` reales del responsable (vendedor o admin) y el aviso dice «A cargo de <nombre>»; las listas ya lo mostraban. Reemplaza, solo para el responsable del negocio, la regla B-1 de la spec 111 de no nombrar a otros vendedores. Motivo: el propietario eligió utilidad, y el vendedor ya lee notas y conversaciones del negocio.
+- **Privacidad que se mantiene (N14, B-1).** Un vendedor no recibe el nombre ni el email de quien tiene una tarea ajena, ni de quien marcó una venta o avisó que no existe, ni `referredOriginalOwnerEmail`, `verifiedByEmail` o `deletedByEmail` ajenos. La Historia sigue sin nombrar admins. Las columnas de próximo paso y «Te respondió» cuentan solo lo propio.
+
 ## Spec 115 — avisos como notificación del sistema y por mail — 08/12/2026
 
 Detalle en `docs/crm-roadmap/115-avisos-push-y-mail.md`.
