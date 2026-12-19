@@ -85,7 +85,7 @@ try{
  assert.equal(ficha.canModify,true);assert.deepEqual(ficha.users,[],'sellers do not get the user list');
  assert.equal(ficha.pendingSale,null);assert.equal(ficha.contacts.length,1);
  assert.ok(!('opportunities' in ficha)&&!('stages' in ficha),'no management payload');
- expectStatus(await open(other,created.id),403,'another seller cannot open it');
+ {const foreign=expectStatus(await open(other,created.id),200,'another seller reads it');assert.equal(foreign.canModify,false,'read-only for another seller');assert.equal(foreign.access?.readOnly,true);assert.equal(foreign.access?.requestKind,'transfer');}
  assert.ok(expectStatus(await open(admin,created.id),200,'admin detail').users.length>0);
 
  // --- Datos: owner edits, only the admin changes the responsible (tasks follow, business_assigned notice) ---
