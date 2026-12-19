@@ -643,3 +643,12 @@ Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
 - Registro automático: sigue prendido por defecto para todos. Apagado, el panel lo dice en rojo («Registro automático APAGADO») con un botón grande «Prender»; si lo apagó un admin, sin botón.
 - Un negocio que no es del vendedor no frena el registro automático: alcanza con poder verlo (mismas reglas de «No contactar», restricción, archivado y fusionado). Una respuesta registrada por cualquier vendedor pasa Nuevo a Contactado, y el responsable del negocio recibe igual el aviso «Un negocio te responde». Un mensaje enviado en un negocio ajeno se registra solo en modo automático; el registro manual de enviados sigue pidiendo poder modificar el negocio.
 - Propietario: 19/12/2026.
+
+## Mis negocios básico: filtro «Mis negocios» y «Todos» sincronizados con «Responsable» — 19/12/2026
+
+- Problema: la vendedora tocaba «Todos» y seguía viendo solo sus negocios porque «Responsable» quedaba en «Mis negocios».
+- Vendedores: el filtro rápido «Mis negocios» va primero y es el predeterminado (URL limpia; una URL vieja sin `chip` cae ahí). Es un valor solo del cliente: al servidor le llega como `all` con «Responsable» propio, así que el servidor no cambia.
+- Tocar «Todos» pone «Responsable» en «Todos». Tocar cualquier otro filtro rápido (o «Mis negocios», o «Limpiar») lo devuelve a «Mis negocios». Si después cambia «Responsable» a mano, se respeta hasta el próximo toque de un filtro rápido.
+- Contadores: «Mis negocios» y «Todos» muestran su número solo cuando «Responsable» coincide, porque los contadores del servidor son del alcance actual. «Todos» vacío dice «No hay negocios para mostrar.».
+- Administradores: sin cambios (sin chip «Mis negocios», «Todos» por defecto, «Responsable» independiente).
+- Propietario: 19/12/2026.

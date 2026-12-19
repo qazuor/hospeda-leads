@@ -113,8 +113,8 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Cuándo usarlo:** Cuando querés ver tus negocios y elegir a quién contactar.
 
-1. Abrí «Mis negocios». Empezás viendo tus negocios. Para ver los de todos o los que no tienen responsable, cambiá «Responsable» (en el modo básico) o elegí la vista «Todos» o «Sin responsable» (en el modo avanzado).
-2. Arriba están los filtros rápidos: «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Ya contactados», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.
+1. Abrí «Mis negocios». Empezás viendo tus negocios. Para ver los de todos, tocá el filtro rápido «Todos» (en el modo básico cambia solo «Responsable» a «Todos»; si tocás cualquier otro filtro rápido, vuelve a «Mis negocios»). Para ver los que no tienen responsable, cambiá «Responsable». En el modo avanzado elegí la vista «Todos» o «Sin responsable».
+2. Arriba están los filtros rápidos: «Mis negocios», «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Ya contactados», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.
 3. Buscá por nombre, código, teléfono o calle. También podés elegir «Ciudad» y «Rubro».
 4. Con «Ordenar por» elegís el orden. «Lo urgente primero» pone arriba a los que te respondieron, después las tareas vencidas y las de hoy.
 5. Cada fila muestra el estado, el «Último contacto» y el «Próximo paso». Con los íconos de «Contactar» le escribís o lo llamás, y con «Nota» guardás algo para recordar.
