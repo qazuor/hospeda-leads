@@ -75,7 +75,7 @@ async function list(user:Actor,input:ReturnType<typeof workQuery.parse>):Promise
  if(input.filter==='general')filtered=filtered.where('t.accountId','is',null);
  if(input.filter==='with_business')filtered=filtered.where('t.accountId','is not',null);
  const select=filtered.leftJoin('users as u','u.email','t.assignedUserEmail').selectAll('t').select(['a.nombre as accountName','a.ciudad as city','a.noAnswerStreak','u.displayName as assigneeName','u.role as assigneeRole',
-  sql<boolean>`(a.id IS NOT NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL AND (${user.role==='admin'} OR a.assigned_user_email=${user.email}))`.as('canOpenAccount'),
+  sql<boolean>`(a.id IS NOT NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL AND (${user.role==='admin'} OR a.assigned_user_email=${user.email} OR a.archived_at IS NULL))`.as('canOpenAccount'),
   sql<string>`(t.created_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date::text`.as('createdDay'),
   sql<string>`(SELECT count(*) FROM crm_task_postponements p WHERE p.task_id=t.id)`.as('postponedCount')]);
  let rows,total=0,page=input.page,pageSize=LIST_PAGE_SIZE,extra:Partial<WorkData>={};
