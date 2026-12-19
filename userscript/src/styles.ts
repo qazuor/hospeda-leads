@@ -79,6 +79,35 @@ a{color:var(--hc-primary-ink)}
 .selectall{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;font-size:13px}
 .selectall label{display:flex;align-items:center;gap:8px}
 .selectall input{width:16px;height:16px;accent-color:var(--hc-primary)}
+.note.ok{background:color-mix(in srgb,var(--hc-ok) 16%,var(--hc-bg));color:var(--hc-text);border:1px solid color-mix(in srgb,var(--hc-ok) 40%,var(--hc-border))}
+.note.auto{display:flex;flex-direction:column;gap:8px}
+.note.auto .actions{flex-wrap:wrap}
+.tpl-list,.mat-list{flex:none;display:flex;flex-direction:column;gap:6px;max-height:max(200px,38vh);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.tpl-list .row{min-height:44px;align-items:center}
+/* Short screens (a tablet in landscape): use the height WhatsApp's header leaves and trim paddings. With the launcher floating (no rail) the panel keeps clear of it. */
+@media (max-height:820px){
+.panel{top:8px;bottom:144px}
+.launcher.rail ~ .panel{bottom:72px}
+.body{padding:10px;gap:8px}
+.footer{padding:8px 12px;gap:8px}
+.bar{padding:6px 10px 6px 12px}
+.section + .section{padding-top:8px}
+.tpl-list,.mat-list{max-height:max(176px,34vh)}
+}
+@media (max-width:1100px){
+.panel{width:min(440px,calc(100vw - 24px));right:12px}
+}
+/* Touch: big targets, and the tapped model shows its preview instead of the hover popover. */
+@media (pointer:coarse){
+.btn{min-height:44px}
+.btn.small{height:auto;min-height:44px}
+.icon{width:44px;height:44px}
+.row{min-height:48px;align-items:center;padding:10px 12px}
+.row input{width:22px;height:22px;margin-top:0}
+.field input,select{height:44px;font-size:16px}
+.toggle input,.selectall input{width:22px;height:22px}
+.popover{display:none}
+}
 .footer{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-top:1px solid var(--hc-border)}
 .note.update{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .note.update .btn{flex:none;color:inherit;border-color:currentColor}
