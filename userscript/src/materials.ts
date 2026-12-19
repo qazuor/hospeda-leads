@@ -26,7 +26,7 @@ export const emptyMaterialListing = (): MaterialListing => ({ search: "", materi
 export function materialPicker(options: { listing: MaterialListing; refresh: boolean; busy: boolean; added: readonly string[]; search: (term: string) => Promise<MaterialsResponse>; onListing: (listing: MaterialListing) => void; onAdd: (material: ScriptMaterial) => void; onClose: () => void; doc?: Document; trusted?: (event: Event) => boolean; heading?: string; closeLabel?: string }): HTMLElement {
   const doc = options.doc ?? document, trusted = options.trusted ?? (() => true);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => { const node = doc.createElement(tag); if (className) node.className = className; if (text) node.textContent = text; return node; };
-  const section = el("div", "section"), field = el("label", "field", "Buscar material"), input = el("input"), status = el("div"), list = el("div", "section");
+  const section = el("div", "section"), field = el("label", "field", "Buscar material"), input = el("input"), status = el("div"), list = el("div", "section mat-list");
   section.append(el("h3", undefined, options.heading ?? "AGREGAR MATERIAL"));
   input.type = "search"; input.value = options.listing.search; input.disabled = options.busy; input.placeholder = "Título o descripción";
   let listing = options.listing, sequence = 0, timer: ReturnType<typeof setTimeout> | undefined, expandedOther = false;

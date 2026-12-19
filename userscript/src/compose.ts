@@ -37,6 +37,9 @@ async function closePasted(base: string, item: Pasted): Promise<void> {
   catch (cause) { if (!(cause instanceof ApiError && cause.status === 409)) throw cause; }
 }
 
+/** Touch screens have no hover: the raw-model popover is skipped and the prepared preview is the way to read a model. */
+export const isCoarsePointer = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] { const node = document.createElement(tag); if (className) node.className = className; if (text) node.textContent = text; return node; }
 function button(text: string, className: string, onClick: () => void, disabled = false): HTMLButtonElement { const node = el("button", className, text); node.type = "button"; node.disabled = disabled; node.addEventListener("click", onClick); return node; }
 const token = () => GM_getValue<string>(TOKEN_KEY, "");
@@ -76,6 +79,7 @@ function templatePopover(row: HTMLElement, template: { name: string; body: strin
  * in the chat and sends it. Every draft is a contact of the business with a purpose (spec 111 contract v2).
  */
 export function openCompose(card: HTMLElement, options: UiOptions, match: Match, back: () => void, header: (title: string) => HTMLElement, mode: ComposeMode = "template"): void {
+  let revealPreview = false;
   const base = options.crmBase || "", state: State = { mode, templateId: "", contactId: null, purpose: null, otherPurpose: "", busy: false, prepared: null, error: "", dispatched: false, done: null, pasteFailed: false, confirmReplace: false, picker: mode === "material", listing: emptyMaterialListing(), refreshMaterials: mode === "material", added: [], inDraft: [], removeFailed: null, chosen: false,progress:null,cancelDownload:null,attachmentReady:false,blockedPreview:false,downloadFailed:false };
   let data: TemplatesResponse | null = null;
   const head = header, title = mode === "material" ? "Enviar material" : "Mandar un mensaje";
@@ -128,17 +132,17 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
         select.addEventListener("change", () => choose({ ...state, templateId: select.value }));
         field.append(select); body.append(field);
       } else {
-        const section = el("div", "section"); section.append(el("h3", undefined, "MODELOS"));
-        if (!templates.length) section.append(el("p", "muted", "No hay modelos de WhatsApp para este propósito."));
+        const section = el("div", "section"), list = el("div", "tpl-list"); section.append(el("h3", undefined, "MODELOS"), list);
+        if (!templates.length) list.append(el("p", "muted", "No hay modelos de WhatsApp para este propósito."));
         for (const template of templates) {
           const row = el("label", "row"), radio = el("input"), content = el("span", "content");
           radio.type = "radio"; radio.name = "hospeda-template"; radio.checked = template.id === state.templateId; radio.disabled = state.busy;
-          radio.addEventListener("change", () => choose({ ...state, templateId: template.id }));
+          radio.addEventListener("change", () => { revealPreview = true; choose({ ...state, templateId: template.id }); });
           content.append(el("strong", undefined, template.name)); if (template.recommended) content.append(el("span", "muted", "Recomendado"));
-          row.append(radio, content); section.append(row);
+          row.append(radio, content); list.append(row);
           let pop: HTMLElement | null = null;
           const hide = () => { pop?.remove(); pop = null; };
-          if (template.body) { row.addEventListener("mouseenter", () => { hide(); pop = templatePopover(row, template); card.after(pop); }); row.addEventListener("mouseleave", hide); radio.addEventListener("change", hide); }
+          if (template.body && !isCoarsePointer()) { row.addEventListener("mouseenter", () => { hide(); pop = templatePopover(row, template); card.after(pop); }); row.addEventListener("mouseleave", hide); radio.addEventListener("change", hide); }
         }
         body.append(section);
       }
@@ -154,7 +158,7 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
       const held = state.prepared.materials ?? [];
       if (held.length) body.append(heldMaterialsList({ materials: held, busy: state.busy || state.dispatched, failed: state.removeFailed, onRemove: materialId => void removeFromDraft(materialId) }));
       const plan=attachPlan(held,state.prepared.body);
-      const section = el("div", "section"); section.append(el("h3", undefined, "VISTA PREVIA"), el("span", "muted", `Para ${state.prepared.recipientName || "el negocio"} · ${state.prepared.recipient}`), previewText(state.prepared.body, state.prepared.unresolved));
+      const section = el("div", "section preview"); section.append(el("h3", undefined, "VISTA PREVIA"), el("span", "muted", `Para ${state.prepared.recipientName || "el negocio"} · ${state.prepared.recipient}`), previewText(state.prepared.body, state.prepared.unresolved));
       if(plan.notice)section.append(el("p","note info",plan.notice));
       if (state.prepared.unresolved.length) section.append(el("p", "note warn", `Falta ${state.prepared.unresolved.join(", ")}. Completalo en el CRM o elegí otra persona.`));
       for (const warning of state.prepared.materialWarnings ?? []) section.append(el("p", "note warn", warning));
@@ -187,6 +191,8 @@ export function openCompose(card: HTMLElement, options: UiOptions, match: Match,
     else if(state.downloadFailed)actions.append(button("Reintentar","btn primary",()=>void paste(),state.busy),button("Pegar solo con el enlace","btn",()=>void paste(false,true),state.busy));
     else actions.append(button(state.busy ? "Adjuntando en WhatsApp…" : "Pegar en el chat", "btn primary", () => void paste(), state.busy || !ready), button("Copiar", "btn", () => void copy(), state.busy || !ready),...(state.cancelDownload?[button("Cancelar","btn",()=>state.cancelDownload?.(),false)]:[]));
     footer.append(actions); card.replaceChildren(head(title), body, footer);
+    // A tapped model: bring its preview into view so nobody has to hunt for it (the hover popover does not exist on touch).
+    if (revealPreview && state.prepared) { revealPreview = false; body.querySelector<HTMLElement>(".preview")?.scrollIntoView?.({ block: "nearest" }); }
   }
 
   /** A new model, person or purpose is a new draft: it has not been opened in WhatsApp yet. The chosen materials follow it (D2). */
