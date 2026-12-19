@@ -22,7 +22,7 @@ export type AutoRegisterEligibility={enabled:boolean;reason?:'global_disabled'|'
 export function autoRegisterReason(input:{global:boolean;preference:boolean;accountExists:boolean;status:string|null;doNotContact:boolean;restricted:boolean;archived:boolean;merged:boolean;writeAccess:boolean}){
  if(!input.global)return 'global_disabled' as const;
  if(!input.preference)return 'auto_disabled' as const;
- if(!input.accountExists||input.status==='new'||input.doNotContact||input.restricted||input.archived||input.merged||!input.writeAccess)return 'not_eligible' as const;
+ if(!input.accountExists||input.doNotContact||input.restricted||input.archived||input.merged||!input.writeAccess)return 'not_eligible' as const;
  return null;
 }
 
