@@ -652,3 +652,11 @@ Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
 - Contadores: «Mis negocios» y «Todos» muestran su número solo cuando «Responsable» coincide, porque los contadores del servidor son del alcance actual. «Todos» vacío dice «No hay negocios para mostrar.».
 - Administradores: sin cambios (sin chip «Mis negocios», «Todos» por defecto, «Responsable» independiente).
 - Propietario: 19/12/2026.
+
+## Redistribuir negocios: el admin elige qué vendedores participan — 19/12/2026
+
+- Problema: la redistribución repartía entre todos los usuarios vendedores y no se podía dejar afuera a nadie (un usuario de pruebas recibió 487 negocios).
+- La vista previa lista los vendedores candidatos (los mismos de antes) con casillas, todas marcadas por defecto. Al cambiar la selección se recalcula la vista previa; con ninguno marcado no se calcula ni se puede ejecutar. El navegador recuerda a los excluidos (`crm.reassignment.excluded`); un vendedor nuevo entra marcado y los correos guardados que ya no son candidatos se ignoran.
+- Servidor: la vista previa (`?recipients=a,b`) y la ejecución (`recipients`) reciben los correos elegidos (lista de emails, 1 a 200). Todos tienen que ser candidatos, si no responde 400. Sin selección se reparte entre todos, como antes. La huella incluye a los receptores, así que ejecutar con una selección distinta a la de la vista previa falla por datos cambiados.
+- Los negocios en Nuevo de un excluido se reparten entre los elegidos; los de otros estados no se tocan. Un grupo vinculado anclado a un excluido queda como está (se trata como conflicto: no se mueve).
+- Propietario: 19/12/2026.
