@@ -63,7 +63,8 @@ describe('MessageComposer · final view first (spec 96 §2.4–2.6)',()=>{
   expect(open).toHaveBeenCalledWith('about:blank','_blank');expect(tab.opener).toBeNull();
   await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toEqual({action:'dispatch',id:message().id,revision:4,confirm:true}));
   resolve({message:message({status:'whatsapp_opened'}),url:'https://wa.me/5493442000002?text=Hola'});
-  await waitFor(()=>expect(tab.location.href).toBe('https://wa.me/5493442000002?text=Hola'));
+  // The page has the userscript, so the tab goes straight to WhatsApp Web (owner decision 2026-12-19, Android tablet).
+  await waitFor(()=>expect(tab.location.href).toBe('https://web.whatsapp.com/send?phone=5493442000002&text=Hola'));
  });
  it('closes with a toast once WhatsApp opened',async()=>{
   const tab=popup();vi.spyOn(window,'open').mockReturnValue(tab as unknown as Window);
