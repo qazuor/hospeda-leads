@@ -62,19 +62,31 @@ export function businessAccessCopy({ unassigned, kind, facts }: { unassigned: bo
 /** Request errors with no point in retrying: the business changed or cannot be requested. */
 const TERMINAL_REQUEST_CODES: readonly string[] = ['REQUEST_KIND_CHANGED', 'DO_NOT_CONTACT'];
 
+/** The request errors a seller can recover from by reading them: the state codes (`REQUEST_PENDING`, `ALREADY_OWNED`) and the terminal ones. */
+export function businessRequestOutcome({ error }: { error: unknown }): { stateCode: string | null; terminal: boolean } {
+  const errorCode = error instanceof CrmApiError ? error.code : undefined;
+  return { stateCode: errorCode && REQUEST_STATE_CODES.includes(errorCode) ? errorCode : null, terminal: !!errorCode && TERMINAL_REQUEST_CODES.includes(errorCode) };
+}
+
+/**
+ * The request a seller sends for a business that is not hers (`transfer` or `assign`), shared by the no-access screen and the read-only
+ * banner of the record: one `requestKey` per screen (a retry never duplicates it), loading state and a blocked double submit.
+ */
+export function useBusinessRequest({ accountId, kind }: { accountId: string; kind: Exclude<BusinessRequestKind, null> }) {
+  const [requestKey] = React.useState(() => crypto.randomUUID());
+  const request = useGuardedMutation({ mutationFn: () => saveBusinessRequest({ action: 'create', accountId, kind, requestKey }), onSuccess: () => crmSuccess('Pedido enviado', undefined, 'Un admin decide. Te avisamos en Inicio cuando responda.') });
+  return { request, ...businessRequestOutcome({ error: request.error }) };
+}
+
 /**
  * Smoke 2: a seller who opens a business she cannot see reads why and asks for it with the existing request flow: «Sin responsable» →
  * «Pedir que me lo asignen», another seller's (never named) → «Pedir que me lo pasen». One `requestKey` per screen; an admin decides.
  */
 export function BusinessAccessRequest({ accountId, code, requestKind, facts = { responsibleIsAdmin: false, handedOverByMe: false, requestPending: false } }: { accountId: string; code: BusinessAccessCode; requestKind?: BusinessRequestKind; facts?: BusinessAccessFacts }) {
-  const [requestKey] = React.useState(() => crypto.randomUUID());
   const unassigned = code === 'BUSINESS_UNASSIGNED';
   // The server's expected kind wins (an archived business of another seller is `assign`); older servers: by code.
   const kind: BusinessRequestKind = requestKind === undefined ? (unassigned ? 'assign' : 'transfer') : requestKind;
-  const request = useGuardedMutation({ mutationFn: () => saveBusinessRequest({ action: 'create', accountId, kind: kind ?? 'transfer', requestKey }), onSuccess: () => crmSuccess('Pedido enviado', undefined, 'Un admin decide. Te avisamos en Inicio cuando responda.') });
-  const errorCode = request.error instanceof CrmApiError ? request.error.code : undefined;
-  const stateCode = errorCode && REQUEST_STATE_CODES.includes(errorCode) ? errorCode : null;
-  const terminal = !!errorCode && TERMINAL_REQUEST_CODES.includes(errorCode);
+  const { request, stateCode, terminal } = useBusinessRequest({ accountId, kind: kind ?? 'transfer' });
   const { title, explanation, action } = businessAccessCopy({ unassigned, kind, facts });
   return <div role="alert">
     <p><b>{title}</b></p>

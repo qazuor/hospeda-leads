@@ -35,10 +35,10 @@ describe('myBusinessesView labels', () => {
     expect(CHIP_OPTIONS).toHaveLength(10);
     expect(SORT_OPTIONS[0]).toEqual({ value: 'urgent', label: 'Lo urgente primero' });
   });
-  it('words the subtitle by role', () => {
-    expect(listSubtitle({ admin: false, total: 1234 })).toBe('Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin · 1.234 en total');
-    expect(listSubtitle({ admin: true, total: 1 })).toBe('1 negocio');
-    expect(listSubtitle({ admin: true, total: 3 })).toBe('3 negocios');
+  it('words the subtitle as a plain count', () => {
+    expect(listSubtitle({ total: 1234 })).toBe('1.234 negocios');
+    expect(listSubtitle({ total: 1 })).toBe('1 negocio');
+    expect(listSubtitle({ total: 3 })).toBe('3 negocios');
   });
 });
 

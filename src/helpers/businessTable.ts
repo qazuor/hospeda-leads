@@ -44,9 +44,6 @@ export const businessTableSource=({includeDeleted=false,nextTaskAssignee=null}:{
   where a.merged_into_id is null and a.archived_at is null and (${includeDeleted} or a.deleted_at is null)
 )`;
 
-/** A seller only lists her own businesses (she is the responsible; a handed-over business is the admin's), over the alias `b`. */
-export const ownBusinessSql=({email}:{email:string}):RawBuilder<boolean>=>sql<boolean>`b.assigned_user_email=${email}`;
-
 /**
  * Free search (`q=`) over the alias `b`: business name, email, phones, city, address and origin; Instagram profile; names and phones of
  * its active people; its notes. One id set per table so each trigram index applies (accent-insensitive, ñ ≠ n).

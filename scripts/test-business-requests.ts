@@ -5,6 +5,7 @@ import type {MutationOutput,OutputType} from '../src/endpoints/business_requests
 import {get as reviewQueue,post as review} from '../src/endpoints/admin_review';
 import type {OutputType as ReviewOutput} from '../src/endpoints/admin_review.schema';
 import {get as commercialGET,post as commercial} from '../src/endpoints/commercial';
+import type {CommercialDetail} from '../src/endpoints/commercial.schema';
 import {NEW_BUSINESS_NOT_BLOCKED,REQUEST_NOT_APPLICABLE} from '../src/helpers/businessRequests';
 import {handle as duplicatesGET} from '../src/endpoints/leads_duplicates_GET';
 import type {OutputType as DuplicatesOutput} from '../src/endpoints/leads_duplicates_GET.schema';
@@ -99,23 +100,25 @@ try{
    expectStatus(await call(bulk,{user:admin,path:'/_api/leads_bulk',body:{ids:[follower],changes:{assignedUserEmail:holder.email}}}),200,'bulk responsible change in the group');
    assert.equal((await owner(handed)).assignedUserEmail,admin.email,'a bulk change leaves the handed-over member too'); }
 
- // Review of ac1001ca: the record 403 says which request the server expects, and that request succeeds. Archived business of another
- // seller → assign; referred (handed over) with no responsible → assign; No contactar → no request at all.
+ // Review of ac1001ca, updated by the owner decision of 2026-12-19: a seller READS every live business (200 with `access`, read only), so the
+ // request the server expects travels in `access.requestKind` instead of a 403; archived businesses of another seller still answer 403.
+ // Archived business of another seller → 403 assign; referred (handed over) with no responsible → assign; No contactar → no request at all.
+ const openReadOnly=async(user:TestUser,accountId:string)=>{const body=expectStatus(await call<CommercialDetail&ApiError>(commercialGET,{user,path:'/_api/commercial',query:{accountId}}),200,'foreign live business is readable');assert.equal(body.canModify,false,'read only');assert.equal(body.access?.readOnly,true);return body;};
  const openRecord=async(user:TestUser,accountId:string)=>expectStatus(await call<{code?:string;requestKind?:string|null}&ApiError>(commercialGET,{user,path:'/_api/commercial',query:{accountId}}),403,'record 403');
  const archivedOther=await makeAccount({assignedUserEmail:holder.email,archived:true});
  assert.deepEqual(await openRecord(third,archivedOther).then(b=>[b.code,b.requestKind]),['BUSINESS_OTHER_SELLER','assign']);
  expectStatus(await request(third,{action:'create',accountId:archivedOther,kind:'assign',requestKey:randomUUID()}),200,'archived request with the expected kind');
  const referredNobody=await makeAccount({});
  await sql`UPDATE crm_accounts SET referred_to_leandro=true,referral_mode='handover',referred_original_owner_email=${holder.email} WHERE id=${referredNobody}`.execute(db);
- assert.deepEqual(await openRecord(third,referredNobody).then(b=>[b.code,b.requestKind]),['BUSINESS_UNASSIGNED','assign']);
+ {const body=await openReadOnly(third,referredNobody);assert.deepEqual([body.access?.unassigned,body.access?.requestKind],[true,'assign']);}
  expectStatus(await request(third,{action:'create',accountId:referredNobody,kind:'assign',requestKey:randomUUID()}),200,'referred without responsible');
- assert.deepEqual(await openRecord(third,dnc).then(b=>[b.code,b.requestKind]),['BUSINESS_OTHER_SELLER',null]);
- // A merged business resolves to its merge target: the 403 names the target, and the request goes there (never a 404 on the merged id).
+ assert.equal((await openReadOnly(third,dnc)).access?.requestKind,null,'No contactar can be read but not requested');
+ // A merged business resolves to its merge target: the record opens the target, and the request goes there (never a 404 on the merged id).
  const mergeTarget=await makeAccount({assignedUserEmail:holder.email}),mergedAway=await makeAccount({assignedUserEmail:holder.email});
  await sql`UPDATE crm_accounts SET merged_into_id=${mergeTarget} WHERE id=${mergedAway}`.execute(db);
- const mergedBody=await openRecord(third,mergedAway) as {code?:string;requestKind?:string|null;accountId?:string};
- assert.deepEqual([mergedBody.code,mergedBody.requestKind,mergedBody.accountId],['BUSINESS_OTHER_SELLER','transfer',mergeTarget]);
- expectStatus(await request(third,{action:'create',accountId:mergedBody.accountId,kind:'transfer',requestKey:randomUUID()}),200,'request on the merge target');
+ const mergedBody=await openReadOnly(third,mergedAway);
+ assert.deepEqual([mergedBody.account.id,mergedBody.access?.requestKind,mergedBody.mergedFrom?.id],[mergeTarget,'transfer',mergedAway]);
+ expectStatus(await request(third,{action:'create',accountId:String(mergedBody.account.id),kind:'transfer',requestKey:randomUUID()}),200,'request on the merge target');
  // «Es otro negocio, pedirle al admin» (owner decision 2026-12-02): only when the duplicate check blocks; idempotent; the admin creates it
  // for the seller (responsible, verified, with its person) or answers that it is the same one. The seller never sees the holder's name.
  const word=`Rq${stamp.replace(/[0-9]/g,d=>'abcdefghij'[Number(d)]!)}`;

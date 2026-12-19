@@ -11,11 +11,11 @@ describe('business system views',()=>{
  it('appends built-in views missing from a stored team configuration without reordering it',()=>{const stored=defaultSystemViews().filter(v=>v.id!=='recent').reverse().map(v=>({...v,enabled:v.id!=='today'}));const resolved=resolveSystemViews(stored);expect(resolved.slice(0,-1)).toEqual(stored);expect(resolved.at(-1)).toMatchObject({id:'recent',enabled:true});expect(resolveSystemViews(resolved)).toEqual(resolved);expect(resolveSystemViews(undefined)).toEqual(defaultSystemViews());});
 });
 
-describe('visibleSystemViews (spec 111 smoke N13)',()=>{
- it('hides «Todos» and «Sin responsable» from a seller and renames the retired «Sin próxima acción»',()=>{
+describe('visibleSystemViews (spec 111 smoke N13, opened to sellers 2026-12-19)',()=>{
+ it('shows «Todos» and «Sin responsable» to a seller too and renames the retired «Sin próxima acción»',()=>{
   const stored=defaultSystemViews().map(view=>view.id==='noNext'?{...view,name:'Sin próxima acción'}:view);
   const seller=visibleSystemViews({views:stored,admin:false});
-  expect(seller.map(view=>view.id)).toEqual(['mine','today','overdue','noNext','recent']);
+  expect(seller.map(view=>view.id)).toEqual(['all','mine','today','overdue','unassigned','noNext','recent']);
   expect(seller.find(view=>view.id==='noNext')?.name).toBe('Sin próximo paso');
   expect(visibleSystemViews({views:stored,admin:true}).map(view=>view.id)).toContain('unassigned');
  });

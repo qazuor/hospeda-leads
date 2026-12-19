@@ -32,16 +32,21 @@ const isChip = (value: string | null): value is MyBusinessChip => CHIP_OPTIONS.s
 const isSort = (value: string | null): value is MyBusinessSort => SORT_OPTIONS.some(option => option.value === value);
 const isRubro = (value: string | null): value is Rubro => (RUBRO_OPTIONS as readonly string[]).includes(value ?? '');
 
-/** Reads the basic-mode state from the URL; unknown values fall back to the defaults (Todos, Lo urgente primero, admin «Todos»). */
-export function readBasicListState({ params }: { params: URLSearchParams }): BasicListState {
+/** «Responsable» value of a seller's own businesses (her default; the server answers it without a responsible param). */
+export const MINE_RESPONSIBLE = 'mine';
+/** «Responsable» options of the basic list for a seller: hers (default), all of them or the unassigned ones (owner decision 2026-12-19). */
+export const SELLER_RESPONSIBLE_OPTIONS: readonly { value: string; label: string }[] = [{ value: MINE_RESPONSIBLE, label: 'Mis negocios' }, { value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }];
+
+/** Reads the basic-mode state from the URL; unknown values fall back to the defaults (Todos, Lo urgente primero, «Responsable» `defaultResponsible`: admin «all», seller `mine`). */
+export function readBasicListState({ params, defaultResponsible = 'all' }: { params: URLSearchParams; defaultResponsible?: string }): BasicListState {
   const chip = params.get('chip'), sort = params.get('sort'), rubro = params.get('rubro');
-  return { chip: isChip(chip) ? chip : 'all', q: params.get('q') ?? '', city: params.get('city') ?? '', rubro: isRubro(rubro) ? rubro : '', sort: isSort(sort) ? sort : 'urgent', responsible: params.get('responsible') ?? 'all' };
+  return { chip: isChip(chip) ? chip : 'all', q: params.get('q') ?? '', city: params.get('city') ?? '', rubro: isRubro(rubro) ? rubro : '', sort: isSort(sort) ? sort : 'urgent', responsible: params.get('responsible') ?? defaultResponsible };
 }
 
 /** Writes the state back keeping unrelated params; defaults are omitted so a clean list has a clean URL. */
-export function writeBasicListState({ params, state }: { params: URLSearchParams; state: BasicListState }): URLSearchParams {
+export function writeBasicListState({ params, state, defaultResponsible = 'all' }: { params: URLSearchParams; state: BasicListState; defaultResponsible?: string }): URLSearchParams {
   const next = new URLSearchParams(params);
-  const values: Record<keyof BasicListState, string> = { chip: state.chip === 'all' ? '' : state.chip, q: state.q.trim() ? state.q : '', city: state.city, rubro: state.rubro, sort: state.sort === 'urgent' ? '' : state.sort, responsible: state.responsible === 'all' ? '' : state.responsible };
+  const values: Record<keyof BasicListState, string> = { chip: state.chip === 'all' ? '' : state.chip, q: state.q.trim() ? state.q : '', city: state.city, rubro: state.rubro, sort: state.sort === 'urgent' ? '' : state.sort, responsible: state.responsible === defaultResponsible ? '' : state.responsible };
   for (const [key, value] of Object.entries(values)) { if (value) next.set(key, value); else next.delete(key); }
   return next;
 }
@@ -88,10 +93,9 @@ export function availableChannels({ channels }: { channels: MyBusinessRow['chann
 /** Label of each channel icon. */
 export const CHANNEL_LABELS: Readonly<Record<RowChannel, string>> = { whatsapp: 'WhatsApp', call: 'Llamar', instagram: 'Instagram', email: 'Email' };
 
-/** Subtitle of the page: sellers read the fixed scope (theirs plus the ones they referred to the admin, smoke 2), admins the plain count. */
-export function listSubtitle({ admin, total }: { admin: boolean; total: number }): string {
-  const count = `${total.toLocaleString('es-AR')} ${total === 1 ? 'negocio' : 'negocios'}`;
-  return admin ? count : `Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin · ${total.toLocaleString('es-AR')} en total`;
+/** Subtitle of the page: the plain count of the list (sellers and admins alike since the owner decision of 2026-12-19). */
+export function listSubtitle({ total }: { total: number }): string {
+  return `${total.toLocaleString('es-AR')} ${total === 1 ? 'negocio' : 'negocios'}`;
 }
 
 const MODE_KEY = 'hospeda-business-list-mode';

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {Kysely,PostgresAdapter,PostgresIntrospector,PostgresQueryCompiler} from 'kysely';
-import {businessSearchSql,businessTableSource,ownBusinessSql} from './businessTable';
+import {businessSearchSql,businessTableSource} from './businessTable';
 
 const k=new Kysely<unknown>({dialect:{createAdapter:()=>new PostgresAdapter(),createDriver:()=>({init:async()=>{},acquireConnection:async()=>{throw new Error('unused')},beginTransaction:async()=>{},commitTransaction:async()=>{},rollbackTransaction:async()=>{},releaseConnection:async()=>{},destroy:async()=>{}}),createIntrospector:db=>new PostgresIntrospector(db),createQueryCompiler:()=>new PostgresQueryCompiler()}});
 
@@ -25,11 +25,6 @@ describe('business projection (spec 111)',()=>{
   });
   it('includes the trash only on request',()=>{
     expect(businessTableSource({includeDeleted:true}).compile(k).parameters).toContain(true);
-  });
-  it('builds the own-business condition from the responsible only (a handed-over business is the admin\'s)',()=>{
-    const {sql,parameters}=ownBusinessSql({email:'a@example.com'}).compile(k);
-    expect(sql).toBe('b.assigned_user_email=$1');
-    expect(parameters).toEqual(['a@example.com']);
   });
   it('searches business columns, people and notes by id sets',()=>{
     const {sql}=businessSearchSql('Ñandú').compile(k);

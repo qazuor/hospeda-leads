@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {assertBusinessVisible,BUSINESS_OTHER_SELLER_MESSAGE,assertAccountNoteWritable,assertAccountReadable,assertAccountViewable,assertAccountWritable,assertBusinessAccess,assertCanRecordDoNotContact,assertContactDataWritable,canAddBusinessNote,canEditBusinessContactData,canModifyBusiness,CrmForbidden,isOwnBusiness} from './crmPermissions';
+import {assertBusinessVisible,BUSINESS_OTHER_SELLER_MESSAGE,BUSINESS_UNASSIGNED_MESSAGE,isForeignReadOnly,assertAccountNoteWritable,assertAccountReadable,assertAccountViewable,assertAccountWritable,assertBusinessAccess,assertCanRecordDoNotContact,assertContactDataWritable,canAddBusinessNote,canEditBusinessContactData,canModifyBusiness,CrmForbidden,isOwnBusiness} from './crmPermissions';
 import {DO_NOT_CONTACT_RECORD_DENIED,RESTRICTION_RECORD_DENIED} from './doNotContactPermission';
 import {businessTaskAssignees,businessTaskDefaultAssignee} from './businessPermissions';
 const owner={email:'owner@example.com',role:'user' as const};
@@ -63,10 +63,11 @@ describe('ownership (spec 111 matrix; owner decision 2026-12-02: the responsible
   expect(()=>assertBusinessVisible(owner,help)).not.toThrow();
   expect(()=>assertAccountViewable(owner,{...help,archivedAt:new Date()})).not.toThrow();
  });
- it('denies the seller a business she handed over to the admin, without naming who has it',()=>{
+ it('lets the seller read, never modify, a business she handed over to the admin',()=>{
   expect(isOwnBusiness(owner,handover)).toBe(false);
   expect(canModifyBusiness(owner,handover)).toBe(false);
-  expect(()=>assertBusinessVisible(owner,handover)).toThrow(BUSINESS_OTHER_SELLER_MESSAGE);
+  expect(()=>assertBusinessVisible(owner,handover)).not.toThrow();
+  expect(()=>assertAccountWritable(owner,handover)).toThrow(CrmForbidden);
   expect(canModifyBusiness(admin,handover)).toBe(true);
  });
  it('never matches without user or email',()=>{
@@ -150,5 +151,41 @@ describe('Owner decisions N15 (notes on No contactar) and N14 (business task ass
   expect(businessTaskDefaultAssignee({account:business,actor:admin})).toBe(owner.email);
   expect(businessTaskDefaultAssignee({account:{assignedUserEmail:null},actor:admin})).toBe(admin.email);
   expect(businessTaskAssignees({account:{assignedUserEmail:null},actor:admin})).toEqual([admin.email]);
+ });
+});
+
+describe('assertBusinessVisible: sellers read every live business (owner decision 2026-12-19)',()=>{
+ const foreign={id:'7',assignedUserEmail:colleague.email,archivedAt:null,deletedAt:null,mergedIntoId:null,doNotContact:false};
+ const code=(check:()=>void):unknown=>{try{check();}catch(error){return (error as CrmForbidden).code;}return undefined;};
+ it('opens a live business of another seller, an unassigned one and a No contactar one for reading only',()=>{
+  for(const open of [foreign,{...foreign,assignedUserEmail:null},{...foreign,doNotContact:true}]){
+   expect(()=>assertBusinessVisible(owner,open)).not.toThrow();
+   expect(isForeignReadOnly(owner,open)).toBe(true);
+   expect(()=>assertAccountWritable(owner,open)).toThrow(CrmForbidden);
+   expect(()=>assertAccountNoteWritable(owner,open)).toThrow(CrmForbidden);
+   expect(()=>assertContactDataWritable(owner,open)).toThrow(CrmForbidden);
+   expect(canModifyBusiness(owner,open)).toBe(false);
+  }
+ });
+ it('keeps the seller\'s own business and the admin out of the read-only case',()=>{
+  expect(isForeignReadOnly(owner,{...foreign,assignedUserEmail:owner.email})).toBe(false);
+  expect(isForeignReadOnly(admin,foreign)).toBe(false);
+  expect(isForeignReadOnly(owner,{...foreign,deletedAt:new Date()})).toBe(false);
+ });
+ it('still answers 403 with the request kind for an archived business of another seller',()=>{
+  const archived={...foreign,archivedAt:new Date()};
+  expect(code(()=>assertBusinessVisible(owner,archived,{requestPending:true}))).toBe('BUSINESS_OTHER_SELLER');
+  expect(()=>assertBusinessVisible(owner,archived)).toThrow(BUSINESS_OTHER_SELLER_MESSAGE);
+  try{assertBusinessVisible(owner,archived,{requestPending:true});}catch(error){expect((error as CrmForbidden).details).toMatchObject({requestKind:'assign',accountId:'7',requestPending:true});}
+  expect(code(()=>assertBusinessVisible(owner,{...archived,assignedUserEmail:null}))).toBe('BUSINESS_UNASSIGNED');
+  expect(()=>assertBusinessVisible(owner,{...archived,assignedUserEmail:null})).toThrow(BUSINESS_UNASSIGNED_MESSAGE);
+  expect(()=>assertBusinessVisible(admin,archived)).not.toThrow();
+  expect(()=>assertBusinessVisible(owner,{...archived,assignedUserEmail:owner.email})).not.toThrow();
+ });
+ it('still answers 403 without a request kind for a merged business of another seller, and always closes the trash',()=>{
+  try{assertBusinessVisible(owner,{...foreign,mergedIntoId:'9'});}catch(error){expect((error as CrmForbidden).details).toMatchObject({requestKind:null});}
+  expect(()=>assertBusinessVisible(owner,{...foreign,mergedIntoId:'9'})).toThrow(CrmForbidden);
+  expect(()=>assertBusinessVisible(owner,{...foreign,deletedAt:new Date()})).toThrow(CrmForbidden);
+  expect(()=>assertBusinessVisible(admin,{...foreign,deletedAt:new Date()})).toThrow(CrmForbidden);
  });
 });

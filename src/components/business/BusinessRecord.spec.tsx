@@ -75,6 +75,26 @@ describe('BusinessRecord (desktop)', () => {
     expect(DNC_ACTION_REASON).toContain('admin');
   });
 
+  it('opens a business of another seller read only: banner with «Reclamar este negocio», no contact or register actions', async () => {
+    api.detail.mockResolvedValue({ ...detail({ responsibleName: null, hasResponsible: true }), canModify: false, canEditContactData: false, canAddNote: false,
+      access: { readOnly: true, unassigned: false, requestKind: 'transfer', responsibleIsAdmin: false, handedOverByMe: false, requestPending: false } });
+    show('/accounts/42?contact=whatsapp');
+    expect(await screen.findByRole('button', { name: 'Reclamar este negocio' })).toBeTruthy();
+    expect(screen.getAllByText('A cargo de otro vendedor').length).toBeGreaterThan(0);
+    expect(screen.getByText('Historia cargada')).toBeTruthy();
+    for (const name of ['WhatsApp', 'Registrar comunicación', 'Cargar tarea']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
+    expect(screen.queryByText(/Mensaje por/)).toBeNull();
+    // Nothing to offer in «…» (no verify, report, refer or admin entries) on someone else's business.
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).toBeNull();
+  });
+
+  it('shows no read-only banner on the seller\'s own business', async () => {
+    show();
+    await screen.findByRole('heading', { name: /Hotel Sol/ });
+    expect(screen.queryByRole('button', { name: 'Reclamar este negocio' })).toBeNull();
+  });
+
   it('keeps «Agregar nota» open on a No contactar business: a note is not a contact (owner decision N15)', async () => {
     api.detail.mockResolvedValue({ ...detail({ doNotContact: true }), canModify: false, canEditContactData: false, canAddNote: true });
     show();

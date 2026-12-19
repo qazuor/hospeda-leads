@@ -72,11 +72,17 @@ describe('leads_GET compiled SQL (spec 111 projection over crm_accounts)',()=>{
       await expect(JSON.stringify(normalized,null,1)+'\n').toMatchFileSnapshot(`./__sql_snapshots__/leads_GET/${name.replace(/[^a-z0-9]+/gi,'-')}.json`);
     });
   }
-  it('forces the seller scope on every statement',async()=>{
+  it('lists every live business for a seller, keeping her next-task columns scoped to her own tasks',async()=>{
     h.session.getServerUserSession.mockResolvedValue({user});
     await handle(new Request('http://x/_api/leads?filterOptions=include'));
-    expect(h.compiled.length).toBeGreaterThan(0);
-    for(const statement of h.compiled.filter(({sql})=>sql.includes('crm_accounts a'))){expect(statement.sql).toContain('b.assigned_user_email=');expect(statement.sql).not.toContain('b.referred_original_owner_email=');}
+    const statements=h.compiled.filter(({sql})=>sql.includes('crm_accounts a'));
+    expect(statements.length).toBeGreaterThan(0);
+    for(const statement of statements){
+      expect(statement.sql).not.toContain('b.assigned_user_email=');
+      expect(statement.sql).toContain('a.archived_at is null');
+      expect(statement.sql).toContain('t.assigned_user_email=');
+      expect(statement.parameters).toContain(user.email);
+    }
   });
   it('flags removed legacy filters',async()=>{
     h.session.getServerUserSession.mockResolvedValue({user});
