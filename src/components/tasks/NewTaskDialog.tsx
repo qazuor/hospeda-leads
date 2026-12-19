@@ -7,6 +7,7 @@ import { BusinessSearchField, type PickedBusiness } from '../BusinessSearchField
 import { CrmDialog } from '../ui/CrmDialog';
 import { CrmDateInput } from '../ui/CrmDateInput';
 import { CrmTimeInput } from '../ui/CrmTimeInput';
+import { TaskNoteField } from './TaskNoteField';
 import { postWork, type WorkData } from '../../endpoints/work.schema';
 import { getCommercialDetail } from '../../endpoints/commercial.schema';
 import { businessTaskAssignees, businessTaskDefaultAssignee } from '../../helpers/businessPermissions';
@@ -34,6 +35,7 @@ export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBus
   const today = localDay();
   const [requestKey] = React.useState(() => crypto.randomUUID());
   const [title, setTitle] = React.useState('');
+  const [note, setNote] = React.useState('');
   const [choice, setChoice] = React.useState<WhenChoice>(initialDate && initialDate !== today ? 'pick' : 'today');
   const [picked, setPicked] = React.useState(initialDate ?? today);
   const [withTime, setWithTime] = React.useState(false);
@@ -64,13 +66,15 @@ export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBus
   const mutation = useGuardedMutation({
     mutationFn: () => postWork({
       action: 'task_save', title: title.trim(), dueDate: date!, requestKey, general,
-      ...(general ? {} : { accountId: business!.id }),
+      // «Nota (opcional)»: a business note with a business, the task description for a general task.
+      ...(general ? { ...(note.trim() ? { description: note.trim() } : {}) } : { accountId: business!.id, ...(note.trim() ? { note: note.trim() } : {}) }),
       ...(withTime && time ? { dueAt: argentinaInstant(`${date}T${time}`).toISOString() } : {}),
       ...(pickPeople ? { assignees } : {}),
     }),
     onSuccess: async result => {
       const count = result.ids?.length ?? 1;
-      crmSuccess(count > 1 ? `Se crearon ${plural(count, 'tarea', 'tareas')}` : 'Tarea creada', undefined, `${title.trim()} · ${shortDay({ day: date! })}`);
+      const withNote = !general && !!note.trim();
+      crmSuccess(count > 1 ? `Se crearon ${plural(count, 'tarea', 'tareas')}${withNote ? ' con nota' : ''}` : withNote ? 'Tarea creada con nota' : 'Tarea creada', undefined, `${title.trim()} · ${shortDay({ day: date! })}`);
       await Promise.all(AFTER_COMMUNICATION_KEYS.map(key => queryClient.invalidateQueries({ queryKey: [key] })));
       onClose();
     },
@@ -106,6 +110,7 @@ export function NewTaskDialog({ admin, selfEmail, users, initialDate, initialBus
         {!general && <BusinessSearchField admin={admin} value={business} onChange={setBusiness} disabled={busy}/>}
         <label className={styles.check}><Checkbox checked={general} onChange={event => setGeneral(event.currentTarget.checked)}/>Tarea general (sin negocio)</label>
       </fieldset>
+      <TaskNoteField className={dialog.field} general={general} value={note} onChange={setNote} disabled={busy}/>
       {mutation.error && <p role="alert" className={dialog.errorText}>{mutation.error.message}</p>}
       <div className={dialog.dialogFoot}>
         {blocked && <small className={dialog.muted}>{blocked}</small>}

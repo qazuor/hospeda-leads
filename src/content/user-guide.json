@@ -745,6 +745,7 @@
           "Tocá «Nueva tarea» en «Mis tareas», en la pestaña «Tareas» de la ficha o con Ctrl+K.",
           "Escribí «¿Qué hay que hacer?» y elegí «¿Cuándo?». Si querés, tocá «Agregar hora (opcional)».",
           "Elegí el negocio. Si la tarea no es de ningún negocio, marcá «Tarea general (sin negocio)».",
+          "Si querés dejar algo escrito, completá «Nota (opcional)»: con un negocio queda como nota del negocio; en una tarea general queda como detalle de la tarea.",
           "Guardá. La tarea aparece en tu lista y en el calendario."
         ],
         "result": "La tarea queda agendada para el día elegido.",
@@ -758,6 +759,7 @@
           "Tareas",
           "¿Qué hay que hacer?",
           "¿Cuándo?",
+          "Nota (opcional)",
           "Agregar hora (opcional)",
           "Tarea general (sin negocio)"
         ]

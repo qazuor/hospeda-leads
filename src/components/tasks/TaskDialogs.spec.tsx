@@ -10,7 +10,7 @@ vi.mock('../../endpoints/commercial.schema',async original=>({...await original<
 vi.mock('../../helpers/crmFeedback',async original=>({...await original<typeof import('../../helpers/crmFeedback')>(),crmSuccess:mocks.success}));
 import {NewTaskDialog} from './NewTaskDialog';
 import {otherAssigneeLabel} from './TaskList';
-import {PostponeTaskDialog} from '../business/BusinessRecordDialogs';
+import {BusinessTaskDialog,PostponeTaskDialog} from '../business/BusinessRecordDialogs';
 import {localDay} from '../../helpers/workDates';
 import {addDays} from '../../helpers/taskView';
 
@@ -41,6 +41,47 @@ describe('NewTaskDialog (spec 111 §Nueva tarea)',()=>{
   expect(first).toMatchObject({action:'task_save',title:'Revisar listado',dueDate:localDay(),general:true});
   expect(first).not.toHaveProperty('assignees');
   expect(second.requestKey).toBe(first.requestKey);
+ });
+ it('sends the note as a business note for a business task and as the description for a general one, and nothing when empty',async()=>{
+  // Arrange
+  mocks.postWork.mockResolvedValue({ok:true,ids:['1']});
+  wrap(<NewTaskDialog admin={false} selfEmail="seller@example.com" users={[]} initialBusiness={{id:'42',code:'H42',name:'Hotel Sol'}} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Llamar para confirmar la visita'),{target:{value:'Mandar precios'}});
+  // Act: empty note
+  fireEvent.click(within(dialog).getByRole('button',{name:'Crear tarea'}));
+  await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledTimes(1));
+  expect(mocks.postWork.mock.calls[0]![0]).not.toHaveProperty('note');
+  expect(mocks.postWork.mock.calls[0]![0]).not.toHaveProperty('description');
+  expect(mocks.success).toHaveBeenLastCalledWith('Tarea creada',undefined,expect.any(String));
+  // Act: business note
+  fireEvent.change(within(dialog).getByLabelText('Nota (opcional)'),{target:{value:'  Pidió precios de 2025  '}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Crear tarea'}));
+  await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledTimes(2));
+  expect(mocks.postWork.mock.calls[1]![0]).toMatchObject({accountId:'42',note:'Pidió precios de 2025'});
+  expect(mocks.postWork.mock.calls[1]![0]).not.toHaveProperty('description');
+  await waitFor(()=>expect(mocks.success).toHaveBeenLastCalledWith('Tarea creada con nota',undefined,expect.any(String)));
+ });
+ it('uses the note as the description of a general task',async()=>{
+  mocks.postWork.mockResolvedValue({ok:true,ids:['1']});
+  wrap(<NewTaskDialog admin={false} selfEmail="seller@example.com" users={[]} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Llamar para confirmar la visita'),{target:{value:'Revisar listado'}});
+  fireEvent.click(within(dialog).getByLabelText('Tarea general (sin negocio)'));
+  fireEvent.change(within(dialog).getByLabelText('Nota (opcional)'),{target:{value:'Mirar los pendientes'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Crear tarea'}));
+  await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledWith(expect.objectContaining({general:true,description:'Mirar los pendientes'})));
+  expect(mocks.postWork.mock.calls[0]![0]).not.toHaveProperty('note');
+ });
+ it('BusinessTaskDialog sends the note with the task',async()=>{
+  mocks.postWork.mockResolvedValue({ok:true,ids:['1']});
+  wrap(<BusinessTaskDialog business={{id:'7',code:'H7',name:'Posada'}} onClose={()=>{}}/>);
+  const dialog=await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByPlaceholderText('Ej.: Mandarle la propuesta'),{target:{value:'Mandar propuesta'}});
+  fireEvent.change(within(dialog).getByLabelText('Nota (opcional)'),{target:{value:'Hablé con el dueño'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Crear tarea'}));
+  await waitFor(()=>expect(mocks.postWork).toHaveBeenCalledWith(expect.objectContaining({accountId:'7',note:'Hablé con el dueño'})));
+  await waitFor(()=>expect(mocks.success).toHaveBeenCalledWith('Tarea creada con nota',undefined,expect.any(String)));
  });
  it('lets an admin assign several people or every seller',async()=>{
   mocks.postWork.mockResolvedValue({ok:true,ids:['1','2']});
