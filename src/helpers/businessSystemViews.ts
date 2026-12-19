@@ -11,11 +11,11 @@ export const defaultSystemViews=():BusinessSystemView[]=>[
  {id:'unassigned',name:'Sin responsable',enabled:true},{id:'noNext',name:'Sin próximo paso',enabled:true},{id:'recent',name:'Hablé hace poco',enabled:true}
 ];
 /**
- * Built-in views a user can pick (spec 111 smoke N13): a seller's responsible is fixed, so «Todos» and «Sin responsable» are admin only. The
- * retired name «Sin próxima acción» reads «Sin próximo paso» (spec 111 vocabulary) even when a team stored it.
+ * Built-in views a user can pick. Since the owner decision of 2026-12-19 a seller lists every live business like an admin, so «Todos» and
+ * «Sin responsable» are open to everyone (`admin` is kept for callers and no longer filters). The retired name «Sin próxima acción» reads
+ * «Sin próximo paso» (spec 111 vocabulary) even when a team stored it.
  */
-export const visibleSystemViews=({views,admin}:{views:readonly BusinessSystemView[];admin:boolean}):BusinessSystemView[]=>views
- .filter(view=>admin||(view.id!=='all'&&view.id!=='unassigned'))
+export const visibleSystemViews=({views}:{views:readonly BusinessSystemView[];admin?:boolean}):BusinessSystemView[]=>views
  .map(view=>view.id==='noNext'&&view.name==='Sin próxima acción'?{...view,name:'Sin próximo paso'}:view);
 /** Stored team views predate newer built-ins: append the missing ones (enabled) after the stored order. */
 export const resolveSystemViews=(stored?:BusinessSystemView[]):BusinessSystemView[]=>stored?[...stored,...defaultSystemViews().filter(view=>!stored.some(item=>item.id===view.id))]:defaultSystemViews();

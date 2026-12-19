@@ -114,8 +114,6 @@ th.selectionPinned,th.actionsPinned{background:var(--surface)!important}
 .squareCheckbox:global(.mantine-Checkbox-input){border-radius:3px}
 /* Spec 111 advanced mode: sellers read their fixed scope; the table fills the viewport and scrolls inside, so its header stays visible
    and the horizontal scrollbar is always on screen. */
-.lockedScope{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-8px 0 0;color:var(--muted-foreground);font-size:13px}
-.lockedChip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--muted);color:var(--foreground);font-weight:700;font-size:12.5px}
 @media(min-width:768px){
  /* Smoke 2: useViewportFill sets the exact height to the viewport bottom; the fallback keeps the old cap before the first measure. */
  .resultsFrame .scroll{height:var(--viewport-fill-height,auto);max-height:var(--viewport-fill-height,calc(100dvh - 96px));overflow-x:scroll;overflow-y:auto;overscroll-behavior:contain}
@@ -127,7 +125,6 @@ th.selectionPinned,th.actionsPinned{background:var(--surface)!important}
 /* Smoke 3 m10: the folded views row stays mounted (its dialogs and the bulk bar live there) but takes no space; compact header between 768 and 1279 px. */
 .folded{display:none!important}
 @media(min-width:768px) and (max-width:1279px){.shell{gap:10px;padding-top:12px}.shell>header>div>span:first-child,.shell>header>div>p{display:none}.searchRow{flex-wrap:wrap}
- .lockedScope{display:block;font-size:12px;line-height:1.6}.lockedChip{height:22px;margin-right:8px;font-size:12px}
  .listControls.listControls{padding:10px;gap:6px}
  .resultsBar{padding-block:2px}.resultsBar .status{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 

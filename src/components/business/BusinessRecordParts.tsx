@@ -5,6 +5,7 @@ import { CrmTag } from '../BusinessStatusChip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../DropdownMenu';
 import type { BusinessTask, CommercialDetail } from '../../endpoints/commercial.schema';
 import { RECORD_CHANNEL_LABELS, dncBanner, nextTaskBanner, soldPendingBanner, type RecordChannel } from '../../helpers/businessRecord';
+import { BusinessReadOnlyBanner } from './BusinessReadOnlyBanner';
 import { trialUntilText } from '../../helpers/hospedaLinkRules';
 import { VOCAB } from '../../content/vocabulary';
 import styles from './Business.module.css';
@@ -73,11 +74,12 @@ export function RecordFlags({ account }: { account: CommercialDetail['account'] 
 /** Smoke 3 m5: why an archived record is read-only, and who can bring it back. */
 export const archivedBanner = ({ canModify }: { canModify: boolean }): string => canModify ? 'Este negocio está archivado. Lo podés desarchivar desde «Más acciones».' : 'Este negocio está archivado. Pedile al admin que lo reactive.';
 
-/** Special-case banners (tablero 6 C, 6 D) and a pending «no existe» report. */
+/** Special-case banners (tablero 6 C, 6 D), the read-only banner of a business that is not the seller's and a pending «no existe» report. */
 export function RecordBanners({ detail, dncSince, mergedFromCode = null }: { detail: CommercialDetail; dncSince: Date | null; mergedFromCode?: string | null }) {
   const sold = detail.pendingSale ? soldPendingBanner({ soldAt: detail.pendingSale.soldAt, previousStatus: detail.pendingSale.previousStatus, mine: detail.pendingSale.mine ?? true, markedByMe: detail.pendingSale.markedByMe ?? true, sellerName: detail.pendingSale.sellerName }) : null;
   const dnc = detail.account.doNotContact ? dncBanner({ since: dncSince }) : null;
   return <>
+    {detail.access && <BusinessReadOnlyBanner accountId={String(detail.account.id)} access={detail.access} responsibleName={detail.account.responsibleName}/>}
     {sold && <div className={`${styles.banner} ${styles.bannerWarn}`} role="status"><div>{sold.title}<small>{sold.detail}</small></div></div>}
     {detail.account.status === 'trial' && detail.trialEndsAt && <div className={`${styles.banner} ${styles.bannerInfo}`} role="status"><div>{trialUntilText({ endsAt: detail.trialEndsAt })}</div></div>}
     {dnc && <div className={`${styles.banner} ${styles.bannerDnc}`} role="status"><div>{dnc.title}<small>{dnc.detail}</small></div></div>}
