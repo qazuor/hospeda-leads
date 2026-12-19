@@ -124,7 +124,7 @@ try{
   await db.deleteFrom('crmTasks').where('id','=',stranded.id).execute();}
  {const archived=await makeAccount({assignedUserEmail:admin.email});await db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',archived).execute();
   const dead=await db.insertInto('crmTasks').values({accountId:archived,title:'Tarea en negocio ajeno archivado',typeId:'followup',assignedUserEmail:seller.email,dueDate:addDaysTo(today,3),kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
-  assert.equal(new Map((await read(seller)).tasks.map(t=>[t.id,t])).get(String(dead.id))?.canOpenAccount,false,'An archived business owned by someone else cannot be opened');
+  assert.ok(!(await read(seller)).tasks.some(t=>t.id===String(dead.id)),'A task on an archived business of someone else never reaches the seller, so it never links to a record she cannot open');
   await db.deleteFrom('crmTasks').where('id','=',dead.id).execute();}
  // List: groups, counts, labels, privacy.
  const mine=await read(seller);
