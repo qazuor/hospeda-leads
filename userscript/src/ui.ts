@@ -27,7 +27,6 @@ export const NO_CHAT = "Abrí un chat individual para ver su negocio y registrar
 const UNREADABLE = "No pude leer este chat. Registrá a mano desde el CRM y copiá el diagnóstico para el equipo.";
 const GROUP = "Los chats grupales no se registran en el CRM.";
 const DO_NOT_CONTACT = "Este negocio pidió no ser contactado. Los mensajes enviados no se van a registrar.";
-const NEW_STATUS = "En estado Nuevo solo se registran los mensajes recibidos. Revisá el negocio en el CRM para registrar los enviados.";
 const NOT_YOURS = "Solo el responsable del negocio o un administrador pueden escribirle.";
 
 
@@ -206,7 +205,6 @@ function business(options: UiOptions, selected: Match, body: HTMLElement, card: 
   // Spec 111 contract v2: the business's next task replaces the open managements.
   const task = el("div", "box"); task.append(el("span", "label", "Próxima tarea"), el("span", undefined, selected.nextTask ? `${selected.nextTask.title} · ${taskDay(selected.nextTask.dueDate)}` : "Sin tareas pendientes")); body.append(task);
   if (selected.doNotContact || selected.restrictionActive) body.append(el("p", "note danger", DO_NOT_CONTACT));
-  if (selected.status === "new") body.append(el("p", "note warn", NEW_STATUS));
   const fresh = freshMessages(options).length, meta = el("div", "meta");
   meta.append(el("span", undefined, fresh ? `${plural(fresh, "mensaje nuevo", "mensajes nuevos")} en este chat` : "Sin mensajes nuevos"), el("span", undefined, options.lastRegistered ? `Último registro: ${options.lastRegistered}` : ""));
   body.append(meta);
