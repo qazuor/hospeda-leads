@@ -1,3 +1,16 @@
+## Spec 115 — en producción y smoke — 09/12/2026
+
+Promoción pedida por el propietario (no hay deploy de staging, así que el smoke se hizo en producción). #449 (`staging` → `main`, incluye además #439–#442 de videos) mergeado con CI verde en `b88fc121`; Coolify desplegó `1b8f3003` y aplicó la migración 087 al arrancar. Back-merge #450 a `staging`.
+
+- Antes del merge: backup de la base de producción en el VPS (`~/backups/hospeda-crm/promote-448-pre-20261209-0355.dump`, 80 tablas con datos). Producción estaba en 086.
+- Coolify: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (claves nuevas, no rotarlas) y `NOTICE_DELIVERY_ENABLED=1`. `NOTICE_DELIVERY_HOSTS` usa el valor por defecto.
+- Smoke con el vendedor de prueba `qazuor+testcrm` y tareas asignadas por el admin, verificado en la app y en la base:
+  - Android Chrome, Chrome y Firefox en Linux: activar, recibir con el CRM cerrado (10–23 s, barrido de 30 s), tocar abre Mis tareas y marca leído. Chrome y Firefox recibieron el mismo aviso a la vez.
+  - Cerrar sesión borra la suscripción (Android y Chrome; en Chrome también la del navegador y el dueño guardado).
+  - Mail de respaldo: aviso sin leer creado 15:12, enviado 17:16 por Brevo (barrido de mail). Resumen de las 8 enviado el 09/12 (1 enviado, 0 fallidos). El aviso diario creado al abrir el CRM no se mandó como notificación (D11).
+  - No probado: Safari en Mac e iPhone instalado (el propietario no tiene esos dispositivos).
+- Hallazgo menor: Cloudflare reescribe el `Cache-Control` de `sw.js` a `max-age=14400` (el origen manda `no-cache`). No bloquea: la búsqueda de actualización del worker no usa la caché HTTP. Opcional: regla de Cloudflare para no tocarlo.
+
 ## Spec 115 — fase 5: cierre — 08/12/2026
 
 Rama `feat/spec-115-close` (T-017 a T-020). T-017 y T-019 ya habían entrado con las fases 1 a 3 (`test:notice-delivery` en CI, `NOTICE_DELIVERY_HOSTS`, `.env.example`, `COOLIFY_DEPLOY.md`, `buildAppEnv`). Se suma `tests/browser/notice-channels.e2e.ts` (Configuración muestra las tres columnas, guarda un «Mail» que sobrevive a la recarga y «En el CRM» apagado deshabilita los otros dos), decisiones estables en `decisiones.md` y el pendiente cerrado.

@@ -85,7 +85,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 
 **Tené en cuenta:**
 
-- Un vendedor solo encuentra negocios a su nombre. Los admins encuentran todos.
+- Todos encuentran cualquier negocio vivo, también los de otras personas. Los de otros se abren en modo lectura.
 
 ### Ver Mis estadísticas
 
@@ -113,7 +113,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 
 **Cuándo usarlo:** Cuando querés ver tus negocios y elegir a quién contactar.
 
-1. Abrí «Mis negocios». Ves solo los negocios a tu nombre.
+1. Abrí «Mis negocios». Empezás viendo tus negocios. Para ver los de todos o los que no tienen responsable, cambiá «Responsable» (en el modo básico) o elegí la vista «Todos» o «Sin responsable» (en el modo avanzado).
 2. Arriba están los filtros rápidos: «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Ya contactados», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.
 3. Buscá por nombre, código, teléfono o calle. También podés elegir «Ciudad» y «Rubro».
 4. Con «Ordenar por» elegís el orden. «Lo urgente primero» pone arriba a los que te respondieron, después las tareas vencidas y las de hoy.
@@ -134,7 +134,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Cuándo usarlo:** Cuando necesitás filtros más finos que los rápidos.
 
 1. En «Mis negocios», cambiá de «Básico» a «Avanzado». El CRM recuerda cuál usaste.
-2. Con «Editar filtros» armás condiciones por cualquier campo. La condición «Responsable: vos (fijo)» no se puede quitar.
+2. Con «Editar filtros» armás condiciones por cualquier campo. Podés ver los negocios de todos: elegí la vista «Todos» o «Sin responsable», o filtrá por «Responsable». Los que no son tuyos los ves en modo lectura.
 3. Con «Guardar como vista» guardás los filtros y el orden para usarlos otro día.
 4. «Pantalla completa» deja la tabla sola en la pantalla.
 
@@ -676,7 +676,7 @@ Qué hacer cuando algo no te deja avanzar.
 
 **Cuándo usarlo:** Cuando los botones aparecen apagados en una ficha.
 
-1. Solo el responsable del negocio o un admin pueden registrar comunicaciones, notas o cambios. Si el negocio es de otra persona y lo necesitás, usá «Agregar negocio» y «Pedir que me lo pasen».
+1. Solo el responsable del negocio o un admin pueden registrar comunicaciones, notas o cambios. Los negocios de otra persona o sin responsable los podés abrir, pero en modo solo lectura: arriba dice «A cargo de otro vendedor» o «Sin responsable». Si lo necesitás, tocá «Reclamar este negocio»: un admin decide y te avisa en «Inicio».
 2. Si el negocio está «Archivado», solo un admin puede registrar o editar.
 3. Si está Vendido · por confirmar o Cliente, el estado lo cambia un admin.
 

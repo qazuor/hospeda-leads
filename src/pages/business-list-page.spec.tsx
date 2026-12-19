@@ -126,9 +126,10 @@ describe('Mis negocios modes (spec 111 D10)',()=>{
   fireEvent.click(screen.getByText('Avanzado'));
   expect(await screen.findByText('Negocio visible')).toBeTruthy();expect(localStorage.getItem('hospeda-business-list-mode:8')).toBe('advanced');
  });
- it('tells a seller in the advanced mode that the responsible is fixed to her',async()=>{
+ it('no longer fixes the responsible of a seller in the advanced mode (owner decision 2026-12-19)',async()=>{
   api.getGroups.mockResolvedValue({groups:[]});setup();
-  expect(await screen.findByText('Responsable: vos (fijo)')).toBeTruthy();expect(screen.getByRole('heading',{name:'Mis negocios'})).toBeTruthy();
+  expect(await screen.findByRole('heading',{name:'Mis negocios'})).toBeTruthy();
+  expect(screen.queryByText('Responsable: vos (fijo)')).toBeNull();expect(screen.queryByText(/Ves solo los negocios a tu nombre/)).toBeNull();
  });
 });
 

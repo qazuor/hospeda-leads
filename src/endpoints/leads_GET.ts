@@ -1,5 +1,5 @@
 import {normalizeSearchSql} from "../helpers/searchSql";
-import {CrmForbidden,canModifyBusiness} from '../helpers/crmPermissions';
+import {CrmForbidden,canAddBusinessNote,canModifyBusiness} from '../helpers/crmPermissions';
 import {localDay,argentinaInstant} from "../helpers/workDates";
 import type {z} from "zod";
 import {db} from "../helpers/db";
@@ -7,7 +7,7 @@ import {getServerUserSession} from "../helpers/getServerUserSession";
 import type {OutputType,AdvancedFilterRule} from "./leads_GET.schema";
 import {dropUnknownFilterRules,schema} from "./leads_GET.schema";
 import {sql,type Expression,type RawBuilder,type SqlBool} from "kysely";
-import {businessTableSource,businessSearchSql,ownBusinessSql} from "../helpers/businessTable";
+import {businessTableSource,businessSearchSql} from "../helpers/businessTable";
 import {CURRENT_USER_FILTER_VALUE,USER_FILTER_FIELDS} from '../helpers/filterRules';
 import {businessStatuses} from '../helpers/businessStatus';
 import {businessCode} from '../helpers/businessWorkflow';
@@ -16,9 +16,9 @@ import {sanitizeBusinessListInput} from '../helpers/businessListSanitize';
 import {errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 
 /**
- * GET /_api/leads (spec 111 §API Cambiados): the advanced business list over `crm_accounts` (no managements). Auth: session. A seller
- * always gets only her own businesses (forced on the server) and cannot export (403); the admin sees every live business and may export
- * up to 5000 rows. Pre-111 filters in saved views are dropped (`removedLegacyFilters`).
+ * GET /_api/leads (spec 111 §API Cambiados): the advanced business list over `crm_accounts` (no managements). Auth: session. Sellers and
+ * admins list every live, non-archived business (owner decision 2026-12-19); a seller's rows carry `canModify` (false on other people's),
+ * her next-task columns stay scoped to her own tasks, and only the admin exports (up to 5000 rows). Pre-111 filters in saved views are dropped (`removedLegacyFilters`).
  */
 
 type ListInput=z.infer<typeof schema>;
@@ -54,7 +54,7 @@ export async function handle(request:Request){
     const source=()=>{
       let q=db.selectFrom(businessTableSource({includeDeleted,nextTaskAssignee:user.role==='admin'?null:user.email}).as("b"));
       if(!includeDeleted)q=q.where("deletedAt","is",null);
-      return user.role==='admin'?q:q.where(ownBusinessSql({email:user.email}));
+      return q;
     };
     let query=source();
     if(input.q?.trim())query=query.where(businessSearchSql(input.q));
@@ -194,7 +194,7 @@ export async function handle(request:Request){
     const now=new Date();
     const rows:OutputType["rows"]=loaded.map(row=>{
       const lastContact=row.lastContactKind&&row.fechaUltimoContacto?({kind:row.lastContactKind,at:row.fechaUltimoContacto,channel:row.lastContactChannel,how:row.lastContactHow,outcome:row.lastContactOutcome} as LastContact):null;
-      return {...row,id:String(row.id),accountId:String(row.accountId),code:businessCode(row.id),canModify:!row.deletedAt&&canModifyBusiness(user,row),lastContactText:lastContactText({lastContact,noAnswerStreak:row.noAnswerStreak,now})};
+      return {...row,referredOriginalOwnerEmail:user.role==='admin'||row.referredOriginalOwnerEmail===user.email?row.referredOriginalOwnerEmail:null,id:String(row.id),accountId:String(row.accountId),code:businessCode(row.id),canModify:!row.deletedAt&&canModifyBusiness(user,row),canAddNote:!row.deletedAt&&canAddBusinessNote(user,row),lastContactText:lastContactText({lastContact,noAnswerStreak:row.noAnswerStreak,now})};
     });
     const distinct=async(column:'ciudad'|'suscripcion'|'origen')=>(await source().select(column).where(column,"is not",null).distinct().orderBy(column).execute()).map(x=>x[column]).filter((x):x is string=>!!x);
     const [ciudades,tipos,suscripciones,origenes]=input.filterOptions==="include"?await Promise.all([

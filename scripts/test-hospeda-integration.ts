@@ -10,6 +10,7 @@ import {signHospedaBody} from '../src/helpers/hospedaSignature';
 import {setStateChangeOrigin} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,stamp,type ApiError} from './spec111TestKit';
 import {envelope,nextSeq,planRef,sampleData} from './lib/hospedaFixtures';
+import {statusFromProjection} from '../src/helpers/hospedaLinkRules';
 
 /** Spec 113 phase 1a: Hospeda event reception, processor, projections, pull and admin diagnostics. */
 const SECRET='hospeda-integration-test-secret';
@@ -155,7 +156,7 @@ try{
  assert.deepEqual([sub?.chainId,sub?.subscriptionId,sub?.subscriptionStatus,sub?.planSlug,sub?.monthlyListAmountMinor,sub?.cycleMonths],['chain-s','sub-s2','PAST_DUE','professional','2500000',1],'complement status never touches the client');
 
  // --- Successions (Hospeda: the current subscription is the root, or the toSubscriptionId of the last plan_changed by seq) ---
- const subCreated=(userId:string,subscriptionId:string,chainId:string,status:string,occurredAt:string)=>envelope({type:'subscription.created',userId,occurredAt,data:{...sampleData['subscription.created'],subscriptionId,chainId,status}});
+ const subCreated=(userId:string,subscriptionId:string,chainId:string,status:string,occurredAt:string,plan:Record<string,unknown>=planRef())=>envelope({type:'subscription.created',userId,occurredAt,data:{...sampleData['subscription.created'],subscriptionId,chainId,status,plan}});
  const subMoved=(userId:string,subscriptionId:string,chainId:string,from:string|null,to:string,occurredAt:string)=>envelope({type:'subscription.status_changed',userId,occurredAt,data:{subscriptionId,chainId,from,to,cancellationReason:null,serviceEndsAt:null}});
  const subSucceeded=(userId:string,chainId:string,fromSubscriptionId:string,toSubscriptionId:string,occurredAt:string)=>envelope({type:'subscription.plan_changed',userId,occurredAt,data:{...sampleData['subscription.plan_changed'],chainId,fromSubscriptionId,toSubscriptionId,direction:'cycle_change',effectiveAt:occurredAt}});
  const subState=async(userId:string)=>{const c=await client(userId);return [c?.subscriptionId,c?.subscriptionStatus];};
@@ -201,13 +202,175 @@ try{
   subMoved(sb,'old-b','old-b',null,'CANCELLED','2027-01-10T00:00:00.000Z'),subMoved(sb,'new-b','old-b',null,'ACTIVE','2027-01-10T00:00:00.000Z'),subSucceeded(sb,'old-b','old-b','new-b','2026-09-02T00:00:00.000Z'));
  assert.deepEqual(await subState(sb),['new-b','ACTIVE'],'a backfilled succession ends on the successor current state');
 
+ // Issue #452: the plan shown for a chain is the current subscription's plan (contract §6), not the root's.
+ const historical=(e:ReturnType<typeof envelope>)=>({...e,historical:true});
+ const pro=planRef({planId:'plan-pro',planSlug:'professional',planName:'Profesional',planVersionId:'pv-pro-1',listAmountMinor:2500000,monthlyListAmountMinor:2500000});
+ const planOf=async(userId:string)=>(await client(userId))?.planName;
+ const pc=(userId:string,chainId:string,from:string,to:string,occurredAt:string)=>envelope({type:'subscription.plan_changed',userId,occurredAt,data:{...sampleData['subscription.plan_changed'],chainId,fromSubscriptionId:from,toSubscriptionId:to,to:pro,effectiveAt:occurredAt}});
+ const sw=uid('u-plan');
+ await deliver(subCreated(sw,'root-w','root-w','ACTIVE','2027-01-01T00:00:00.000Z'),subCreated(sw,'next-w','root-w','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z',pro));
+ assert.equal(await planOf(sw),'Básico','a pending successor without plan_changed keeps the root plan');
+ await deliver(subMoved(sw,'next-w','root-w','PENDING_AUTHORIZATION','ACTIVE','2027-01-02T00:05:00.000Z'),subMoved(sw,'root-w','root-w','ACTIVE','CANCELLED','2027-01-02T00:06:00.000Z'),pc(sw,'root-w','root-w','next-w','2027-01-02T00:06:00.000Z'));
+ assert.deepEqual([await planOf(sw),...await subState(sw)],['Profesional','next-w','ACTIVE'],'root → successor with plan_changed shows the successor plan and status');
+ // The plan_changed reaches the CRM before the root creation (unordered push, or the root backfilled later with a higher seq): the plan must not fall back to the root.
+ const so=uid('u-plan-late');
+ const lateRoot=subCreated(so,'root-o','root-o','ACTIVE','2027-01-01T00:00:00.000Z'),lateNext=subCreated(so,'next-o','root-o','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z',pro);
+ const lateActive=subMoved(so,'next-o','root-o','PENDING_AUTHORIZATION','ACTIVE','2027-01-02T00:05:00.000Z'),lateChange=pc(so,'root-o','root-o','next-o','2027-01-02T00:06:00.000Z');
+ await deliver(lateChange);
+ await deliver(historical(lateRoot),historical(lateNext),historical(lateActive));
+ assert.deepEqual([await planOf(so),...await subState(so)],['Profesional','next-o','ACTIVE'],'a plan_changed processed before the root creation still makes the successor current');
+ const lateRow=await client(so);
+ assert.deepEqual([lateRow?.chainId,lateRow?.planOccurredAt?.toISOString()],['root-o','2027-01-02T00:06:00.000Z'],'the late creations keep the chain and the plan_changed instant');
+ // Pre-existing row without a chain (created by a trial or a payment): it is unclaimed, so a late plan_changed takes it and the late root cannot override it.
+ const lateTrial=uid('u-plan-trial');
+ await deliver(envelope({type:'trial.started',userId:lateTrial,occurredAt:'2026-12-20T00:00:00.000Z',data:{trialId:'t-late',startedAt:'2026-12-20T00:00:00.000Z',endsAt:'2027-01-19T00:00:00.000Z'}}));
+ assert.equal((await client(lateTrial))?.chainId,null,'a trial creates the client row without a chain');
+ await deliver(pc(lateTrial,'root-t','root-t','next-t','2027-01-02T00:06:00.000Z'));
+ await deliver(historical(subCreated(lateTrial,'root-t','root-t','ACTIVE','2027-01-01T00:00:00.000Z')),historical(subCreated(lateTrial,'next-t','root-t','PENDING_AUTHORIZATION','2027-01-02T00:00:00.000Z',pro)),
+  historical(subMoved(lateTrial,'next-t','root-t','PENDING_AUTHORIZATION','ACTIVE','2027-01-02T00:05:00.000Z')));
+ const trialRow=await client(lateTrial);
+ assert.deepEqual([trialRow?.planName,trialRow?.subscriptionId,trialRow?.subscriptionStatus,trialRow?.chainId,trialRow?.trialStatus],['Profesional','next-t','ACTIVE','root-t','active'],'a plan_changed over a trial row (no chain) makes the successor current and keeps the trial');
+ const latePaid=uid('u-plan-paid');
+ await deliver(envelope({type:'payment.credited',userId:latePaid,occurredAt:'2027-01-01T12:00:00.000Z',naturalKey:'payment.credited:credit-late-'+stamp,
+  data:{...sampleData['payment.credited'],creditId:'credit-late-'+stamp,subscriptionId:'root-y',chainId:'root-y',creditedAt:'2027-01-01T12:00:00.000Z',periodStart:'2027-01-01T12:00:00.000Z'}}));
+ assert.deepEqual([(await client(latePaid))?.chainId,(await client(latePaid))?.firstPaymentAt!==null],[null,true],'a payment creates the client row without a chain');
+ await deliver(pc(latePaid,'root-y','root-y','next-y','2027-01-02T00:06:00.000Z'));
+ await deliver(historical(subCreated(latePaid,'root-y','root-y','ACTIVE','2027-01-01T00:00:00.000Z')));
+ const paidRow=await client(latePaid);
+ assert.deepEqual([paidRow?.planName,paidRow?.subscriptionId,paidRow?.chainId,paidRow?.firstPaymentAt!==null],['Profesional','next-y','root-y',true],'a plan_changed over a payment row (no chain) makes the successor current');
+ // The status rules read this row sanely while the successor has no status yet (chain set, subscription status still null).
+ const noStatus=statusFromProjection({client:{trialStatus:paidRow?.trialStatus??null,firstPaymentAt:paidRow?.firstPaymentAt??null,subscriptionStatus:paidRow?.subscriptionStatus??null}});
+ assert.equal(noStatus?.status,'client','paid with an unknown successor status is still Cliente');
+ assert.equal(statusFromProjection({client:{trialStatus:'converted',firstPaymentAt:null,subscriptionStatus:null}})?.status,'trial','converted trial with no subscription status yet stays En prueba (never a loss)');
+ assert.equal(statusFromProjection({client:{trialStatus:null,firstPaymentAt:null,subscriptionStatus:null}}),null,'nothing known: no change');
+ // A row of ANOTHER chain is never touched by a plan_changed of a different chain.
+ const otherChain=uid('u-plan-other');
+ await deliver(subCreated(otherChain,'root-a','root-a','ACTIVE','2027-01-01T00:00:00.000Z'));
+ await deliver(pc(otherChain,'root-b','root-b','next-b','2027-01-03T00:00:00.000Z'));
+ assert.deepEqual([await planOf(otherChain),...await subState(otherChain)],['Básico','root-a','ACTIVE'],'a plan_changed of another chain leaves the row alone');
+ // Reprocessing the same plan_changed (reprocess or redelivery) changes nothing.
+ const again=pc(sw,'root-w','root-w','next-w','2027-01-02T00:06:00.000Z');// fresh id and seq, same content
+ const beforeAgain=await client(sw);
+ await deliver(again);
+ const afterAgain=await client(sw);
+ assert.deepEqual([afterAgain?.planName,afterAgain?.subscriptionId,afterAgain?.subscriptionStatus,afterAgain?.chainId],[beforeAgain?.planName,beforeAgain?.subscriptionId,beforeAgain?.subscriptionStatus,beforeAgain?.chainId],'the same plan_changed twice is idempotent');
+
+ // Issue #452: an attempt that never got authorized or charged (still pending, ABANDONED) must not replace a chain that charged on the client card.
+ const credit=(userId:string,chainId:string,subscriptionId:string,creditedAt:string,tag:string)=>envelope({type:'payment.credited',userId,occurredAt:creditedAt,naturalKey:`payment.credited:${tag}-${stamp}`,
+  data:{...sampleData['payment.credited'],creditId:`${tag}-${stamp}`,subscriptionId,chainId,creditedAt,periodStart:creditedAt}});
+ const cardOf=async(userId:string)=>{const c=await client(userId);return [c?.chainId,c?.subscriptionId,c?.subscriptionStatus,c?.planName];};
+ // A chain that charged and was cancelled, then a newer chain that only ever was an attempt (the production case of 13/12): the card keeps the charged chain.
+ const dn=uid('u-452-keep');
+ await deliver(subCreated(dn,'sub-c1','chain-c1','ACTIVE','2027-02-01T00:00:00.000Z'),credit(dn,'chain-c1','sub-c1','2027-02-01T00:05:00.000Z','c1'),
+  subMoved(dn,'sub-c1','chain-c1','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dn),['chain-c1','sub-c1','CANCELLED','Básico'],'setup: the charged chain is on the card');
+ await deliver(subCreated(dn,'sub-a1','chain-a1','PENDING_AUTHORIZATION','2027-02-20T00:00:00.000Z',pro));
+ assert.deepEqual(await cardOf(dn),['chain-c1','sub-c1','CANCELLED','Básico'],'a pending attempt does not replace a chain that charged');
+ await deliver(subMoved(dn,'sub-a1','chain-a1','PENDING_AUTHORIZATION','ABANDONED','2027-02-21T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dn),['chain-c1','sub-c1','CANCELLED','Básico'],'an abandoned attempt does not replace a chain that charged');
+ assert.notEqual((await client(dn))?.firstPaymentAt,null,'the first payment of the charged chain is kept');
+ // A creation-failed attempt (born directly as CHARGE_DECLINED / ABANDONED) behaves the same.
+ await deliver(subCreated(dn,'sub-a2','chain-a2','ABANDONED','2027-02-22T00:00:00.000Z',pro),subCreated(dn,'sub-a3','chain-a3','CHARGE_DECLINED','2027-02-23T00:00:00.000Z',pro));
+ assert.deepEqual(await cardOf(dn),['chain-c1','sub-c1','CANCELLED','Básico'],'attempts born abandoned or declined do not replace a chain that charged');
+ // The attempt later gets authorized: it is now a real chain and takes the card, with its own status and plan.
+ await deliver(subCreated(dn,'sub-a4','chain-a4','PENDING_AUTHORIZATION','2027-03-01T00:00:00.000Z',pro));
+ assert.deepEqual(await cardOf(dn),['chain-c1','sub-c1','CANCELLED','Básico'],'a new pending chain still leaves the card alone');
+ await deliver(subMoved(dn,'sub-a4','chain-a4','PENDING_AUTHORIZATION','ACTIVE','2027-03-01T00:10:00.000Z'));
+ assert.deepEqual(await cardOf(dn),['chain-a4','sub-a4','ACTIVE','Profesional'],'a new chain that gets authorized takes over the card');
+ await deliver(subMoved(dn,'sub-a4','chain-a4','ACTIVE','CANCELLED','2027-03-05T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dn),['chain-a4','sub-a4','CANCELLED','Profesional'],'the status keeps following the current subscription events');
+ // A new chain that gets charged (a payment, no status event yet) takes over too.
+ const dp=uid('u-452-pay');
+ await deliver(subCreated(dp,'sub-p1','chain-p1','ACTIVE','2027-02-01T00:00:00.000Z'),credit(dp,'chain-p1','sub-p1','2027-02-01T00:05:00.000Z','p1'),subMoved(dp,'sub-p1','chain-p1','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'),
+  subCreated(dp,'sub-p2','chain-p2','PENDING_AUTHORIZATION','2027-02-20T00:00:00.000Z',pro));
+ assert.deepEqual(await cardOf(dp),['chain-p1','sub-p1','CANCELLED','Básico'],'setup: pending attempt after a charged chain');
+ await deliver(credit(dp,'chain-p2','sub-p2','2027-02-20T00:10:00.000Z','p2'));
+ assert.deepEqual(await cardOf(dp),['chain-p2','sub-p2','PENDING_AUTHORIZATION','Profesional'],'a new chain that charged takes over the card');
+ // When the row's chain never charged, a newer attempt still replaces it (today's behaviour), abandoned or not.
+ const dv=uid('u-452-void');
+ await deliver(subCreated(dv,'sub-v1','chain-v1','PENDING_AUTHORIZATION','2027-02-01T00:00:00.000Z'),subMoved(dv,'sub-v1','chain-v1','PENDING_AUTHORIZATION','ABANDONED','2027-02-02T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dv),['chain-v1','sub-v1','ABANDONED','Básico'],'setup: an abandoned chain that never charged is on the card');
+ await deliver(subCreated(dv,'sub-v2','chain-v2','PENDING_AUTHORIZATION','2027-02-20T00:00:00.000Z',pro),subMoved(dv,'sub-v2','chain-v2','PENDING_AUTHORIZATION','ABANDONED','2027-02-21T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dv),['chain-v2','sub-v2','ABANDONED','Profesional'],'an abandoned chain takes the card when the current chain never charged');
+ // Out-of-order delivery: the events of the abandoned (newer) chain arrive BEFORE those of the charged (older) chain.
+ const dq=uid('u-452-order');
+ await deliver(subCreated(dq,'sub-q2','chain-q2','PENDING_AUTHORIZATION','2027-02-20T00:00:00.000Z',pro),subMoved(dq,'sub-q2','chain-q2','PENDING_AUTHORIZATION','ABANDONED','2027-02-21T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dq),['chain-q2','sub-q2','ABANDONED','Profesional'],'setup: the abandoned attempt arrived first and the card had nothing better');
+ await deliver(subCreated(dq,'sub-q1','chain-q1','ACTIVE','2027-02-01T00:00:00.000Z'),credit(dq,'chain-q1','sub-q1','2027-02-01T00:05:00.000Z','q1'),subMoved(dq,'sub-q1','chain-q1','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dq),['chain-q1','sub-q1','CANCELLED','Básico'],'the charged chain that arrives late replaces the abandoned attempt that arrived first');
+ // Same, with the status and the payment of the charged chain arriving before its creation.
+ const dr=uid('u-452-order2');
+ await deliver(subCreated(dr,'sub-r2','chain-r2','ABANDONED','2027-02-20T00:00:00.000Z',pro));
+ await deliver(credit(dr,'chain-r1','sub-r1','2027-02-01T00:05:00.000Z','r1'),subMoved(dr,'sub-r1','chain-r1','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'));
+ await deliver(subCreated(dr,'sub-r1','chain-r1','PENDING_AUTHORIZATION','2027-02-01T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dr),['chain-r1','sub-r1','CANCELLED','Básico'],'a charged chain whose creation arrives last still takes the card from the abandoned one');
+ // An older charged chain that arrives late never replaces a newer one that charged.
+ const ds=uid('u-452-newer');
+ await deliver(subCreated(ds,'sub-s2','chain-s2','ACTIVE','2027-03-01T00:00:00.000Z',pro),credit(ds,'chain-s2','sub-s2','2027-03-01T00:05:00.000Z','s2'));
+ await deliver(historical(subCreated(ds,'sub-s1','chain-s1','CANCELLED','2027-01-01T00:00:00.000Z')),historical(credit(ds,'chain-s1','sub-s1','2027-01-01T00:05:00.000Z','s1')));
+ assert.deepEqual(await cardOf(ds),['chain-s2','sub-s2','ACTIVE','Profesional'],'an older charged chain delivered late does not replace a newer charged one');
+
+ // Review of #454. The row was made by a plan_changed before its creation arrived (chain start unknown): an older charged chain delivered late never takes it.
+ const dn1=uid('u-452-unknown-start');
+ await deliver(pc(dn1,'chain-n1','root-n1','next-n1','2027-03-01T00:06:00.000Z'));
+ assert.deepEqual(await cardOf(dn1),['chain-n1','next-n1',null,'Profesional'],'setup: a plan_changed made the row before its creation');
+ await deliver(subCreated(dn1,'sub-z1','chain-z1','ACTIVE','2027-01-01T00:00:00.000Z'),credit(dn1,'chain-z1','sub-z1','2027-01-01T00:05:00.000Z','z1'),subMoved(dn1,'sub-z1','chain-z1','ACTIVE','CANCELLED','2027-01-10T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dn1),['chain-n1','next-n1',null,'Profesional'],'a chain whose start is unknown on the card is not replaced by an older charged chain');
+ // A takeover by a chain with no readable plan clears the plan instead of leaving the previous chain's plan next to the new chain id.
+ const dnp=uid('u-452-noplan');
+ await deliver(subCreated(dnp,'sub-k1','chain-k1','ACTIVE','2027-02-01T00:00:00.000Z',pro),credit(dnp,'chain-k1','sub-k1','2027-02-01T00:05:00.000Z','k1'),subMoved(dnp,'sub-k1','chain-k1','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'));
+ assert.deepEqual(await cardOf(dnp),['chain-k1','sub-k1','CANCELLED','Profesional'],'setup: charged chain with a plan');
+ await deliver(subCreated(dnp,'sub-k2','chain-k2','PENDING_AUTHORIZATION','2027-03-01T00:00:00.000Z',null as unknown as Record<string,unknown>),subMoved(dnp,'sub-k2','chain-k2','PENDING_AUTHORIZATION','ACTIVE','2027-03-01T00:05:00.000Z'));
+ const noPlan=await client(dnp);
+ assert.deepEqual([noPlan?.chainId,noPlan?.subscriptionStatus,noPlan?.planName,noPlan?.planId,noPlan?.listAmountMinor],['chain-k2','ACTIVE',null,null,null],'a takeover without a plan does not keep the old chain plan');
+ // The same hold as status_changed: a chain whose current subscription died while its successor is alive does not take the card until the plan_changed adopts the successor.
+ // That plan_changed (a successor of ANOTHER chain) is also what takes the card.
+ const dh=uid('u-452-hold');
+ await deliver(subCreated(dh,'sub-h0','chain-h0','ACTIVE','2027-02-01T00:00:00.000Z'),credit(dh,'chain-h0','sub-h0','2027-02-01T00:05:00.000Z','h0'),subMoved(dh,'sub-h0','chain-h0','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'));
+ await deliver(subCreated(dh,'root-h','chain-h','PENDING_AUTHORIZATION','2027-03-01T00:00:00.000Z'),subCreated(dh,'next-h','chain-h','PENDING_AUTHORIZATION','2027-03-02T00:00:00.000Z',pro),
+  subMoved(dh,'root-h','chain-h','PENDING_AUTHORIZATION','CANCELLED','2027-03-02T00:05:00.000Z'),credit(dh,'chain-h','root-h','2027-03-01T00:10:00.000Z','h1'));
+ assert.deepEqual(await cardOf(dh),['chain-h0','sub-h0','CANCELLED','Básico'],'a chain whose current subscription died with a live successor does not take the card yet');
+ await deliver(pc(dh,'chain-h','root-h','next-h','2027-03-02T00:06:00.000Z'));
+ assert.deepEqual(await cardOf(dh),['chain-h','next-h','PENDING_AUTHORIZATION','Profesional'],'the plan_changed of another chain, already charged, takes the card with its successor');
+ // An attempt arriving on a row without chain (made by a trial) takes it as before (nothing charged); the charged chain that arrives later replaces it and the trial is kept.
+ const dt=uid('u-452-trial');
+ await deliver(envelope({type:'trial.started',userId:dt,occurredAt:'2027-01-20T00:00:00.000Z',data:{trialId:'t-452',startedAt:'2027-01-20T00:00:00.000Z',endsAt:'2027-02-19T00:00:00.000Z'}}));
+ await deliver(subCreated(dt,'sub-t2','chain-t2','PENDING_AUTHORIZATION','2027-02-20T00:00:00.000Z',pro));
+ assert.deepEqual(await cardOf(dt),['chain-t2','sub-t2','PENDING_AUTHORIZATION','Profesional'],'an attempt takes a row with no chain (nothing charged yet)');
+ await deliver(subCreated(dt,'sub-t1','chain-t1','ACTIVE','2027-02-01T00:00:00.000Z'),credit(dt,'chain-t1','sub-t1','2027-02-01T00:05:00.000Z','t1'));
+ const trialCard=await client(dt);
+ assert.deepEqual([trialCard?.chainId,trialCard?.subscriptionStatus,trialCard?.planName,trialCard?.trialStatus],['chain-t1','ACTIVE','Básico','active'],'the charged chain replaces the attempt on the trial row and the trial is kept');
+ // Replaying the same events (fresh ids and seqs, same content) changes nothing.
+ const replay=(u:string)=>[subCreated(u,'sub-y1','chain-y1','ACTIVE','2027-02-01T00:00:00.000Z'),credit(u,'chain-y1','sub-y1','2027-02-01T00:05:00.000Z','y1'),subMoved(u,'sub-y1','chain-y1','ACTIVE','CANCELLED','2027-02-10T00:00:00.000Z'),
+  subCreated(u,'sub-y2','chain-y2','PENDING_AUTHORIZATION','2027-02-20T00:00:00.000Z',pro),subMoved(u,'sub-y2','chain-y2','PENDING_AUTHORIZATION','ABANDONED','2027-02-21T00:00:00.000Z'),
+  subCreated(u,'sub-y3','chain-y3','PENDING_AUTHORIZATION','2027-03-01T00:00:00.000Z',pro),subMoved(u,'sub-y3','chain-y3','PENDING_AUTHORIZATION','ACTIVE','2027-03-01T00:10:00.000Z')];
+ const dy=uid('u-452-replay');
+ await deliver(...replay(dy));
+ const firstPass=await cardOf(dy);
+ assert.deepEqual(firstPass,['chain-y3','sub-y3','ACTIVE','Profesional'],'setup: the authorized chain is on the card');
+ const storedFor=async(u:string)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM hospeda_events WHERE subject_user_id=${u}`.execute(db)).rows[0].n);
+ const unprocessedFor=async(u:string)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM hospeda_events WHERE subject_user_id=${u} AND processed_at IS NULL`.execute(db)).rows[0].n);
+ const storedBefore=await storedFor(dy),paymentsBefore=(await db.selectFrom('hospedaPayments').select('creditId').where('userId','=',dy).execute()).length;
+ // Fresh ids, seqs and natural keys for the same facts (the credit keeps its creditId): the events are stored and processed again for real.
+ await deliver(...replay(dy).map(e=>e.type==='payment.credited'?{...e,naturalKey:e.naturalKey+'-again'}:e));
+ assert.equal(await storedFor(dy),storedBefore+7,'the replayed events went through ingestion (stored again)');
+ assert.equal(await unprocessedFor(dy),0,'and all of them were processed');
+ assert.equal((await db.selectFrom('hospedaPayments').select('creditId').where('userId','=',dy).execute()).length,paymentsBefore,'the replayed credit is not counted twice');
+ assert.deepEqual(await cardOf(dy),firstPass,'replaying the same events changes nothing');
+ // Re-election: the row is made by a plan_changed (chain start unknown), a newer charged chain is refused, then the creation of the row chain arrives: the newer chain takes the card.
+ const de=uid('u-452-reelect');
+ await deliver(pc(de,'chain-e1','root-e1','next-e1','2027-03-01T00:06:00.000Z'));
+ await deliver(subCreated(de,'sub-e2','chain-e2','ACTIVE','2027-04-01T00:00:00.000Z',pro),credit(de,'chain-e2','sub-e2','2027-04-01T00:05:00.000Z','e2'));
+ assert.deepEqual(await cardOf(de),['chain-e1','next-e1',null,'Profesional'],'setup: the newer charged chain is refused while the row chain start is unknown');
+ await deliver(historical(subCreated(de,'root-e1','chain-e1','ACTIVE','2027-02-01T00:00:00.000Z')));
+ assert.deepEqual(await cardOf(de),['chain-e2','sub-e2','ACTIVE','Profesional'],'once the row chain start is known the newer charged chain takes the card');
+
  // Succession closed before capture (R→S1), then a live one (S1→S2); the backfill later sends R, S1 and plan_changed R→S1 as historical with a
  // higher seq but an older effectiveAt. The current subscription follows the most recent effectiveAt (the planOccurredAt guard), so it stays S2.
  const sp=uid('u-precapture');
  await deliver(subCreated(sp,'s2-p','root-p','PENDING_AUTHORIZATION','2027-01-10T00:00:00.000Z'),subMoved(sp,'s2-p','root-p','PENDING_AUTHORIZATION','ACTIVE','2027-01-10T00:05:00.000Z'),
   subMoved(sp,'s1-p','root-p','ACTIVE','CANCELLED','2027-01-10T00:06:00.000Z'),subSucceeded(sp,'root-p','s1-p','s2-p','2027-01-10T00:06:00.000Z'));
  assert.deepEqual(await subState(sp),['s2-p','ACTIVE'],'a live succession seen without its root ends on the successor');
- const historical=(e:ReturnType<typeof envelope>)=>({...e,historical:true});
  await deliver(historical(subCreated(sp,'root-p','root-p','CANCELLED','2026-01-01T00:00:00.000Z')),historical(subCreated(sp,'s1-p','root-p','CANCELLED','2026-06-01T00:00:00.000Z')),
   historical(subSucceeded(sp,'root-p','root-p','s1-p','2026-06-02T00:00:00.000Z')));
  assert.deepEqual(await subState(sp),['s2-p','ACTIVE'],'a backfilled older succession (higher seq, older effectiveAt) never moves the current subscription back');

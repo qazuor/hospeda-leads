@@ -119,9 +119,13 @@ try{
  // Smoke 3 m11: a seller's task on a business she cannot open is flagged, so the list never links to a dead record.
  const stranded=await db.insertInto('crmTasks').values({accountId:handedOver,title:'Tarea en negocio ajeno',typeId:'followup',assignedUserEmail:seller.email,dueDate:addDaysTo(today,3),kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
  {const flagged=new Map((await read(seller)).tasks.map(t=>[t.id,t]));
-  assert.equal(flagged.get(String(stranded.id))?.canOpenAccount,false,'A business owned by someone else cannot be opened');
+  assert.equal(flagged.get(String(stranded.id))?.canOpenAccount,true,'A live business owned by someone else opens read-only');
   assert.equal(flagged.get(String(auto.id))?.canOpenAccount,true,'Her own business can be opened');
   await db.deleteFrom('crmTasks').where('id','=',stranded.id).execute();}
+ {const archived=await makeAccount({assignedUserEmail:admin.email});await db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',archived).execute();
+  const dead=await db.insertInto('crmTasks').values({accountId:archived,title:'Tarea en negocio ajeno archivado',typeId:'followup',assignedUserEmail:seller.email,dueDate:addDaysTo(today,3),kind:'manual',origin:'self'}).returning('id').executeTakeFirstOrThrow();
+  assert.ok(!(await read(seller)).tasks.some(t=>t.id===String(dead.id)),'A task on an archived business of someone else never reaches the seller, so it never links to a record she cannot open');
+  await db.deleteFrom('crmTasks').where('id','=',dead.id).execute();}
  // List: groups, counts, labels, privacy.
  const mine=await read(seller);
  const byId=new Map(mine.tasks.map(t=>[t.id,t]));
@@ -138,7 +142,8 @@ try{
  assert((await read(seller,{filter:'general'})).tasks.every(t=>t.accountId===null));
  assert((await read(seller,{filter:'with_business'})).tasks.every(t=>t.accountId!==null));
  await read(seller,{responsible:'all'},403);await read(seller,{responsible:other.email},403);
- await read(seller,{accountId:foreign},403);
+ // Owner decision 2026-12-19: the tasks of a foreign live business are readable (read only) and never name another assignee.
+ { const foreignTasks=await read(seller,{accountId:foreign});assert.ok(foreignTasks.tasks.every(t=>t.assignedUserEmail===null||t.mine),'no other assignee email for a seller'); }
  const team=await read(admin,{responsible:'all'});
  assert(team.assignableUsers.some(u=>u.email===seller.email));assert(!team.assignableUsers.some(u=>u.email===inactive.email));
  const ficha=await read(seller,{accountId:own});

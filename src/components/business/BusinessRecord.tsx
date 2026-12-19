@@ -46,6 +46,8 @@ export type RecordModel = {
   detail: CommercialDetail; admin: boolean; today: string; person: string | null;
   /** Smoke 3 m5: archived and not writable by the viewer: the banner explains and the contact actions are hidden. */
   archivedReadOnly: boolean;
+  /** Owner decision 2026-12-19: a seller reads a business that is not hers; the contact and register actions are hidden and the banner offers «Reclamar». */
+  foreign: boolean;
   /** Smoke 3 m6: code of the merged business the user opened, shown as a banner on the business that remained. */
   mergedFromCode: string | null;
   channelState: Record<RecordChannel, string>; registerReason: string; noteReason: string;
@@ -126,7 +128,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     onReportNotExists: own && !detail.pendingReport && !admin ? () => setDialog({ kind: 'not_exists' }) : undefined,
     onRecordDnc: own && !account.doNotContact ? () => setDialog({ kind: 'dnc' }) : undefined,
     // Smoke 3 C10/m5: «Derivar al admin» is the seller's action, and an archived business cannot be referred.
-    onRefer: !admin && !account.referredToLeandro && !account.deletedAt && !account.archivedAt ? () => setDialog({ kind: 'refer' }) : undefined,
+    onRefer: !admin && !detail.access && !account.referredToLeandro && !account.deletedAt && !account.archivedAt ? () => setDialog({ kind: 'refer' }) : undefined,
     referral: admin && referralMode && !account.deletedAt ? { endLabel: endReferralLabel({ mode: referralMode }), onEnd: () => setDialog({ kind: 'referral', mode: referralMode, action: 'end' }),
       switchLabel: switchReferralLabel({ mode: referralMode }), onSwitch: () => setDialog({ kind: 'referral', mode: referralMode, action: 'switch' }) } : undefined,
     onChangeResponsible: admin && !account.deletedAt && !account.mergedIntoId ? () => setDialog({ kind: 'responsible' }) : undefined,
@@ -135,12 +137,12 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
     onTrash: admin ? () => setDialog({ kind: 'editor', target: { kind: 'delete_account' } }) : undefined,
   };
   const model: RecordModel = {
-    detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }), archivedReadOnly: !!account.archivedAt && !own, mergedFromCode,
+    detail, admin, today: localDay(), person: mainPersonLabel({ contacts: detail.contacts }), archivedReadOnly: !!account.archivedAt && !own, foreign: !!detail.access, mergedFromCode,
     channelState, channelAdd, addChannel, registerReason: lockedReason, noteReason, menu, dncSince: dncDay, onTimelineLoaded,
     openChannel, openRegister: () => setDialog({ kind: 'register', openedFrom: 'general' }), openNote: () => setDialog({ kind: 'note' }),
     completeTask: task => void complete({ id: task.id, title: task.title, updatedAt: findWork(task)?.updatedAt }), completing: !!completing,
     postpone: task => { const work = findWork(task); if (work) setDialog({ kind: 'postpone', task: work }); },
-    postponeReason: tasks.isPending ? 'Cargando las tareas…' : tasks.error ? 'No se pudieron cargar las tareas.' : '',
+    postponeReason: !own ? lockedReason : tasks.isPending ? 'Cargando las tareas…' : tasks.error ? 'No se pudieron cargar las tareas.' : '',
     openPostponeWork: task => setDialog({ kind: 'postpone', task }), openNewTask: () => setDialog({ kind: 'task' }),
     verify: () => verifyMutation.mutate(), verifying: verifyMutation.isPending,
     editAccount: () => setDialog({ kind: 'editor', target: { kind: 'account', item: account } }),
@@ -178,7 +180,7 @@ export function BusinessRecord({ accountId }: { accountId: string }) {
         </div>
         <RecordActionsMenu actions={menu} archived={!!account.archivedAt}/>
       </div>
-      {!model.archivedReadOnly && <div className={styles.actions}>
+      {!model.archivedReadOnly && !model.foreign && <div className={styles.actions}>
         <div className={styles.channelRow}><ChannelButtons state={channelState} add={channelAdd} onAdd={addChannel} onChannel={openChannel}/></div>
         <RecordPrimaryActions registerReason={model.registerReason} noteReason={model.noteReason} onRegister={model.openRegister} onNote={model.openNote} onTask={model.openNewTask} taskReason={own ? '' : lockedReason || 'Solo su responsable o un admin puede cargar tareas en este negocio.'}/>
       </div>}

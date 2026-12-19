@@ -21,7 +21,7 @@ for(const width of [1280])test(`system views coexist with personal views at ${wi
  await page.goto('/accounts');await expect(page.locator('tbody tr[data-business-id]')).toHaveCount(3);
 
  const selector=page.getByRole('region',{name:'Vistas guardadas',exact:true});
- await expect(selector.locator('[data-view-id^="system:"]')).toHaveCount(5);await expect(selector.locator('[data-view-id="system:all"],[data-view-id="system:unassigned"]'),'a seller does not get «Todos» or «Sin responsable»').toHaveCount(0);
+ await expect(selector.locator('[data-view-id^="system:"]')).toHaveCount(7);await expect(selector.locator('[data-view-id="system:all"],[data-view-id="system:unassigned"]'),'a seller also gets «Todos» and «Sin responsable» (owner decision 2026-12-19)').toHaveCount(2);
  await expect(selector.locator('[data-view-id^="personal:"]')).toHaveCount(1);
  const mine=page.waitForRequest(r=>{const url=new URL(r.url());return url.pathname.endsWith('/leads')&&(url.searchParams.get('filterGroups')??'').includes('viewer@example.com');});
  await selector.locator('[data-view-id="system:mine"]').click();await mine;

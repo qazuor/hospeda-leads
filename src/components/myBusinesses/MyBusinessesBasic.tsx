@@ -15,7 +15,7 @@ import { MyBusinessesFiltersSheet } from './MyBusinessesFiltersSheet';
 import { getMyBusinesses } from '../../endpoints/my_businesses_GET.schema';
 import { getSettings } from '../../endpoints/settings_GET.schema';
 import type { MyBusinessRow } from '../../helpers/myBusinesses';
-import { CHIP_EMPTY_TEXT, CHIP_OPTIONS, MOBILE_ROW_CHIPS, RUBRO_OPTIONS, SORT_OPTIONS, hasNarrowingFilters, listSubtitle, nextStepView, readBasicListState, writeBasicListState, type BasicListState } from '../../helpers/myBusinessesView';
+import { CHIP_EMPTY_TEXT, CHIP_OPTIONS, MINE_RESPONSIBLE, MOBILE_ROW_CHIPS, RUBRO_OPTIONS, SELLER_RESPONSIBLE_OPTIONS, SORT_OPTIONS, hasNarrowingFilters, listSubtitle, nextStepView, readBasicListState, writeBasicListState, type BasicListState } from '../../helpers/myBusinessesView';
 import { useDebounce } from '../../helpers/useDebounce';
 import { useIsMobile } from '../../helpers/useIsMobile';
 import { localDay } from '../../helpers/workDates';
@@ -31,20 +31,21 @@ export interface MyBusinessesBasicProps {
 }
 
 /**
- * «Mis negocios», basic mode (spec 111 D10, tablero 2, M2, M3). Sellers always see their own businesses (the server enforces it);
- * admins get «Responsable». Chips, search, Ciudad, Rubro and «Ordenar por» live in the URL; 50 rows per page with «Ver más».
+ * «Mis negocios», basic mode (spec 111 D10, tablero 2, M2, M3). Sellers start on their own businesses and, like admins, can switch
+ * «Responsable» to all of them or the unassigned ones (owner decision 2026-12-19; the rows of others are read only). Chips, search, Ciudad, Rubro and «Ordenar por» live in the URL; 50 rows per page with «Ver más».
  */
 export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps) {
   const [params, setParams] = useSearchParams();
-  const state = readBasicListState({ params });
+  const defaultResponsible = admin ? 'all' : MINE_RESPONSIBLE;
+  const state = readBasicListState({ params, defaultResponsible });
   const mobile = useIsMobile();
   const [search, setSearch] = React.useState(state.q);
   const debounced = useDebounce(search, 300);
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [note, setNote] = React.useState<NoteTarget | null>(null);
-  const update = React.useCallback((next: BasicListState) => setParams(current => writeBasicListState({ params: current, state: next }), { replace: true }), [setParams]);
+  const update = React.useCallback((next: BasicListState) => setParams(current => writeBasicListState({ params: current, state: next, defaultResponsible }), { replace: true }), [setParams]);
   React.useEffect(() => { if (debounced !== state.q) update({ ...state, q: debounced }); }, [debounced]); // eslint-disable-line react-hooks/exhaustive-deps
-  const request = { chip: state.chip, q: state.q.trim() || undefined, city: state.city || undefined, rubro: state.rubro || undefined, sort: state.sort, responsible: admin ? (state.responsible as 'all') : undefined };
+  const request = { chip: state.chip, q: state.q.trim() || undefined, city: state.city || undefined, rubro: state.rubro || undefined, sort: state.sort, responsible: state.responsible === MINE_RESPONSIBLE ? undefined : (state.responsible as 'all') };
   const list = useInfiniteQuery({
     queryKey: ['my-businesses', request],
     initialPageParam: 1,
@@ -53,7 +54,7 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
     placeholderData: previous => previous,
   });
   const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: admin, staleTime: 300_000 });
-  const responsibles = admin ? [{ value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }, ...(settings.data?.users ?? []).map(user => ({ value: user.email, label: user.displayName || user.email }))] : null;
+  const responsibles = !admin ? SELLER_RESPONSIBLE_OPTIONS : [{ value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }, ...(settings.data?.users ?? []).map(user => ({ value: user.email, label: user.displayName || user.email }))];
   const first = list.data?.pages[0], rows = list.data?.pages.flatMap(page => page.rows) ?? [], total = first?.total ?? 0, counts = first?.counts, cities = first?.cities ?? [];
   const today = localDay(), loading = list.isPending, stale = list.isPlaceholderData;
   // Smoke 3 M3: remember the filters and scroll, and restore them after browser Back or the record's «volver» link.
@@ -78,7 +79,7 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
   const chipButton = (value: BasicListState['chip'], label: string) => <button key={value} type="button" className={`${styles.chip} ${state.chip === value ? styles.chipOn : ''}`} aria-pressed={state.chip === value} onClick={() => update({ ...state, chip: value })}>{label}{counts && <span className={styles.chipCount}>{counts[value].toLocaleString('es-AR')}</span>}</button>;
   return <main className={styles.page} onClickCapture={() => { if (!restoreTarget.current) saveListReturn({ search: window.location.search, scrollY: window.scrollY }); }}>
     <header className={styles.header}>
-      <div><h1>{VOCAB.myBusinesses}</h1><p>{allCount === undefined ? ' ' : listSubtitle({ admin, total: allCount })}</p></div>
+      <div><h1>{VOCAB.myBusinesses}</h1><p>{allCount === undefined ? ' ' : listSubtitle({ total: allCount })}</p></div>
       <div className={styles.headerActions}>{modeSwitch}<Button asChild className={styles.addButton}><Link to="/accounts/new"><Plus size={18} aria-hidden="true"/>{VOCAB.addBusiness}</Link></Button></div>
     </header>
 
@@ -111,7 +112,7 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
       </section>}
 
     <Link to="/accounts/new" className={styles.fab} aria-label={VOCAB.addBusiness}><Plus size={24} aria-hidden="true"/></Link>
-    {mobile && <MyBusinessesFiltersSheet opened={sheetOpen} state={state} counts={counts} cities={cities} responsibles={responsibles} onApply={update} onClose={() => setSheetOpen(false)}/>}
+    {mobile && <MyBusinessesFiltersSheet opened={sheetOpen} state={state} counts={counts} cities={cities} responsibles={responsibles} defaultResponsible={defaultResponsible} onApply={update} onClose={() => setSheetOpen(false)}/>}
     {note && <BusinessNoteDialog target={note} onClose={() => setNote(null)}/>}
   </main>;
 }

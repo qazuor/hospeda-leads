@@ -34,19 +34,32 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('MyBusinessesBasic (desktop)', () => {
-  it('shows the seller scope, the five columns and the H code', async () => {
+  it('shows the plain count, the seller «Responsable» selector, the five columns and the H code', async () => {
     // Arrange + Act
     setup();
     // Assert
     expect(await screen.findByText('Hostería Río')).toBeTruthy();
-    expect(screen.getByText('Ves solo los negocios a tu nombre, también los que tienen un pedido de ayuda al admin · 2 en total')).toBeTruthy();
+    expect(screen.getByText('2 negocios')).toBeTruthy();
     expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual(['Negocio', 'Estado', 'Último contacto', 'Próximo paso', 'Contactar']);
     expect(screen.getByText('H12')).toBeTruthy();
     expect(screen.getByText('Te respondió · WhatsApp · ayer')).toBeTruthy();
     expect(screen.getByText('Mandar propuesta')).toBeTruthy();
     expect(screen.getByText('Primer contacto')).toBeTruthy();
-    expect(screen.queryByLabelText('Responsable')).toBeNull();
+    expect((screen.getByLabelText('Responsable') as HTMLSelectElement).value).toBe('mine');
+    expect([...(screen.getByLabelText('Responsable') as HTMLSelectElement).options].map(option => option.textContent)).toEqual(['Mis negocios', 'Todos', 'Sin responsable']);
     expect(screen.getByText('Mostrando 2 de 2')).toBeTruthy();
+  });
+  it('lets a seller list everyone\'s businesses and the unassigned ones, sending «Responsable» to the server', async () => {
+    setup();
+    await screen.findByText('Hostería Río');
+    expect(api.list.mock.calls[0]![0].responsible).toBeUndefined();
+    fireEvent.change(screen.getByLabelText('Responsable'), { target: { value: 'all' } });
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ responsible: 'all' }), expect.anything()));
+    expect(screen.getByLabelText('url').textContent).toBe('?responsible=all');
+    fireEvent.change(screen.getByLabelText('Responsable'), { target: { value: 'none' } });
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ responsible: 'none' }), expect.anything()));
+    fireEvent.change(screen.getByLabelText('Responsable'), { target: { value: 'mine' } });
+    await waitFor(() => expect(screen.getByLabelText('url').textContent).toBe(''));
   });
   it('keeps «Ordenar por» apart from the chips and writes both to the URL', async () => {
     setup();
@@ -69,6 +82,14 @@ describe('MyBusinessesBasic (desktop)', () => {
     // Owner decision N15: a note is not a contact, so «Nota» stays open on a No contactar business.
     const note = within(blocked).getByRole('button', { name: 'Nota' });
     expect(note.hasAttribute('disabled') || note.getAttribute('aria-disabled') === 'true').toBe(false);
+  });
+  it('disables every contact action of a business the seller cannot modify (read only)', async () => {
+    api.list.mockResolvedValue({ rows: [{ ...base, canModify: false }], total: 1, counts, cities: [] });
+    setup();
+    await screen.findByText('Hostería Río');
+    const group = screen.getByRole('group', { name: 'Contactar a Hostería Río' });
+    expect(within(group).queryByRole('link')).toBeNull();
+    for (const button of within(group).getAllByRole('button')) expect(button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true').toBe(true);
   });
   it('gives admins the «Responsable» filter and sends it', async () => {
     setup({ admin: true });

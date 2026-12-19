@@ -6,7 +6,7 @@ import {getServerUserSession} from "../helpers/getServerUserSession";
 import {parseBody} from '../helpers/parseBody';
 import {setWorkActor} from "../helpers/workAudit";
 import {assertActiveAssignee} from '../helpers/activeAssignee';
-import {CrmForbidden,isOwnBusiness,assertAccountNoteWritable,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,lockAccounts} from '../helpers/crmPermissions';
+import {CrmForbidden,isOwnBusiness,assertAccountNoteWritable,assertAccountViewable,assertAccountWritable,assertBusinessVisible,assertCanRecordDoNotContact,expectedRequestKind,isForeignReadOnly,lockAccounts} from '../helpers/crmPermissions';
 import {canonicalInstagramProfile,INSTAGRAM_PROFILE_INVALID} from '../helpers/instagramChat';
 import {accountExtraFields} from '../helpers/dataNormalization';
 import {acceptedInvitation} from '../helpers/operationalUsersSql';
@@ -36,12 +36,12 @@ const can=(check:()=>void)=>{try{check();return true;}catch{return false;}};
 /** Result of the automatic tasks cancelled when an admin archives a business. */
 export const ARCHIVED_TASK_RESULT='Se canceló porque el negocio se archivó';
 
-/** GET /_api/commercial?accountId=. Auth: session. Permission: `assertBusinessVisible` (a seller only opens her own businesses). */
-/** B-1: user emails on a business a seller may see: only their own. The business's own `email` is contact data and stays. */
+/** GET /_api/commercial?accountId=. Auth: session. Permission: `assertBusinessVisible` (a seller reads every live business, writes only her own; `access` says so). */
+/** B-1: user emails on a business a seller may see: only their own, except the responsible (owner decision 2026-12-19, option A: a seller sees who has any business). The business's own `email` is contact data and stays. */
 export function withVisibleEmails<T extends {assignedUserEmail:string|null;referredOriginalOwnerEmail:string|null;verifiedByEmail:string|null;deletedByEmail:string|null}>({account,viewer}:{account:T;viewer:{email:string;role:'admin'|'user'}}):T {
  if(viewer.role==='admin')return account;
  const own=(email:string|null)=>email===viewer.email?email:null;
- return {...account,assignedUserEmail:own(account.assignedUserEmail),referredOriginalOwnerEmail:own(account.referredOriginalOwnerEmail),verifiedByEmail:own(account.verifiedByEmail),deletedByEmail:own(account.deletedByEmail)};
+ return {...account,referredOriginalOwnerEmail:own(account.referredOriginalOwnerEmail),verifiedByEmail:own(account.verifiedByEmail),deletedByEmail:own(account.deletedByEmail)};
 }
 
 /**
@@ -63,7 +63,8 @@ export async function get(request:Request){
     const input=commercialQuery.parse(queryParams(request));
     const accountId=await resolveAccount(db,input.accountId);
     const account=await db.selectFrom("crmAccounts").selectAll().where("id","=",accountId).executeTakeFirstOrThrow();
-    assertBusinessVisible(user,account,user.role==='admin'||account.deletedAt||isOwnBusiness(user,account)?{}:await sellerAccessFacts({account,user}));
+    const foreign=isForeignReadOnly(user,account),facts=foreign?await sellerAccessFacts({account,user}):null;
+    assertBusinessVisible(user,account,facts??{});
     const today=localDay();
     const [contacts,classifications,groups,tasks,pendingSale,pendingReport,assigned,users]=await Promise.all([
       db.selectFrom("crmContacts").selectAll().where("deletedAt","is",null).where("accountId","=",accountId).orderBy("isPrimary","desc").orderBy("name").execute(),
@@ -79,7 +80,8 @@ export async function get(request:Request){
     const emails=[...new Set([account.assignedUserEmail,...tasks.map(t=>t.assignedUserEmail),pendingSale?.sellerEmail,pendingReport?.reporterEmail].filter((e):e is string=>!!e))];
     const people=new Map((emails.length?await db.selectFrom('users').select(['email','displayName','role']).where('email','in',emails).execute():[]).map(u=>[u.email,u]));
     /** Admin names never reach a seller (the §Historia rule applied to the whole detail), not even as responsible of a referred business. */
-    // B-1: a seller sees only their own name; other sellers and admins stay unnamed.
+    // B-1: task assignees, sale and report authors: a seller sees only their own name. The business responsible is named for everyone (option A, 2026-12-19).
+    const responsibleName=(()=>{const u=account.assignedUserEmail?people.get(account.assignedUserEmail):undefined;return u?u.displayName:null;})();
     const nameOf=(email:string|null|undefined)=>{const u=email?people.get(email):undefined;return u&&(user.role==='admin'||u.email===user.email)?u.displayName:null;};
     const [group]=groups;
     const dncPhones=await findDncPhoneBusinessesForPeople(db,contacts.map(c=>({id:c.id,phone:c.phone})),accountId);
@@ -89,13 +91,14 @@ export async function get(request:Request){
     const nextTasks:BusinessTask[]=tasks.map(t=>{const due=dayText(t.dueDate);return {id:String(t.id),title:t.title,dueDate:due,dueAt:t.dueAt,kind:t.kind,origin:t.origin,assigneeName:nameOf(t.assignedUserEmail),mine:t.assignedUserEmail===user.email,overdue:due<today};});
     const writable=can(()=>assertAccountWritable(user,account));
     const detail:CommercialDetail={
-      account:{...withVisibleEmails({account,viewer:user}),code:businessCode(account.id),classifications,hasResponsible:!!account.assignedUserEmail,responsibleIsAdmin:people.get(account.assignedUserEmail??'')?.role==='admin',responsibleName:nameOf(account.assignedUserEmail),assignedSince:assigned.rows[0]?.at??account.createdAt,verified:!!account.verifiedAt},
+      account:{...withVisibleEmails({account,viewer:user}),code:businessCode(account.id),classifications,hasResponsible:!!account.assignedUserEmail,responsibleIsAdmin:people.get(account.assignedUserEmail??'')?.role==='admin',responsibleName,assignedSince:assigned.rows[0]?.at??account.createdAt,verified:!!account.verifiedAt},
       contacts:contacts.map(c=>({...c,dncPhoneBusinesses:dncPhones.get(String(c.id))??[]})),
       sellerGroup:group?{id:group.groupId,state:groupSellerState({members:group.members}).state,members:group.members.map(m=>{const open=can(()=>assertBusinessVisible(user,m));return {id:m.id,code:businessCode(m.id),name:open?m.nombre:'negocio de otro vendedor',city:open?m.ciudad:null,status:open?m.status:null,archived:!!m.archivedAt,deleted:!!m.deletedAt,merged:!!m.mergedIntoId,canOpen:open};})}:null,
       users,nextTasks,
       /** Smoke 3 m6: the URL id was merged into this business; the record moves to the target and says so. */mergedFrom:accountId!==input.accountId?{id:input.accountId,code:businessCode(input.accountId)}:null,
       pendingSale:pendingSale?{id:String(pendingSale.id),soldAt:pendingSale.soldAt,sellerName:nameOf(pendingSale.sellerEmail),previousStatus:pendingSale.previousStatus,mine:(pendingSale.sellerEmail??'').toLowerCase()===user.email.toLowerCase(),markedByMe:!pendingSale.markedByEmail||pendingSale.markedByEmail.toLowerCase()===user.email.toLowerCase()}:null,
       pendingReport:pendingReport?{id:String(pendingReport.id),createdAt:pendingReport.createdAt,reporterName:nameOf(pendingReport.reporterEmail)}:null,
+      access:facts?{readOnly:true,unassigned:!account.assignedUserEmail,requestKind:account.doNotContact?null:expectedRequestKind({account}),...facts}:null,
       canEditContactData:writable,canModify:writable,canAddNote:can(()=>assertAccountNoteWritable(user,account)),
       trialEndsAt:trial?.trialEndsAt??null,
     };

@@ -37,9 +37,9 @@ try{
   [requestsPost,{action:'create',accountId:foreign,kind:'transfer',requestKey:randomUUID()}],[reviewPost,{action:'confirm_sale',saleId:'1'}],[noticesPost,{action:'read_all'}]];
  for(const [handler,body] of writes)assert.equal(await status(handler,anonymous,{body}),401,`anonymous write ${handler.name}`);
 
- // Another seller's business: no read, no write (403), but it can be requested.
- assert.equal(await status(commercialGet,seller,{query:{accountId:foreign}}),403);
- assert.equal(await status(timeline,seller,{query:{accountId:foreign}}),403);
+ // Another seller's business (owner decision 2026-12-19): a live one is readable (read only), every write is 403, and it can be requested.
+ assert.equal(await status(commercialGet,seller,{query:{accountId:foreign}}),200);
+ assert.equal(await status(timeline,seller,{query:{accountId:foreign}}),200);
  for(const body of [{accountId:foreign,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}])assert.equal(await status(communicate,seller,{body}),403);
  assert.equal(await status(changeStatus,seller,{body:{accountId:foreign,status:'interested',expectedStatus:'contacted'}}),403);
  assert.equal(await status(verification,seller,{body:{action:'verify',accountId:foreign}}),403);
@@ -47,10 +47,14 @@ try{
  assert.equal(await status(commercialPost,seller,{body:{action:'contact_save',accountId:foreign,name:'X'}}),403);
  assert.equal(await status(commercialPost,seller,{body:{action:'dnc_record',accountId:foreign,reason:'No llamar'}}),403);
  assert.equal(await status(requestsPost,seller,{body:{action:'create',accountId:foreign,kind:'transfer',requestKey:randomUUID()}}),200);
- const sellerList=expectStatus(await call<{rows:{id:string}[]}>(list,{user:seller,query:{pageSize:'100'}}),200,'list');
- assert.ok(!sellerList.rows.some(r=>r.id===foreign),'the advanced list never shows another seller\'s business');
- const sellerMine=expectStatus(await call<{rows:{id:string}[]}>(myBusinesses,{user:seller,query:{responsible:other.email}}),200,'mine');
- assert.ok(!sellerMine.rows.some(r=>r.id===foreign));
+ const sellerList=expectStatus(await call<{rows:{id:string;canModify:boolean}[]}>(list,{user:seller,query:{idExact:foreign}}),200,'list');
+ assert.deepEqual(sellerList.rows.map(r=>[r.id,r.canModify]),[[foreign,false]],'the advanced list shows another seller\'s live business, read only');
+ const sellerMine=expectStatus(await call<{rows:{id:string;canModify:boolean}[]}>(myBusinesses,{user:seller,query:{}}),200,'mine');
+ assert.ok(!sellerMine.rows.some(r=>r.id===foreign),'«Mis negocios» without «Responsable» stays her own');
+ const sellerAll=expectStatus(await call<{rows:{id:string;canModify:boolean}[]}>(myBusinesses,{user:seller,query:{responsible:'all',q:foreign}}),200,'all');
+ assert.deepEqual(sellerAll.rows.map(r=>[r.id,r.canModify]),[[foreign,false]],'«Todos» lists another seller\'s business, read only');
+ const sellerOther=expectStatus(await call<{rows:{id:string;canModify:boolean}[]}>(myBusinesses,{user:seller,query:{responsible:other.email,q:foreign}}),200,'other responsible');
+ assert.deepEqual(sellerOther.rows.map(r=>[r.id,r.canModify]),[[foreign,false]],'filtering by another responsible lists it read only');
 
  // No contactar and archived: readable, every write 403 for the seller.
  for(const accountId of [dnc,archived]){

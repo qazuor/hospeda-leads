@@ -141,7 +141,7 @@
         "result": "Abrís cualquier negocio tuyo o cualquier pantalla en dos segundos.",
         "example": [],
         "notes": [
-          "Un vendedor solo encuentra negocios a su nombre. Los admins encuentran todos."
+          "Todos encuentran cualquier negocio vivo, también los de otras personas. Los de otros se abren en modo lectura."
         ],
         "url": "",
         "linkLabel": "",
@@ -193,7 +193,7 @@
         "title": "Usar Mis negocios",
         "when": "Cuando querés ver tus negocios y elegir a quién contactar.",
         "steps": [
-          "Abrí «Mis negocios». Ves solo los negocios a tu nombre.",
+          "Abrí «Mis negocios». Empezás viendo tus negocios. Para ver los de todos o los que no tienen responsable, cambiá «Responsable» (en el modo básico) o elegí la vista «Todos» o «Sin responsable» (en el modo avanzado).",
           "Arriba están los filtros rápidos: «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Ya contactados», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.",
           "Buscá por nombre, código, teléfono o calle. También podés elegir «Ciudad» y «Rubro».",
           "Con «Ordenar por» elegís el orden. «Lo urgente primero» pone arriba a los que te respondieron, después las tareas vencidas y las de hoy.",
@@ -209,6 +209,8 @@
         "url": "/accounts",
         "linkLabel": "Abrir Mis negocios",
         "uiLabels": [
+          "Responsable",
+          "Sin responsable",
           "Mis negocios",
           "Todos",
           "Te respondieron",
@@ -238,7 +240,7 @@
         "when": "Cuando necesitás filtros más finos que los rápidos.",
         "steps": [
           "En «Mis negocios», cambiá de «Básico» a «Avanzado». El CRM recuerda cuál usaste.",
-          "Con «Editar filtros» armás condiciones por cualquier campo. La condición «Responsable: vos (fijo)» no se puede quitar.",
+          "Con «Editar filtros» armás condiciones por cualquier campo. Podés ver los negocios de todos: elegí la vista «Todos» o «Sin responsable», o filtrá por «Responsable». Los que no son tuyos los ves en modo lectura.",
           "Con «Guardar como vista» guardás los filtros y el orden para usarlos otro día.",
           "«Pantalla completa» deja la tabla sola en la pantalla."
         ],
@@ -254,7 +256,9 @@
           "Básico",
           "Avanzado",
           "Editar filtros",
-          "Responsable: vos (fijo)",
+          "Todos",
+          "Sin responsable",
+          "Responsable",
           "Guardar como vista",
           "Pantalla completa"
         ]
@@ -1241,7 +1245,7 @@
         "title": "No puedo modificar un negocio",
         "when": "Cuando los botones aparecen apagados en una ficha.",
         "steps": [
-          "Solo el responsable del negocio o un admin pueden registrar comunicaciones, notas o cambios. Si el negocio es de otra persona y lo necesitás, usá «Agregar negocio» y «Pedir que me lo pasen».",
+          "Solo el responsable del negocio o un admin pueden registrar comunicaciones, notas o cambios. Los negocios de otra persona o sin responsable los podés abrir, pero en modo solo lectura: arriba dice «A cargo de otro vendedor» o «Sin responsable». Si lo necesitás, tocá «Reclamar este negocio»: un admin decide y te avisa en «Inicio».",
           "Si el negocio está «Archivado», solo un admin puede registrar o editar.",
           "Si está Vendido · por confirmar o Cliente, el estado lo cambia un admin."
         ],
@@ -1251,8 +1255,10 @@
         "url": "",
         "linkLabel": "",
         "uiLabels": [
-          "Agregar negocio",
-          "Pedir que me lo pasen",
+          "A cargo de otro vendedor",
+          "Sin responsable",
+          "Inicio",
+          "Reclamar este negocio",
           "Archivado"
         ]
       },
