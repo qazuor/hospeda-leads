@@ -15,7 +15,7 @@ import { MyBusinessesFiltersSheet } from './MyBusinessesFiltersSheet';
 import { getMyBusinesses } from '../../endpoints/my_businesses_GET.schema';
 import { getSettings } from '../../endpoints/settings_GET.schema';
 import type { MyBusinessRow } from '../../helpers/myBusinesses';
-import { CHIP_EMPTY_TEXT, CHIP_OPTIONS, MINE_RESPONSIBLE, MOBILE_ROW_CHIPS, RUBRO_OPTIONS, SELLER_RESPONSIBLE_OPTIONS, SORT_OPTIONS, hasNarrowingFilters, listSubtitle, nextStepView, readBasicListState, writeBasicListState, type BasicListState } from '../../helpers/myBusinessesView';
+import { MINE_RESPONSIBLE, MOBILE_ROW_CHIPS, RUBRO_OPTIONS, SELLER_MOBILE_ROW_CHIPS, SELLER_RESPONSIBLE_OPTIONS, SORT_OPTIONS, chipCount, chipEmptyText, chipOptionsFor, defaultChipFor, hasNarrowingFilters, listSubtitle, nextStepView, readBasicListState, selectChip, serverChip, writeBasicListState, type BasicListState } from '../../helpers/myBusinessesView';
 import { useDebounce } from '../../helpers/useDebounce';
 import { useIsMobile } from '../../helpers/useIsMobile';
 import { localDay } from '../../helpers/workDates';
@@ -37,15 +37,16 @@ export interface MyBusinessesBasicProps {
 export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps) {
   const [params, setParams] = useSearchParams();
   const defaultResponsible = admin ? 'all' : MINE_RESPONSIBLE;
-  const state = readBasicListState({ params, defaultResponsible });
+  const defaultChip = defaultChipFor({ admin }), chipOptions = chipOptionsFor({ admin }), mobileChips = admin ? MOBILE_ROW_CHIPS : SELLER_MOBILE_ROW_CHIPS;
+  const state = readBasicListState({ params, defaultResponsible, defaultChip });
   const mobile = useIsMobile();
   const [search, setSearch] = React.useState(state.q);
   const debounced = useDebounce(search, 300);
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [note, setNote] = React.useState<NoteTarget | null>(null);
-  const update = React.useCallback((next: BasicListState) => setParams(current => writeBasicListState({ params: current, state: next, defaultResponsible }), { replace: true }), [setParams]);
+  const update = React.useCallback((next: BasicListState) => setParams(current => writeBasicListState({ params: current, state: next, defaultResponsible, defaultChip }), { replace: true }), [setParams]);
   React.useEffect(() => { if (debounced !== state.q) update({ ...state, q: debounced }); }, [debounced]); // eslint-disable-line react-hooks/exhaustive-deps
-  const request = { chip: state.chip, q: state.q.trim() || undefined, city: state.city || undefined, rubro: state.rubro || undefined, sort: state.sort, responsible: state.responsible === MINE_RESPONSIBLE ? undefined : (state.responsible as 'all') };
+  const request = { chip: serverChip({ chip: state.chip }), q: state.q.trim() || undefined, city: state.city || undefined, rubro: state.rubro || undefined, sort: state.sort, responsible: state.responsible === MINE_RESPONSIBLE ? undefined : (state.responsible as 'all') };
   const list = useInfiniteQuery({
     queryKey: ['my-businesses', request],
     initialPageParam: 1,
@@ -76,7 +77,7 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
     saveListReturn({ search: window.location.search, scrollY: window.scrollY });
   }, [loading, stale]);
   const allCount = counts?.all;
-  const chipButton = (value: BasicListState['chip'], label: string) => <button key={value} type="button" className={`${styles.chip} ${state.chip === value ? styles.chipOn : ''}`} aria-pressed={state.chip === value} onClick={() => update({ ...state, chip: value })}>{label}{counts && <span className={styles.chipCount}>{counts[value].toLocaleString('es-AR')}</span>}</button>;
+  const chipButton = (value: BasicListState['chip'], label: string) => { const count = chipCount({ counts, chip: value, responsible: state.responsible, admin }); return <button key={value} type="button" className={`${styles.chip} ${state.chip === value ? styles.chipOn : ''}`} aria-pressed={state.chip === value} onClick={() => update(selectChip({ state, chip: value, admin }))}>{label}{count !== undefined && <span className={styles.chipCount}>{count.toLocaleString('es-AR')}</span>}</button>; };
   return <main className={styles.page} onClickCapture={() => { if (!restoreTarget.current) saveListReturn({ search: window.location.search, scrollY: window.scrollY }); }}>
     <header className={styles.header}>
       <div><h1>{VOCAB.myBusinesses}</h1><p>{allCount === undefined ? ' ' : listSubtitle({ total: allCount })}</p></div>
@@ -85,23 +86,23 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
 
     {mobile ? <div className={styles.mobileControls}>
       <label className={styles.searchBox}><Search size={18} aria-hidden="true"/><Input aria-label="Buscar negocio" value={search} placeholder="Buscar negocio" onChange={event => setSearch(event.target.value)}/></label>
-      <div className={styles.chipsScroll}><button type="button" className={styles.chip} onClick={() => setSheetOpen(true)}><SlidersHorizontal size={15} aria-hidden="true"/>Filtros</button>{MOBILE_ROW_CHIPS.map(value => chipButton(value, CHIP_OPTIONS.find(option => option.value === value)!.label))}{!MOBILE_ROW_CHIPS.includes(state.chip) && chipButton(state.chip, CHIP_OPTIONS.find(option => option.value === state.chip)!.label)}</div>
+      <div className={styles.chipsScroll}><button type="button" className={styles.chip} onClick={() => setSheetOpen(true)}><SlidersHorizontal size={15} aria-hidden="true"/>Filtros</button>{mobileChips.map(value => chipButton(value, chipOptions.find(option => option.value === value)!.label))}{!mobileChips.includes(state.chip) && chipButton(state.chip, chipOptions.find(option => option.value === state.chip)!.label)}</div>
       <div className={styles.sortRow}><span>Ordenar:</span><button type="button" className={styles.sortButton} onClick={() => setSheetOpen(true)}>{SORT_OPTIONS.find(option => option.value === state.sort)!.label}<ChevronDown size={15} aria-hidden="true"/></button></div>
     </div> : <>
-      <div className={styles.chips} role="group" aria-label="Filtrar por">{CHIP_OPTIONS.map(option => chipButton(option.value, option.label))}</div>
+      <div className={styles.chips} role="group" aria-label="Filtrar por">{chipOptions.map(option => chipButton(option.value, option.label))}</div>
       <div className={styles.filters}>
         <label className={styles.searchBox}><Search size={18} aria-hidden="true"/><Input aria-label="Buscar por nombre, código, teléfono o calle" value={search} placeholder="Buscar por nombre, código, teléfono o calle" onChange={event => setSearch(event.target.value)}/></label>
         <label className={styles.inlineSelect}><span>Ciudad</span><NativeSelect aria-label="Ciudad" value={state.city} onChange={event => update({ ...state, city: event.target.value })}><option value="">Todas</option>{cities.map(city => <option key={city} value={city}>{city}</option>)}</NativeSelect></label>
         <label className={styles.inlineSelect}><span>Rubro</span><NativeSelect aria-label="Rubro" value={state.rubro} onChange={event => update({ ...state, rubro: event.target.value as BasicListState['rubro'] })}><option value="">Todos</option>{RUBRO_OPTIONS.map(rubro => <option key={rubro} value={rubro}>{rubro}</option>)}</NativeSelect></label>
         {responsibles && <label className={styles.inlineSelect}><span>Responsable</span><NativeSelect aria-label="Responsable" value={state.responsible} onChange={event => update({ ...state, responsible: event.target.value })}>{responsibles.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</NativeSelect></label>}
-        {hasNarrowingFilters({ state }) && <Button size="sm" variant="ghost" onClick={() => { setSearch(''); update({ ...state, chip: 'all', q: '', city: '', rubro: '' }); }}>Limpiar</Button>}
+        {hasNarrowingFilters({ state, defaultChip }) && <Button size="sm" variant="ghost" onClick={() => { setSearch(''); update({ ...selectChip({ state, chip: defaultChip, admin }), q: '', city: '', rubro: '' }); }}>Limpiar</Button>}
         <label className={`${styles.inlineSelect} ${styles.sort}`}><span>Ordenar por:</span><NativeSelect aria-label="Ordenar por" value={state.sort} onChange={event => update({ ...state, sort: event.target.value as BasicListState['sort'] })}>{SORT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</NativeSelect></label>
       </div>
     </>}
 
     {list.error && !list.data ? <QueryErrorNotice error={list.error} onRetry={() => void list.refetch()} busy={list.isFetching} backTo="/"/>
       : loading ? <ListSkeleton mobile={mobile}/>
-      : rows.length === 0 ? <CrmEmptyState role="status"><h2>{state.q.trim() || state.city || state.rubro ? 'Sin resultados con estos filtros' : CHIP_EMPTY_TEXT[state.chip]}</h2>{(state.q.trim() || state.city || state.rubro) && <p>Probá con otra búsqueda o tocá «Limpiar».</p>}</CrmEmptyState>
+      : rows.length === 0 ? <CrmEmptyState role="status"><h2>{state.q.trim() || state.city || state.rubro ? 'Sin resultados con estos filtros' : chipEmptyText({ chip: state.chip, admin })}</h2>{(state.q.trim() || state.city || state.rubro) && <p>Probá con otra búsqueda o tocá «Limpiar».</p>}</CrmEmptyState>
       : <section aria-label="Negocios" aria-busy={stale || list.isFetchingNextPage} className={stale ? styles.stale : undefined}>
         {mobile ? <ul className={styles.cards}>{rows.map(row => <BusinessCardRow key={row.id} row={row} admin={admin} today={today} onNote={() => setNote(row)}/>)}</ul>
           : <div className={styles.tableBox}><table className={styles.table}><thead><tr><th scope="col">Negocio</th><th scope="col">Estado</th><th scope="col">Último contacto</th><th scope="col">Próximo paso</th><th scope="col" className={styles.right}>Contactar</th></tr></thead>
@@ -112,7 +113,7 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
       </section>}
 
     <Link to="/accounts/new" className={styles.fab} aria-label={VOCAB.addBusiness}><Plus size={24} aria-hidden="true"/></Link>
-    {mobile && <MyBusinessesFiltersSheet opened={sheetOpen} state={state} counts={counts} cities={cities} responsibles={responsibles} defaultResponsible={defaultResponsible} onApply={update} onClose={() => setSheetOpen(false)}/>}
+    {mobile && <MyBusinessesFiltersSheet opened={sheetOpen} state={state} counts={counts} cities={cities} responsibles={responsibles} admin={admin} defaultResponsible={defaultResponsible} onApply={update} onClose={() => setSheetOpen(false)}/>}
     {note && <BusinessNoteDialog target={note} onClose={() => setNote(null)}/>}
   </main>;
 }

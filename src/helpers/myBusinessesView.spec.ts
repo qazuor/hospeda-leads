@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { availableChannels, CHIP_OPTIONS, hasNarrowingFilters, listSubtitle, nextStepView, readBasicListState, readListMode, relativeDueText, SORT_OPTIONS, writeBasicListState, writeListMode, type BasicListState } from './myBusinessesView';
+import { availableChannels, CHIP_OPTIONS, chipCount, chipEmptyText, chipOptionsFor, defaultChipFor, hasNarrowingFilters, selectChip, serverChip, listSubtitle, nextStepView, readBasicListState, readListMode, relativeDueText, SORT_OPTIONS, writeBasicListState, writeListMode, type BasicListState } from './myBusinessesView';
 
 const defaults: BasicListState = { chip: 'all', q: '', city: '', rubro: '', sort: 'urgent', responsible: 'all' };
 const noChannels = { whatsapp: null, phone: null, instagram: null, email: null };
@@ -26,6 +26,55 @@ describe('myBusinessesView URL state', () => {
     expect(hasNarrowingFilters({ state: { ...defaults, sort: 'name' } })).toBe(false);
     expect(hasNarrowingFilters({ state: { ...defaults, city: 'Colón' } })).toBe(true);
     expect(hasNarrowingFilters({ state: { ...defaults, chip: 'never' } })).toBe(true);
+  });
+});
+
+describe('myBusinessesView seller «Mis negocios» chip', () => {
+  const seller: BasicListState = { ...defaults, chip: 'mine', responsible: 'mine' };
+  it('defaults to «Mis negocios» for sellers (clean URL, old URLs land there) and to «Todos» for admins', () => {
+    // Arrange
+    const options = { defaultResponsible: 'mine', defaultChip: defaultChipFor({ admin: false }) } as const;
+    // Act + Assert
+    expect(readBasicListState({ params: new URLSearchParams(''), ...options })).toEqual(seller);
+    expect(writeBasicListState({ params: new URLSearchParams('chip=today'), state: seller, ...options }).toString()).toBe('');
+    expect(writeBasicListState({ params: new URLSearchParams(''), state: { ...seller, chip: 'all', responsible: 'all' }, ...options }).toString()).toBe('chip=all&responsible=all');
+    expect(readBasicListState({ params: new URLSearchParams('chip=all&responsible=all'), ...options })).toMatchObject({ chip: 'all', responsible: 'all' });
+    expect(defaultChipFor({ admin: true })).toBe('all');
+  });
+  it('ignores chip=mine for admins', () => {
+    expect(readBasicListState({ params: new URLSearchParams('chip=mine') }).chip).toBe('all');
+  });
+  it('puts «Mis negocios» first for sellers only', () => {
+    expect(chipOptionsFor({ admin: false })[0]).toEqual({ value: 'mine', label: 'Mis negocios' });
+    expect(chipOptionsFor({ admin: false })[1]!.label).toBe('Todos');
+    expect(chipOptionsFor({ admin: true })).toBe(CHIP_OPTIONS);
+  });
+  it('maps «Mis negocios» to the server chip all', () => {
+    expect(serverChip({ chip: 'mine' })).toBe('all');
+    expect(serverChip({ chip: 'replied' })).toBe('replied');
+  });
+  it('syncs «Responsable» on a seller chip tap: Todos lists everyone, any other chip goes back to hers', () => {
+    expect(selectChip({ state: seller, chip: 'all', admin: false })).toMatchObject({ chip: 'all', responsible: 'all' });
+    expect(selectChip({ state: { ...seller, chip: 'all', responsible: 'all' }, chip: 'replied', admin: false })).toMatchObject({ chip: 'replied', responsible: 'mine' });
+    expect(selectChip({ state: { ...seller, chip: 'all', responsible: 'all' }, chip: 'mine', admin: false })).toMatchObject({ chip: 'mine', responsible: 'mine' });
+  });
+  it('leaves «Responsable» alone for admins', () => {
+    expect(selectChip({ state: { ...defaults, responsible: 'ana@example.test' }, chip: 'replied', admin: true })).toMatchObject({ chip: 'replied', responsible: 'ana@example.test' });
+  });
+  it('counts «Mis negocios» and «Todos» only under the matching scope', () => {
+    const counts = { all: 9, replied: 2 } as unknown as Parameters<typeof chipCount>[0]['counts'];
+    expect(chipCount({ counts, chip: 'mine', responsible: 'mine', admin: false })).toBe(9);
+    expect(chipCount({ counts, chip: 'all', responsible: 'mine', admin: false })).toBeUndefined();
+    expect(chipCount({ counts, chip: 'all', responsible: 'all', admin: false })).toBe(9);
+    expect(chipCount({ counts, chip: 'replied', responsible: 'mine', admin: false })).toBe(2);
+    expect(chipCount({ counts, chip: 'all', responsible: 'mine', admin: true })).toBe(9);
+  });
+  it('narrows against the default chip and words the empty states', () => {
+    expect(hasNarrowingFilters({ state: seller, defaultChip: 'mine' })).toBe(false);
+    expect(hasNarrowingFilters({ state: { ...seller, chip: 'all', responsible: 'all' }, defaultChip: 'mine' })).toBe(true);
+    expect(chipEmptyText({ chip: 'mine', admin: false })).toBe('Todavía no tenés negocios a tu nombre.');
+    expect(chipEmptyText({ chip: 'all', admin: false })).toBe('No hay negocios para mostrar.');
+    expect(chipEmptyText({ chip: 'all', admin: true })).toBe('Todavía no tenés negocios a tu nombre.');
   });
 });
 

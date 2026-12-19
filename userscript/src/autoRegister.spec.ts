@@ -29,7 +29,8 @@ describe("auto-register notices",()=>{
   expect(kind(off("not_eligible",{doNotContact:true}))).toBe("do_not_contact");
   expect(kind(off("not_eligible",{restrictionActive:true}))).toBe("do_not_contact");
   expect(kind(off("not_eligible",{archived:true}))).toBe("archived");
-  expect(kind(off("not_eligible",{canContact:false}))).toBe("no_permission");
+  expect(kind(match({canContact:false}))).toBe("active");// a visible business of another seller registers by itself (2026-12-19)
+  expect(kind(off("not_eligible",{canContact:false}))).toBe("not_eligible");
   expect(kind(off("not_eligible"))).toBe("not_eligible");
   expect(autoEligibility(match(),[match()],false).kind).toBe("auto_disabled");
  });

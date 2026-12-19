@@ -20,10 +20,10 @@ export function globalAutoRegisterEnabled({value}:{value:string|null|undefined})
  try{return JSON.parse(value).enabled===true;}catch{return false;}
 }
 export type AutoRegisterEligibility={enabled:boolean;reason?:'global_disabled'|'auto_disabled'|'not_eligible';since:string};
-export function autoRegisterReason(input:{global:boolean;preference:boolean;accountExists:boolean;status:string|null;doNotContact:boolean;restricted:boolean;archived:boolean;merged:boolean;writeAccess:boolean}){
+export function autoRegisterReason(input:{global:boolean;preference:boolean;accountExists:boolean;status:string|null;doNotContact:boolean;restricted:boolean;archived:boolean;merged:boolean;access:boolean}){
  if(!input.global)return 'global_disabled' as const;
  if(!input.preference)return 'auto_disabled' as const;
- if(!input.accountExists||input.doNotContact||input.restricted||input.archived||input.merged||!input.writeAccess)return 'not_eligible' as const;
+ if(!input.accountExists||input.doNotContact||input.restricted||input.archived||input.merged||!input.access)return 'not_eligible' as const;
  return null;
 }
 
@@ -37,10 +37,11 @@ export async function autoRegisterEligibility(e:Executor,accountId:string,user:U
  const globalEnabled=globalAutoRegisterEnabled({value:setting?.value});
  const pref=preference.rows[0];
  const since=new Date(Math.max(pref?.since.getTime()??Date.now(),Date.now()-24*60*60_000)).toISOString();
- let writeAccess=true,restricted=false;
- try{if(account)await assertBusinessAccess(e,accountId,user,true,false);else writeAccess=false;await assertAccountContactAllowed(e,accountId,null,'whatsapp');}
+ // Owner decision 19/12/2026: seeing the business is enough (the register path checks the same); it need not be the seller's.
+ let access=true,restricted=false;
+ try{if(account)await assertBusinessAccess(e,accountId,user,false,false);else access=false;await assertAccountContactAllowed(e,accountId,null,'whatsapp');}
  catch{restricted=true;}
- const reason=autoRegisterReason({global:globalEnabled,preference:pref?.enabled??false,accountExists:!!account,status:account?.status??null,doNotContact:account?.doNotContact??false,restricted,archived:!!account?.archivedAt,merged:!!account?.mergedIntoId,writeAccess});
+ const reason=autoRegisterReason({global:globalEnabled,preference:pref?.enabled??false,accountExists:!!account,status:account?.status??null,doNotContact:account?.doNotContact??false,restricted,archived:!!account?.archivedAt,merged:!!account?.mergedIntoId,access});
  return reason?{enabled:false,reason,since}:{enabled:true,since};
 }
 
