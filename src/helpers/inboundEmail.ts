@@ -4,6 +4,7 @@ import {db} from './db';
 import {communicationJournal,lockCommunication,type Executor} from './communicationService';
 import {setWorkActor} from './workAudit';
 import {notifyBusinessReplied} from './inboundNotice';
+import {markContactedOnInbound} from './inboundContacted';
 import {chooseInboundMatch,isAutomaticEmail,normalizeMessageId,senderAuthenticated,type InboundEmail,type MatchCandidate} from './inboundEmailPure';
 export async function inboundAddressList(){const rows=await sql<{email:string|null}>`SELECT sender_email AS email FROM users WHERE nullif(btrim(sender_email),'') IS NOT NULL UNION ALL SELECT value AS email FROM app_settings WHERE key='brevo_reply_to_email'`.execute(db);return [...new Set(rows.rows.map(r=>r.email?.trim().toLowerCase()).filter((v):v is string=>!!v))];}
 /** Businesses (and the person) whose stored email is `sender` (lower-case), trash excluded: the `sender_email` rule. Spec 103 D5 reuses it for «Volver a buscar negocios». */
@@ -21,7 +22,7 @@ export async function receiveInboundEmail(input:InboundEmail){
   const id=randomUUID(),status=match?'pending_review':'unmatched',method=match?.method??'none';
   const inserted=await sql<{id:string}>`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,contact_id,linked_message_id,match_method,from_address,from_name,subject,text_body,html_body,headers,attachments,is_automatic,received_at,status,source) VALUES(${id},'email',${messageId},${match?.accountId??null},${match?.contactId??null},${match?.messageId??null},${method},${sender},${input.from.name},${input.subject},${input.text},${input.html},${JSON.stringify(input.headers)}::text::jsonb,${JSON.stringify(input.attachments)}::text::jsonb,${automatic},${new Date(input.date)},${status},'email_worker') ON CONFLICT(channel,external_id) DO NOTHING RETURNING id`.execute(e);
   if(!inserted.rows[0])return {id:null,duplicate:true,matched:!!match,matchMethod:method};
-  if(match){await communicationJournal(e,{accountId:match.accountId,entityType:'inbound',entityId:id,action:'inbound_received',actor:null,automatic:true,triggeredBy:'inbound-email-worker',after:{from:sender,subject:input.subject,match_method:method,is_automatic:automatic}});await notifyBusinessReplied(e,{inboundId:id});}
+  if(match){await communicationJournal(e,{accountId:match.accountId,entityType:'inbound',entityId:id,action:'inbound_received',actor:null,automatic:true,triggeredBy:'inbound-email-worker',after:{from:sender,subject:input.subject,match_method:method,is_automatic:automatic}});await markContactedOnInbound(e,{inboundId:id});await notifyBusinessReplied(e,{inboundId:id});}
   return {id,duplicate:false,matched:!!match,matchMethod:method};
  });
 }

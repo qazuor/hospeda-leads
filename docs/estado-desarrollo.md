@@ -1,3 +1,14 @@
+## Vendedores ven todos los negocios, script 2.2.x, tarea con nota y mensajes en cualquier estado — 19/12/2026
+
+Pedidos del propietario del 18–19/12. Todo en `staging` con CI verde; promoción a `main` pedida por el propietario (sin smoke en staging).
+
+- #455 (promovido con #456 el 19/12, en producción): el vendedor ve y abre cualquier negocio no archivado; el ajeno se abre en solo lectura con «A cargo de …» y «Reclamar este negocio» (pedido al admin). Ve quién es el responsable (opción A). La búsqueda Ctrl+K y Tareas siguen la misma regla. Fila «Nota» habilitada en su propio «No contactar» (`canAddNote`).
+- #457: «Nueva tarea» con «Nota (opcional)» en el mismo formulario; la nota se guarda en la misma transacción y no se repite en un reintento.
+- #458: script 2.2.0. Listas de modelos y material con scroll propio en tablet y pantallas bajas; aviso claro de por qué un chat no registra solo, «Activar» en un toque y confirmación «Se registraron N mensajes». Con el script instalado, «Enviar» abre WhatsApp Web (`web.whatsapp.com/send`) en vez de `wa.me`, que en Android abre la app.
+- #459: todos los propósitos (salvo verificación, retirada) en cualquier estado; migración 088 apaga las 3 plantillas de verificación; registro automático también en Nuevo; una respuesta recibida pasa Nuevo → Contactado (solo el responsable, un admin o los procesos de email/Instagram; anular el registro lo revierte si no queda otra respuesta). Script 2.2.1.
+- Validación local: typecheck, Vitest puntual por archivo y scripts de integración afectados uno por uno contra Postgres descartable (`test-commercial`, `test-work`, `test-search`, `test-business-list-defaults`, `test-business-requests`, `test-permissions`, `test-business-history`, `test-business-status`, `test-userscript`, `test-communication`, `test-communication-locks`, `test-instagram-open-chat`, `test-inbox`, catálogo v1/v3/v4, `test-sales-material-templates`). Navegador: solo en CI.
+- Tablet Android, configuración manual: Chrome en «Sitio de escritorio» para web.whatsapp.com y, en Ajustes → Apps → WhatsApp → «Abrir de forma predeterminada», desactivar «Abrir vínculos compatibles».
+
 ## Spec 115 — en producción y smoke — 09/12/2026
 
 Promoción pedida por el propietario (no hay deploy de staging, así que el smoke se hizo en producción). #449 (`staging` → `main`, incluye además #439–#442 de videos) mergeado con CI verde en `b88fc121`; Coolify desplegó `1b8f3003` y aplicó la migración 087 al arrancar. Back-merge #450 a `staging`.

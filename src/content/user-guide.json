@@ -469,6 +469,7 @@
         ],
         "notes": [
           "«No atendió» no cambia el estado. «Hablamos» pasa un negocio Nuevo a Contactado. «No le interesa» lo pasa a No le interesa. «Vendido» lo deja Vendido · por confirmar hasta que un admin lo confirme.",
+          "Si un negocio Nuevo te responde y el mensaje queda registrado, pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.",
           "Antes de guardar ves una línea con cómo va a quedar. Si algo falla, el diálogo queda abierto con lo que elegiste y podés tocar «Reintentar».",
           "Si registrás desde una tarea, esa tarea se marca hecha sola."
         ],

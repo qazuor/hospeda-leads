@@ -131,7 +131,7 @@ export async function autoRegistrations(request:Request){try{const auth=await sc
 export async function voidRegistration(request:Request){try{const auth=await scriptAuth(request);if(auth.response)return auth.response;const b=z.object({id:z.string().uuid(),reason:z.string().trim().min(3).max(500)}).parse(await request.json());return plain(await voidAutoRegistration(db,b,auth.user));}catch(e){if(e instanceof CommunicationForbidden||e instanceof CrmForbidden)return failure(e,403);if(e instanceof CommunicationConflict)return failure(e,409);return failure(e,400);}}
 
 const scriptId=z.string().regex(/^[1-9]\d*$/);
-const scriptPurpose=z.enum(['verification','first_contact','resume','relationship','care','operations','other']);
+const scriptPurpose=z.enum(['first_contact','resume','relationship','care','operations','other'],{message:'Ese propósito ya no está disponible. Elegí otro.'});
 const otherPurposeRule=(value:{purpose:string;otherPurpose?:string|null},ctx:z.RefinementCtx)=>{if(value.purpose==='other'&&!value.otherPurpose?.trim())ctx.addIssue({code:'custom',message:'Aclaración obligatoria para Otro propósito.'});};
 /**
  * Spec 111 contract v2: a WhatsApp draft from the panel is always `prepare_general` for the business (`accountId`), with the purpose and the

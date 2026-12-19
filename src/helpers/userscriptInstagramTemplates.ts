@@ -19,7 +19,7 @@ export type InstagramTemplatesResponse={templates:ScriptTemplate[];purposes:Scri
 type TemplateRow={id:string|number;name:string;body:string;channel:string;vertical:string|null;commercialProfile:string|null;purpose:string|null};
 const listed=(rows:TemplateRow[]):ScriptTemplate[]=>orderTemplatesBySpecificity(rows).map((t,i)=>({id:String(t.id),name:t.name,recommended:i===0,body:htmlToPlainText(t.body).normalize('NFC')}));
 
-/** Purposes the panels offer: the CRM's list for the status (Nuevo only verifies), «care» only for a client (the server refuses it otherwise). */
+/** Purposes the panels offer: the CRM's list (any status), «care» only for a client (the server refuses it otherwise). */
 export function panelPurposes({status}:{status:string|null|undefined}):{value:ContactPurpose;label:string}[]{return contactPurposeOptions(status).filter(option=>option.value!=='care'||status==='client');}
 
 /** Null when the business does not exist or the user cannot see it (answered as «nothing to show», like WhatsApp). */

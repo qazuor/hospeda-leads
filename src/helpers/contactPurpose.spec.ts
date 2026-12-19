@@ -1,12 +1,12 @@
 import {describe,expect,it} from 'vitest';
-import {contactPurposeBlockReason,contactPurposeOptions,defaultContactPurpose} from './contactPurpose';
+import {contactPurposeBlockReason,contactPurposeLabel,contactPurposeOptions,defaultContactPurpose} from './contactPurpose';
 
 describe('contact purposes',()=>{
- it('only verifies a new business and never verifies another one',()=>{
-  expect(contactPurposeOptions('new').map(o=>o.value)).toEqual(['verification']);
-  const others=contactPurposeOptions('contacted').map(o=>o.value);
-  expect(others).not.toContain('verification');expect(others).toContain('first_contact');
-  expect(defaultContactPurpose('new')).toBe('verification');expect(defaultContactPurpose('unknown')).toBe('first_contact');
+ it('offers every purpose but the retired verification in every status, and still names it for old rows',()=>{
+  const all=['first_contact','resume','relationship','care','operations','other'];
+  for(const status of ['new','contacted','interested','client',null,undefined])expect(contactPurposeOptions(status).map(o=>o.value)).toEqual(all);
+  expect(defaultContactPurpose('new')).toBe('first_contact');expect(defaultContactPurpose('unknown')).toBe('first_contact');
+  expect(contactPurposeLabel('verification')).toBe('Verificar el negocio');expect(contactPurposeLabel('nope')).toBeNull();
  });
  it('spec 111: resumes after a contact and keeps the relationship once sold',()=>{
   for(const status of ['contacted','interested','not_interested'])expect(defaultContactPurpose(status)).toBe('resume');

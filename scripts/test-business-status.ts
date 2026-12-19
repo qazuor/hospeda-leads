@@ -6,6 +6,8 @@ import {handle as decide} from '../src/endpoints/business_sale_POST';
 import {handle as verification} from '../src/endpoints/business_verification_POST';
 import {handle as notes} from '../src/endpoints/business_notes_POST';
 import {localDay} from '../src/helpers/workDates';
+import {registerUserscriptBatch} from '../src/helpers/userscriptRegister';
+import {revertContactedOnVoid} from '../src/helpers/inboundContacted';
 import {addDaysTo,dayText,SALE_REJECTED_TASK_RESULT} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
@@ -112,5 +114,35 @@ try{
  expectStatus(await note(other,{action:'delete',noteId:created.id}),403,'only author or admin deletes');
  expectStatus(await note(seller,{action:'delete',noteId:created.id}),200,'author deletes');
  assert.ok((await db.selectFrom('crmAccountNotes').select('deletedAt').where('id','=',created.id).executeTakeFirstOrThrow()).deletedAt);
+ // --- Owner decision 2026-12-19 (B): a real reply moves Nuevo to Contactado; an outbound alone never does ---
+ {
+  const register=(accountId:string,messages:{externalId:string;direction:'in'|'out';text:string}[])=>db.transaction().execute(trx=>registerUserscriptBatch(trx,{accountId,chat:{title:'Chat de prueba',phone:null},messages:messages.map(m=>({...m,sentAt:null,author:'Contacto'}))},seller as never));
+  const statusOf=async(id:string)=>(await db.selectFrom('crmAccounts').select('status').where('id','=',id).executeTakeFirstOrThrow()).status;
+  const outboundOnly=await makeAccount({assignedUserEmail:seller.email});
+  await register(outboundOnly,[{externalId:`true_${randomUUID()}`,direction:'out',text:'Hola, te escribo por Hospeda'}]);
+  assert.equal(await statusOf(outboundOnly),'new','an outbound message alone keeps Nuevo');
+  const replied=await makeAccount({assignedUserEmail:seller.email});
+  const inboundId=`false_${randomUUID()}`;
+  const [result]=await register(replied,[{externalId:inboundId,direction:'in',text:'Hola, contame más'}]);
+  assert.equal(result.status,'created');assert.equal(await statusOf(replied),'contacted','an inbound reply moves Nuevo to Contactado');
+  const moved=await lastJournal(replied);assert.equal(moved?.action,'business_status_changed');assert.equal(moved?.origin,'communication');assert.equal(moved?.cause,`inbound:${result.id}`);
+  // Read access to someone else's business (owner decision 2026-12-19) grants no status change: only her own business moves.
+  const foreign=await makeAccount({assignedUserEmail:seller.email});
+  await db.transaction().execute(trx=>registerUserscriptBatch(trx,{accountId:foreign,chat:{title:'Chat ajeno',phone:null},messages:[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola',sentAt:null,author:'Contacto'}]},other as never));
+  assert.equal(await statusOf(foreign),'new','another seller registering a reply does not move the business');
+  // Voiding one reply keeps Contactado while another live reply from the business remains.
+  const twice=await makeAccount({assignedUserEmail:seller.email});
+  const [first]=await register(twice,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola'}]);
+  await register(twice,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Sigo interesado'}]);
+  await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${first.id}::uuid`.execute(db);
+  const kept=await db.transaction().execute(trx=>revertContactedOnVoid(trx,{inboundId:first.id!,accountId:twice}));
+  assert.ok(kept,'the revert explains why the status stays');assert.equal(await statusOf(twice),'contacted','another live reply keeps Contactado');
+  // With its only reply voided, the business goes back to Nuevo.
+  await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${result.id}::uuid`.execute(db);
+  assert.equal(await db.transaction().execute(trx=>revertContactedOnVoid(trx,{inboundId:result.id!,accountId:replied})),null);assert.equal(await statusOf(replied),'new','voiding the only reply undoes the automatic Contactado');
+  const already=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
+  await register(already,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Gracias'}]);
+  assert.equal(await statusOf(already),'interested','only Nuevo moves on an inbound');
+ }
  console.log('business status tests passed');
 }finally{await finish();}

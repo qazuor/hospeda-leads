@@ -43,11 +43,6 @@ const MAIN_INFO_CHAT = ["¡Buenísimo, gracias! Acá va la presentación para mi
 
 const BASES: Base[] = [
   {
-    label: "Verificación del negocio", purpose: "verification", managementType: null, subject: "Consulta sobre {{name}}",
-    email: [...EMAIL_OPENING, "Quería confirmar un dato: ¿este es el contacto de {{name}}{{#if city}} en {{city}}{{/if}}?", "Estamos actualizando la información de los negocios turísticos de la zona y queremos que los datos estén al día."],
-    chat: [CHAT_OPENING, "¿Este es el contacto de {{name}}{{#if city}} en {{city}}{{/if}}?", "Estamos actualizando los datos de los negocios turísticos de la zona."],
-  },
-  {
     label: "Primer contacto · Verticales principales", purpose: "first_contact", managementType: "main", subject: "Sumar {{name}} a Hospeda",
     email: [...EMAIL_OPENING, "Me comunico por {{name}}.{{#if city}} Queremos que quien planea una visita encuentre en un solo lugar dónde dormir, dónde comer y qué hacer {{ref_ciudad}}.{{/if}}", "{{etapa_hospeda}}", "{{propuesta_valor}}", "<strong>Para probarlo:</strong> {{prueba_gratis}}", "{{#if temporada}}{{temporada}}{{/if}}", `Toda la información está acá: ${link("link_presentacion")}`, "{{pregunta_presentacion}}"],
     chat: [CHAT_OPENING, "Me comunico por {{name}}. {{etapa_corta}}", "{{propuesta_corta}} {{prueba_corta}}", "{{pregunta_presentacion}}"],

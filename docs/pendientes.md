@@ -6,6 +6,7 @@ Rama `feat/sales-material-list-layout`. Tras el merge, revisar en un teléfono r
 
 # Pendientes y próximo trabajo
 
+- **Cambios del 19/12 (#455–#459), seguimientos:** probar en la tablet Android el envío desde el CRM a WhatsApp Web con la configuración de `estado-desarrollo.md`; actualizar el script instalado de cada vendedor a 2.2.1; decidir si una plantilla o variable vieja con propósito «verificación» debe migrarse (hoy el selector la muestra como «Cualquiera»).
 - **Videos de capacitación para vendedores:** plan en [`plan-videos-vendedores.md`](plan-videos-vendedores.md). El pipeline vive en `videos/` (reglas en `videos/REGLAS.md`, guiones en `videos/guiones/`). Los 16 videos están grabados y renderizados con datos de demo; los MP4 quedan fuera del repo, en `$HOSPEDA_MARKETING_ASSETS_DIR/video-lab/crm/out/`. El propietario los aprobó uno por uno. Falta: publicarlos (el 15, «Ganancias», recién cuando «Mis ganancias» esté activo en producción) y actualizar «Etiquetas sin verificar» en `videos/guiones/README.md` con lo que se confirmó al grabar.
 - **Spec 114 (media de WhatsApp en el historial), cerrada el 06/12; seguimientos:**
   - (a) `OPENAI_API_KEY` cargada y desplegada con #429: confirmar el tope de gasto en OpenAI y la primera transcripción real en producción.

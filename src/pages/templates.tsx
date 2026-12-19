@@ -31,8 +31,8 @@ import {labelMaterialReferences} from '../helpers/templateMaterials';
 
 type Channel="email"|"whatsapp"|"social"|"other";
 type Profile=""|"Independiente"|"Consolidado"|"Referente";
-type TemplatePurpose='verification'|'first_contact'|'resume'|'relationship'|'care'|'operations'|'other';
-const purposeOptions:[string,string][]=[['','Cualquiera'],['verification','Verificar el negocio'],['first_contact','Presentación / primer contacto'],['resume','Retomar conversación'],['relationship','Relación y novedades'],['care','Acompañamiento / atención'],['operations','Coordinación operativa'],['other','Otro']];
+type TemplatePurpose='first_contact'|'resume'|'relationship'|'care'|'operations'|'other';
+const purposeOptions:[string,string][]=[['','Cualquiera'],['first_contact','Presentación / primer contacto'],['resume','Retomar conversación'],['relationship','Relación y novedades'],['care','Acompañamiento / atención'],['operations','Coordinación operativa'],['other','Otro']];
 
 export function TemplatesContent(){
   const previewRef=useRef<HTMLElement>(null);

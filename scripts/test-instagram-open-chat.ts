@@ -164,9 +164,9 @@ try{
   await blocked('No contactar',()=>db.updateTable('crmAccounts').set({doNotContact:true}).where('id','=',b.id).execute(),()=>db.updateTable('crmAccounts').set({doNotContact:false}).where('id','=',b.id).execute());
   for(const channel of ['social','all'])await blocked('restriction '+channel,()=>db.insertInto('crmContactRestrictions').values({accountId:b.id,channel,reason:'Zz restricción '+channel,actorEmail:admin.user.email,source:'manual'} as never).execute(),()=>sql`DELETE FROM crm_contact_restrictions WHERE account_id=${b.id}::bigint`.execute(db));
   await blocked('archived',()=>db.updateTable('crmAccounts').set({archivedAt:new Date()}).where('id','=',b.id).execute(),()=>db.updateTable('crmAccounts').set({archivedAt:null,status:'contacted'}).where('id','=',b.id).execute());
-  // «Nuevo»: only the verification purpose.
+  // «Nuevo» accepts the sales purposes; the retired verification purpose is a 400 (2026-12-19).
   await db.updateTable('crmAccounts').set({status:'new'}).where('id','=',b.id).execute();
-  await call(general(b.id),seller.cookie,403);await call(general(b.id,{purpose:'verification'}),seller.cookie);
+  await call(general(b.id,{purpose:'verification'}),seller.cookie,400);await call(general(b.id),seller.cookie);
   await db.updateTable('crmAccounts').set({status:'contacted'}).where('id','=',b.id).execute();
   // Missing username: prepare refuses; a username changed after the draft refuses dispatch.
   const ready=await call(general(b.id),seller.cookie);const readyEdit=await call({action:'edit',id:ready.id,revision:ready.revision,subject:'',body:'Mensaje listo'},seller.cookie);

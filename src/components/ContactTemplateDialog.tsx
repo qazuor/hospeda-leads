@@ -4,7 +4,7 @@ import {normalizeSearchText} from '../helpers/searchText';
 import {channelRecipientChoice,confirmSendBlockReason} from '../helpers/communicationRecipient';
 import {canLogContactOutcome} from '../helpers/contactOutcome';
 import {canModifyBusiness} from '../helpers/businessPermissions';
-import {contactPurposeOptions,composerTemplatePurposes,type ContactPurpose} from '../helpers/contactPurpose';
+import {contactPurposeLabel,composerTemplatePurposes,type ContactPurpose} from '../helpers/contactPurpose';
 import {generalRecipientChoice} from '../helpers/generalRecipient';
 import {actorLabel,channelLabel} from '../helpers/crmLabels';
 import {canPrepareDelegatedMessage} from '../helpers/delegatedMessagePolicy';
@@ -69,7 +69,7 @@ export function ContactTemplateDialog({open,onOpenChange,channel,lead,general,pi
  useEffect(()=>{if(open)setExpanded(false)},[open]);
  useEffect(()=>{if(contextNeeded)setExpanded(true)},[contextNeeded]);
  const showControls=!scoped||expanded,canExpand=!!pickers||(!instagram&&contacts.length>0);
- const purposeLabel=general?(general.purpose==='other'&&general.otherPurpose.trim()?general.otherPurpose.trim():contactPurposeOptions(account?.status).find(o=>o.value===general.purpose)?.label??null):null;
+ const purposeLabel=general?(general.purpose==='other'&&general.otherPurpose.trim()?general.otherPurpose.trim():contactPurposeLabel(general.purpose)):null;
  const scopeSummary=general?purposeLabel??'':'';
  const delegated=!general&&canPrepareDelegatedMessage({taskPending:!!taskId,taskAssigneeEmail:taskId?currentUser?.email??null:null,managementOwnerEmail:opp?.assignedUserEmail??null,userEmail:currentUser?.email??null,admin:currentUser?.role==='admin',doNotContact:account?.doNotContact===true});
  const canPrepare=general?canModifyBusiness(currentUser,account):delegated;

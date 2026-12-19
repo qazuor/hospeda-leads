@@ -7,7 +7,8 @@ import type {MessageMaterial} from './salesMaterials.schema';
 import type {EmailEngagement} from '../helpers/emailEngagement';
 const id=z.string().regex(/^[1-9]\d*$/),uuid=z.string().uuid(),channel=z.enum(['email','whatsapp','call','social','other']);
 /** Purpose of an outgoing contact. Spec 111: always required, since there is no management context any more. */
-const purpose=z.enum(['verification','first_contact','resume','relationship','care','operations','other']);
+/** Purposes a NEW message can carry. `verification` (business verification, retired 2026-12-19) stays valid only when reading old rows. */
+const purpose=z.enum(['first_contact','resume','relationship','care','operations','other'],{message:'Ese propósito ya no está disponible. Elegí otro.'});
 /** Channels the composer prepares. `instagram` is stored as `social` with `destination_detail='instagram'` (spec 92). */
 const composerChannel=z.enum(['email','whatsapp','instagram']);
 export type ComposerChannel=z.infer<typeof composerChannel>;

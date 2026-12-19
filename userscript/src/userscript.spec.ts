@@ -310,9 +310,9 @@ describe("panel", () => {
     expect(PANEL_CSS).not.toMatch(/--(?!hc-)[a-z]/);
     expect(renderBanner({ context: null, selected: null, register: null, onSelect: () => {} }).tagName).toBe("HOSPEDA-CRM");
   });
-  it("warns before the preview that a new business only records received messages", () => {
+  it("no longer restricts a new business to received messages", () => {
     const host = renderBanner({ context: context(), selected: { ...match, status: "new", statusLabel: "Nuevo" }, register: null, title: "Cabañas", onSelect: () => {} });
-    expect(shadow(host).textContent).toContain("En estado Nuevo solo se registran los mensajes recibidos");
+    expect(shadow(host).textContent).not.toContain("solo se registran los mensajes recibidos");
   });
   // Spec 103 B1 (finding 19): the script side of the context contract: responsible, «No contactar» notice and blocked outputs.
   it("spec 103 B1: shows the responsible and, with No contactar, the notice and a disabled «Mandar un mensaje»", () => {
