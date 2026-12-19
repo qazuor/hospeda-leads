@@ -51,7 +51,7 @@ try{
   assert.equal((await restriction).status,200);console.log('Restrictions serialize after in-flight sends');}
 
  // 2b. A send that starts while a restriction on A is being written waits and then sees it.
- {const draft=await call(post,{action:'prepare_general',id:randomUUID(),accountId:a.id,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null});assert.equal(draft.status,200,draft.data.error);
+ {const draft=await call(post,{action:'prepare_general',id:randomUUID(),accountId:a.id,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null});assert.equal(draft.status,200,draft.data.error);
   const edited=await call(post,{action:'edit',id:draft.data.id,revision:draft.data.revision,subject:'',body:'Hola desde la prueba de bloqueos'});assert.equal(edited.status,200,edited.data.error);
   const h=await hold(async trx=>{await lockCommunication(trx,lockScope(a.id));await sql`INSERT INTO crm_contact_restrictions(account_id,channel,reason,actor_email,source,evidence) VALUES(${a.id},'all','Bloqueo durante el envío','locks@example.com','manual','test')`.execute(trx);});
   const send=call(post,{action:'dispatch',id:draft.data.id,revision:edited.data.revision,confirm:true});
@@ -83,15 +83,15 @@ try{
   assert.equal((await merge).status,200,(await merge).data.error);
   const target=await account('Locks merge running');
   const m=await hold(async trx=>{await sql`LOCK TABLE crm_accounts,crm_contact_restrictions,crm_messages IN SHARE ROW EXCLUSIVE MODE`.execute(trx);await lockAccounts(trx,[target.id]);});
-  const contact=call(post,{action:'prepare_general',id:randomUUID(),accountId:target.id,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null});
+  const contact=call(post,{action:'prepare_general',id:randomUUID(),accountId:target.id,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null});
   try{assert.equal(await waiting(contact),true,'A communication must wait for a running merge');}finally{m.release();await m.done;}
   const prepared=await contact;assert.equal(prepared.status,200,prepared.data.error);
-  const stale=await call(post,{action:'prepare_general',id:randomUUID(),accountId:source.id,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null});assert.notEqual(stale.status,200,'The merged source no longer accepts communications');
+  const stale=await call(post,{action:'prepare_general',id:randomUUID(),accountId:source.id,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null});assert.notEqual(stale.status,200,'The merged source no longer accepts communications');
   console.log('Merges and communications serialize per business');}
  // 5. Each action resolves its business and locks it BEFORE its checks. The holder locks only the business row (no table lock,
  // no FK insert) and, where an FK/guard would make any implementation wait, commits a change the action must observe.
  {const business=async(name:string)=>({acc:await account(name)});
-  const whatsappDraft=async(accountId:string)=>{const d=await call(post,{action:'prepare_general',id:randomUUID(),accountId,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null});assert.equal(d.status,200,d.data.error);const e=await call(post,{action:'edit',id:d.data.id,revision:d.data.revision,subject:'',body:'Hola alcance'});assert.equal(e.status,200,e.data.error);return e.data;};
+  const whatsappDraft=async(accountId:string)=>{const d=await call(post,{action:'prepare_general',id:randomUUID(),accountId,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null});assert.equal(d.status,200,d.data.error);const e=await call(post,{action:'edit',id:d.data.id,revision:d.data.revision,subject:'',body:'Hola alcance'});assert.equal(e.status,200,e.data.error);return e.data;};
   async function underLock<T>(label:string,accountId:string,change:((trx:Transaction<DB>)=>Promise<unknown>)|null,op:()=>Promise<T>){
    const h=await hold(async trx=>{await lockAccounts(trx,[accountId]);if(change)await change(trx);});const p=op();
    try{assert.equal(await waiting(p),true,label+' must wait for the business row');}finally{h.release();await h.done;}return p;
@@ -106,15 +106,15 @@ try{
    try{assert.equal(await waiting(lift),true,'lift must wait for the business row');assert.equal(await attempt(trx=>sql`SELECT id FROM crm_contact_restrictions WHERE id=${restriction.id} FOR UPDATE NOWAIT`.execute(trx)),'ok','lift must not touch the restriction before locking its business');}finally{h.release();await h.done;}
    assert.equal((await lift).status,200);}
   {const {acc}=await business('Scope manual');
-   const r=await underLock('manual_start',String(acc.id),noContact(String(acc.id)),()=>call(post,{action:'manual_start',id:randomUUID(),accountId:acc.id,contactId:null,channel:'call',purpose:'verification',otherPurpose:null,recipient:'5493442000000',recipientName:'Dueño',destination:null,body:'',result:'manual_sent',templateId:null}));assert.equal(r.status,403,'manual_start must see No contactar committed while it waited');}
+   const r=await underLock('manual_start',String(acc.id),noContact(String(acc.id)),()=>call(post,{action:'manual_start',id:randomUUID(),accountId:acc.id,contactId:null,channel:'call',purpose:'first_contact',otherPurpose:null,recipient:'5493442000000',recipientName:'Dueño',destination:null,body:'',result:'manual_sent',templateId:null}));assert.equal(r.status,403,'manual_start must see No contactar committed while it waited');}
   {const {acc}=await business('Scope general');
-   const r=await underLock('prepare_general',String(acc.id),noContact(String(acc.id)),()=>call(post,{action:'prepare_general',id:randomUUID(),accountId:acc.id,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null}));assert.equal(r.status,403,'prepare_general must see No contactar committed while it waited');}
+   const r=await underLock('prepare_general',String(acc.id),noContact(String(acc.id)),()=>call(post,{action:'prepare_general',id:randomUUID(),accountId:acc.id,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null}));assert.equal(r.status,403,'prepare_general must see No contactar committed while it waited');}
   {const {acc}=await business('Scope response');const inboundId=randomUUID();
    await sql`INSERT INTO crm_inbound_messages(id,channel,external_id,account_id,match_method,from_address,text_body,received_at,status,source) VALUES(${inboundId}::uuid,'whatsapp',${'locks-'+inboundId},${acc.id},'manual','5493442000000','No quiero que me escriban',now(),'pending_review','userscript')`.execute(db);
    const r=await underLock('inbound_register',String(acc.id),noContact(String(acc.id)),()=>call(post,{action:'inbound_register',id:randomUUID(),inboundId,category:'do_not_contact',summary:'No quiere',otherDetail:null,confirmDoNotContact:true}));assert.equal(r.status,200,r.data.error);
    assert.equal(Number((await sql<{n:string}>`SELECT count(*) n FROM crm_communication_journal WHERE account_id=${acc.id} AND action='do_not_contact_activated'`.execute(db)).rows[0].n),0,'inbound_register must see No contactar already active and not activate it again');}
-  {const {acc}=await business('Scope prepare');const t=await db.insertInto('messageTemplates').values({name:'Locks scope '+stamp,channel:'whatsapp',purpose:'verification',body:'<p>Hola {{name}}</p>'}).returningAll().executeTakeFirstOrThrow();const id=randomUUID(),renamed='Locks renamed '+stamp;
-   const r=await underLock('prepare_general render',String(acc.id),trx=>trx.updateTable('crmAccounts').set({nombre:renamed}).where('id','=',acc.id).execute(),()=>call(post,{action:'prepare_general',id,accountId:acc.id,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:t.id}));assert.equal(r.status,200,r.data.error);
+  {const {acc}=await business('Scope prepare');const t=await db.insertInto('messageTemplates').values({name:'Locks scope '+stamp,channel:'whatsapp',purpose:'first_contact',body:'<p>Hola {{name}}</p>'}).returningAll().executeTakeFirstOrThrow();const id=randomUUID(),renamed='Locks renamed '+stamp;
+   const r=await underLock('prepare_general render',String(acc.id),trx=>trx.updateTable('crmAccounts').set({nombre:renamed}).where('id','=',acc.id).execute(),()=>call(post,{action:'prepare_general',id,accountId:acc.id,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:t.id}));assert.equal(r.status,200,r.data.error);
    assert.match((await sql<{body:string}>`SELECT body FROM crm_messages WHERE id=${id}::uuid`.execute(db)).rows[0].body,new RegExp(renamed),'prepare_general must render with the business state committed while it waited');}
   console.log('Every communication action locks its business before checking it');}
 

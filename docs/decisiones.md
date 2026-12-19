@@ -611,3 +611,28 @@ Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-w
 - Un `payment.credited` nuevo reinicia los intentos de los `payment.released`, `payment.refunded` y `payment.chargeback_reversed` pendientes de su sujeto con ese `creditId`, aunque se hubieran rendido. Para dejar un evento sin aplicar a propósito, el camino es «saltear», no dejarlo vencido.
 - Propietario: opción 1, 07/12/2026.
 
+
+## Script de WhatsApp 2.2.0: pantallas chicas y registro automático claro — 19/12/2026
+
+- **Tablet y pantallas bajas.** Con alto menor a 820 px el panel sube (top 8 px) y compacta paddings; con el launcher flotante conserva el margen inferior para no taparlo, y con el riel lo baja. Bajo 1100 px de ancho el panel crece hasta 440 px. Con puntero táctil (`pointer: coarse`) botones y filas miden al menos 44 px.
+- **Modelos y material** viven en una lista con scroll propio (`.tpl-list`, `.mat-list`, mínimo ~200 px) para que el scroll del panel no sea lo único que se ve. En táctil no se usa el popover de hover: al tocar un modelo se prepara y su vista previa se desplaza a la vista.
+- **Registro automático visible.** Un aviso en la ficha dice si está activo (verde, «N registrados hoy», «Ver», «Ver en la Bandeja» a `/inbox?account=<id>`) o la causa exacta si no: varios negocios, sin negocio, apagado por el vendedor (botón «Activar»), apagado por un admin, No contactar o restricción, archivado, sin permiso del responsable, u otra causa. La causa sale del `reason` del servidor más los indicadores del negocio que ya trae el contexto; no cambió el contrato del servidor ni las reglas de elegibilidad. Tras aceptarse un lote se muestra seis segundos «Se registraron N mensajes en el CRM».
+- Versión del script 2.2.0; el mínimo exigido sigue en 2.0.0.
+- **WhatsApp Web directo cuando el script está instalado.** Si la página del CRM detecta el script (`data-hospeda-userscript`), «Enviar» abre `https://web.whatsapp.com/send?phone=…&text=…` en lugar de `wa.me` (`src/helpers/whatsappWebUrl.ts`). Motivo: en una tablet Android `wa.me` lo toma la app de WhatsApp y saca al vendedor del navegador; en la computadora se saltea la página intermedia. Sin script (un celular) sigue `wa.me` para abrir la app. En la tablet además hay que activar «Sitio de escritorio» para `web.whatsapp.com` y desactivar «Abrir vínculos compatibles» de la app de WhatsApp.
+- Nota: «Verificado» es una marca (`verified_at`), no un estado; no saca a un negocio de Nuevo. Por eso no se agregó un botón «Marcar como revisado» en el script.
+
+## Nota opcional al crear una tarea — 19/12/2026
+
+- «Nueva tarea» (`NewTaskDialog` y `BusinessTaskDialog`) tiene un campo «Nota (opcional)», solo al crear. Con un negocio, el texto se guarda como nota real del negocio (`crm_account_notes`, autor = quien crea, máximo 4000) en la misma transacción que la tarea (`task_save` con `note`, helper compartido `insertBusinessNote`). Sin negocio (tarea general) el texto va a `description` de la tarea.
+- Un reintento con el mismo `requestKey` devuelve las tareas existentes y no repite la nota. Con varios destinatarios se crea una sola nota. El servidor rechaza `note` al editar y en tareas generales.
+- Motivo: el vendedor no debe hacer dos pasos (tarea y nota) por separado.
+
+## Todos los propósitos en cualquier estado y respuesta recibida pasa Nuevo a Contactado — 19/12/2026
+
+Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
+
+- A. Se eliminan los modelos de verificación del negocio (Email, WhatsApp e Instagram) y el propósito `verification` deja de ofrecerse. Todos los demás propósitos están disponibles en cualquier estado del negocio. Se mantienen «Atención» solo para clientes, «Otro» con su aclaración, No contactar, Archivado y las restricciones por canal (son reglas de seguridad, no de estado). El servidor rechaza con 400 un mensaje nuevo con `verification`; el valor sigue válido en la base y en el historial, así que los mensajes viejos conservan su etiqueta. La migración 088 desactiva (`active=false`) los tres modelos sin borrar filas. El registro automático ya no excluye a Nuevo, y el script ya no limita a Nuevo a registrar solo recibidos.
+- B. Cuando un negocio responde (mensaje recibido no automático y no un eco saliente, por WhatsApp del script, email, Instagram o al asociar un mensaje sin negocio), un negocio en Nuevo pasa solo a Contactado en la misma transacción. Se audita como cualquier cambio automático: origen `communication`, causa `inbound:<id>` (se muestra como automático). Solo se mueve Nuevo; los demás estados no cambian.
+- B, permisos y anulación. Solo mueve el estado quien puede modificar el negocio (su responsable o un admin) o los procesos automáticos de email e Instagram: leer un negocio ajeno no habilita cambiarle el estado. Anular el registro automático de esa respuesta lo devuelve a Nuevo si ese cambio sigue siendo el último y no queda otra respuesta válida del negocio.
+- Motivo: una respuesta recibida es evidencia de conversación, equivalente a «Hablamos». Un mensaje enviado sin respuesta no lo es (igual que el resultado «No atendió»), por eso un saliente solo nunca cambia el estado.
+- Propietario: 19/12/2026.

@@ -7,6 +7,7 @@ import {communicationJournal,lockCommunication,CommunicationConflict,Communicati
 import {randomUUID} from 'node:crypto';
 import {setWorkActor} from './workAudit';
 import {voidMessageMedia} from './messageMediaRegister';
+import {revertContactedOnVoid} from './inboundContacted';
 import type {Kysely} from 'kysely';
 import type {DB} from './schema';
 
@@ -22,7 +23,7 @@ export type AutoRegisterEligibility={enabled:boolean;reason?:'global_disabled'|'
 export function autoRegisterReason(input:{global:boolean;preference:boolean;accountExists:boolean;status:string|null;doNotContact:boolean;restricted:boolean;archived:boolean;merged:boolean;writeAccess:boolean}){
  if(!input.global)return 'global_disabled' as const;
  if(!input.preference)return 'auto_disabled' as const;
- if(!input.accountExists||input.status==='new'||input.doNotContact||input.restricted||input.archived||input.merged||!input.writeAccess)return 'not_eligible' as const;
+ if(!input.accountExists||input.doNotContact||input.restricted||input.archived||input.merged||!input.writeAccess)return 'not_eligible' as const;
  return null;
 }
 
@@ -62,7 +63,7 @@ export async function voidAutoRegistration(database:Kysely<DB>,input:{id:string;
    const row=(await sql<{status:string;accountId:string}>`SELECT status,account_id::text AS "accountId" FROM crm_inbound_messages WHERE id=${registration.inboundId}::uuid FOR UPDATE`.execute(e)).rows[0];
    if(row&&row.accountId!==registration.accountId)throw new CommunicationConflict('Este mensaje ya pertenece a otro negocio. Anulalo desde ese negocio o pedíselo a un administrador.');
    if(row?.status==='registered')throw new CommunicationConflict('Ya registraste una respuesta con este mensaje. Corregí la respuesta primero.');
-   if(row&&['pending_review','dismissed'].includes(row.status)){before={status:row.status,externalId:registration.externalId};await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL,updated_at=now() WHERE id=${registration.inboundId}::uuid AND account_id=${registration.accountId}::bigint`.execute(e);after={status:'voided',externalId:null};}else skipped.push('El mensaje recibido no se modificó porque cambió después del registro.');
+   if(row&&['pending_review','dismissed'].includes(row.status)){before={status:row.status,externalId:registration.externalId};await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL,updated_at=now() WHERE id=${registration.inboundId}::uuid AND account_id=${registration.accountId}::bigint`.execute(e);after={status:'voided',externalId:null};const kept=await revertContactedOnVoid(e,{inboundId:registration.inboundId,accountId:registration.accountId});if(kept)skipped.push(kept);}else skipped.push('El mensaje recibido no se modificó porque cambió después del registro.');
   }else if(registration.messageId){
    const row=(await sql<{status:string;externalId:string|null;activityId:string|null;body:string|null;textBody:string|null;summary:string|null;completedAt:Date|null;completedByEmail:string|null;lastInteractionAt:Date|null;revision:number;activityResult:string|null;taskId:string|null;taskStatus:string|null;taskResult:string|null;isClient:boolean;accountId:string}>`SELECT m.status,m.external_id AS "externalId",m.activity_id::text AS "activityId",m.body,m.text_body AS "textBody",m.summary,m.completed_at AS "completedAt",m.completed_by_email AS "completedByEmail",m.last_interaction_at AS "lastInteractionAt",m.revision,a.result AS "activityResult",m.task_id::text AS "taskId",t.status AS "taskStatus",t.result AS "taskResult",b.is_client AS "isClient",m.account_id::text AS "accountId" FROM crm_messages m JOIN crm_accounts b ON b.id=m.account_id LEFT JOIN crm_activities a ON a.id=m.activity_id LEFT JOIN crm_tasks t ON t.id=m.task_id WHERE m.id=${registration.messageId}::uuid FOR UPDATE OF m`.execute(e)).rows[0];
    if(row&&row.accountId!==registration.accountId)throw new CommunicationConflict('Este mensaje ya pertenece a otro negocio. Anulalo desde ese negocio o pedíselo a un administrador.');

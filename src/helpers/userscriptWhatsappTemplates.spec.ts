@@ -29,8 +29,8 @@ describe('WhatsApp panel block reason (contract v2)',()=>{
 });
 
 describe('panel purposes by business status (spec 111)',()=>{
- it('Nuevo only verifies; «care» only for a client; never «verification» after Nuevo',()=>{
-  expect(panelPurposes({status:'new'}).map(p=>p.value)).toEqual(['verification']);
+ it('every status offers the sales purposes; «care» only for a client; never «verification»',()=>{
+  const nuevo=panelPurposes({status:'new'}).map(p=>p.value);expect(nuevo).toContain('first_contact');expect(nuevo).not.toContain('verification');
   const contacted=panelPurposes({status:'contacted'}).map(p=>p.value);
   expect(contacted).not.toContain('verification');expect(contacted).not.toContain('care');expect(contacted).toContain('resume');
   expect(panelPurposes({status:'sold_pending'}).map(p=>p.value)).not.toContain('care');

@@ -43,8 +43,8 @@ describe('thread report rate limit',()=>{
 });
 
 describe('panel purposes by business status (spec 111)',()=>{
- it('offers only verification for a Nuevo business',()=>{
-  expect(panelPurposes({status:'new'}).map(p=>p.value)).toEqual(['verification']);
+ it('offers the sales purposes (never verification) for a Nuevo business',()=>{
+  const nuevo=panelPurposes({status:'new'}).map(p=>p.value);expect(nuevo).toContain('first_contact');expect(nuevo).not.toContain('verification');expect(nuevo).not.toContain('care');
  });
  it('drops «care» for a business that is not a client yet, keeps it for a client',()=>{
   const prospect=panelPurposes({status:'contacted'}).map(p=>p.value),client=panelPurposes({status:'client'}).map(p=>p.value);

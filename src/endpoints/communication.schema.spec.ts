@@ -22,13 +22,18 @@ describe('restartDraftRequest (spec 111: always prepare_general)',()=>{
 });
 
 describe('communicationMutation prepare_general',()=>{
- const base={action:'prepare_general',id:newId,accountId:'5',contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null} as const;
+ const base={action:'prepare_general',id:newId,accountId:'5',contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null} as const;
  it('requires the purpose and the business',()=>{
   expect(communicationMutation.parse(base)).toMatchObject(base);
   const {purpose:_purpose,...withoutPurpose}=base;
   expect(communicationMutation.safeParse(withoutPurpose).success).toBe(false);
   const {accountId:_account,...withoutAccount}=base;
   expect(communicationMutation.safeParse(withoutAccount).success).toBe(false);
+ });
+ it('rejects the retired verification purpose with a readable message (2026-12-19)',()=>{
+  const result=communicationMutation.safeParse({...base,purpose:'verification'});
+  expect(result.success).toBe(false);
+  if(!result.success)expect(result.error.issues[0].message).toBe('Ese propósito ya no está disponible. Elegí otro.');
  });
  it('requires the draft revision on discardDraft so a concurrent change is detected',()=>{
   expect(()=>communicationMutation.parse({...base,discardDraft:{id:draft({}).id}})).toThrow();

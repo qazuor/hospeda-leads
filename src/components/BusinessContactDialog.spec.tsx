@@ -44,7 +44,7 @@ describe('BusinessContactDialog',()=>{
  it('defaults to WhatsApp when the business has a phone',async()=>{
   show(detail());
   expect(screen.getByTestId('channel').textContent).toBe('whatsapp');
-  await waitFor(()=>expect(screen.getByTestId('purpose').textContent).toBe('verification'));
+  await waitFor(()=>expect(screen.getByTestId('purpose').textContent).toBe('first_contact'));
  });
  it('asks for the Instagram user when the business has none',async()=>{
   show(detail(),'instagram');

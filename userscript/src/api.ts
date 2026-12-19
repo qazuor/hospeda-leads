@@ -51,7 +51,7 @@ export const saveAutoRegisterPreference=(base:string,token:string,autoRegister:b
 
 export type ScriptTemplate={id:string;name:string;recommended:boolean;body:string};
 export type ScriptPerson={id:string;name:string;phone:string;default:boolean};
-export type ScriptPurpose="verification"|"first_contact"|"resume"|"relationship"|"care"|"operations"|"other";
+export type ScriptPurpose="first_contact"|"resume"|"relationship"|"care"|"operations"|"other";
 export type ScriptPurposeOption={value:ScriptPurpose;label:string;templates:ScriptTemplate[]};
 /**
  * Contract v2 of `templates?channel=whatsapp`: every draft is a contact of the business with a purpose. When a person of the business has a

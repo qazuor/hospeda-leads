@@ -13,6 +13,7 @@ import { localDay } from '../../helpers/workDates';
 import { postponeReasonLabels, postponeReasons } from '../../helpers/workflowCatalogs';
 import { shortDay } from '../../helpers/businessRecord';
 import { postponeBlocked, postponeChoiceLabels, postponeChoices, postponeDay, type PostponeChoice } from '../../helpers/taskView';
+import { TaskNoteField } from '../tasks/TaskNoteField';
 import { AFTER_COMMUNICATION_KEYS } from './RegisterCommunicationDialog';
 import styles from './Business.module.css';
 
@@ -95,15 +96,17 @@ export function BusinessTaskDialog({ business, onClose }: { business: { id: stri
   const [requestKey] = React.useState(() => crypto.randomUUID());
   const [title, setTitle] = React.useState('');
   const [date, setDate] = React.useState(localDay());
+  const [note, setNote] = React.useState('');
   const mutation = useGuardedMutation({
-    mutationFn: () => postWork({ action: 'task_save', accountId: business.id, general: false, title: title.trim(), dueDate: date, requestKey }),
-    onSuccess: async () => { crmSuccess('Tarea creada', undefined, `${title.trim()} · ${shortDay({ day: date })}`); await refresh(queryClient); onClose(); },
+    mutationFn: () => postWork({ action: 'task_save', accountId: business.id, general: false, title: title.trim(), dueDate: date, requestKey, ...(note.trim() ? { note: note.trim() } : {}) }),
+    onSuccess: async () => { crmSuccess(note.trim() ? 'Tarea creada con nota' : 'Tarea creada', undefined, `${title.trim()} · ${shortDay({ day: date })}`); await refresh(queryClient); onClose(); },
   });
   const blocked = !title.trim() ? 'Escribí qué tenés que hacer.' : !date || date < localDay() ? 'Elegí hoy o una fecha posterior.' : '';
   return <CrmDialog opened busy={mutation.isPending} onClose={onClose} title="Nueva tarea" description={`${business.name} ${business.code}`}>
     <form className={styles.register} onSubmit={event => { event.preventDefault(); if (!blocked) mutation.mutate(); }}>
       <label className={styles.field}>¿Qué tenés que hacer?<Input autoFocus value={title} maxLength={200} placeholder="Ej.: Mandarle la propuesta" onChange={event => setTitle(event.target.value)} disabled={mutation.isPending}/></label>
       <label className={styles.field}>¿Para cuándo?<CrmDateInput value={date} min={localDay()} onValueChange={setDate} required disabled={mutation.isPending}/></label>
+      <TaskNoteField className={styles.field} value={note} onChange={setNote} disabled={mutation.isPending}/>
       {mutation.error && <p role="alert" className={styles.errorText}>{mutation.error.message}</p>}
       <div className={styles.dialogFoot}>
         <Button variant="outline" onClick={onClose} disabled={mutation.isPending} disabledReason="Estamos creando la tarea.">Cancelar</Button>

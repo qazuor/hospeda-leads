@@ -8,6 +8,7 @@ import { compareSemver } from "./parse";
 import { UPDATE_PROMPT_ID } from "./updatePrompt";
 import { openCompose, type ComposeMode } from "./compose";
 import { openAutoList } from "./autoList";
+import { inboxUrl, type AutoKind } from "./autoRegister";
 import { taskDay } from "./badgeCard";
 import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, pasteTextAfterClosingPreview, validateAttachContext } from "./attach";
 import { emptyMaterialListing } from "./materials";
@@ -27,7 +28,6 @@ export const NO_CHAT = "Abrí un chat individual para ver su negocio y registrar
 const UNREADABLE = "No pude leer este chat. Registrá a mano desde el CRM y copiá el diagnóstico para el equipo.";
 const GROUP = "Los chats grupales no se registran en el CRM.";
 const DO_NOT_CONTACT = "Este negocio pidió no ser contactado. Los mensajes enviados no se van a registrar.";
-const NEW_STATUS = "En estado Nuevo solo se registran los mensajes recibidos. Revisá el negocio en el CRM para registrar los enviados.";
 const NOT_YOURS = "Solo el responsable del negocio o un administrador pueden escribirle.";
 
 
@@ -38,7 +38,7 @@ export type UiOptions = {
   onSaveToken?: (token: string) => void; onClearToken?: () => void; onCopyDiagnostic?: () => void;
   /** Set when the server rejected this version (HTTP 426): updating is the only way forward. */
   requiredVersion?: string | null;
-  autoStatus?:string;
+  autoStatus?:string;autoKind?:AutoKind;autoFlash?:string;
   autoTodayCount?:number;
   autoPreference?:boolean;autoDisabled?:boolean;onAutoPreference?:(enabled:boolean)=>Promise<void>|void;
   badgePreference?:boolean;badgeError?:string;onBadgePreference?:(enabled:boolean)=>void;
@@ -196,9 +196,34 @@ function chat(options: UiOptions, card: HTMLElement): HTMLElement {
   body.append(status); return body;
 }
 
+/**
+ * Auto-registration state of the business, always visible: a green notice with today's count, «Ver» and «Ver en la Bandeja» while it works, or a
+ * notice that says why it does not (with «Activar» when the seller turned it off). A just-accepted batch shows a brief confirmation above it.
+ */
+function autoNotice(options: UiOptions, selected: Match, body: HTMLElement, card: HTMLElement): void {
+  const active = options.autoKind === "active" || (!options.autoKind && options.autoStatus!.startsWith("Registro automático activo"));
+  if (options.autoFlash) { const flash = el("p", "note ok", `✓ ${options.autoFlash}`); flash.setAttribute("role", "status"); body.append(flash); }
+  const box = el("div", `note ${active ? "ok" : "warn"} auto`), text = el("span", undefined, active ? `Registro automático activo · ${options.autoTodayCount ?? 0} registrados hoy` : options.autoStatus), actions = el("div", "actions");
+  box.append(text);
+  if (active && !options.autoStatus!.startsWith("Registro automático activo")) box.append(el("span", "muted", options.autoStatus));
+  if (active) {
+    const see = el("button", "btn small", "Ver"); see.type = "button";
+    see.addEventListener("click", () => { view = "autoList"; options.onPreviewChange?.(true); openAutoList(card, options, selected, () => { view = "chat"; options.onPreviewChange?.(false); }, title => bar(options, { main: title, sub: selected.name })); });
+    actions.append(see);
+    if (options.crmBase) actions.append(inboxLink(options.crmBase, selected.accountId));
+  } else if (options.autoKind === "auto_disabled" && options.onAutoPreference) {
+    const on = el("button", "btn small primary", "Activar"); on.type = "button";
+    on.addEventListener("click", async () => { on.disabled = true; try { await options.onAutoPreference!(true); } catch { on.disabled = false; text.textContent = "No pude activarlo. Probá de nuevo."; } });
+    actions.append(on);
+  } else if (options.crmBase && selected.accountId) actions.append(inboxLink(options.crmBase, selected.accountId));
+  if (actions.childElementCount) box.append(actions);
+  body.append(box);
+}
+function inboxLink(base: string, accountId: string): HTMLAnchorElement { const link = el("a", "btn small", "Ver en la Bandeja"); link.href = inboxUrl({ base, accountId }); link.target = "_blank"; link.rel = "noopener noreferrer"; return link; }
+
 function business(options: UiOptions, selected: Match, body: HTMLElement, card: HTMLElement, status: HTMLElement): void {
   body.append(el("span", "eyebrow", `${selected.code}${selected.city ? ` · ${selected.city}` : ""}`), el("span", "name", selected.name));
-  if(options.autoStatus) { const line=el("div","meta");const label=options.autoStatus.startsWith("Registro automático activo")?`${options.autoStatus} · ${options.autoTodayCount??0} registrados hoy`:options.autoStatus;line.append(el("span","muted",label));if(options.autoStatus.startsWith("Registro automático activo")){const see=el("button","btn small","Ver");see.type="button";see.addEventListener("click",()=>{view="autoList";options.onPreviewChange?.(true);openAutoList(card,options,selected,()=>{view="chat";options.onPreviewChange?.(false);},title=>bar(options,{main:title,sub:selected.name}));});line.append(see);}body.append(line); }
+  if(options.autoStatus) autoNotice(options,selected,body,card);
   const chips = el("div", "chips"); chips.append(el("span", "chip", `Responsable: ${selected.assignedUserName || "Sin responsable"}`));
   if (selected.statusLabel) chips.append(el("span", "chip", selected.statusLabel));
   if (selected.verified !== undefined) chips.append(el("span", "chip", selected.verified ? "Verificado" : "Sin verificar"));
@@ -206,7 +231,6 @@ function business(options: UiOptions, selected: Match, body: HTMLElement, card: 
   // Spec 111 contract v2: the business's next task replaces the open managements.
   const task = el("div", "box"); task.append(el("span", "label", "Próxima tarea"), el("span", undefined, selected.nextTask ? `${selected.nextTask.title} · ${taskDay(selected.nextTask.dueDate)}` : "Sin tareas pendientes")); body.append(task);
   if (selected.doNotContact || selected.restrictionActive) body.append(el("p", "note danger", DO_NOT_CONTACT));
-  if (selected.status === "new") body.append(el("p", "note warn", NEW_STATUS));
   const fresh = freshMessages(options).length, meta = el("div", "meta");
   meta.append(el("span", undefined, fresh ? `${plural(fresh, "mensaje nuevo", "mensajes nuevos")} en este chat` : "Sin mensajes nuevos"), el("span", undefined, options.lastRegistered ? `Último registro: ${options.lastRegistered}` : ""));
   body.append(meta);

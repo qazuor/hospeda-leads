@@ -73,6 +73,18 @@ describe("compose view", () => {
     expect(prepareTemplate).toHaveBeenCalledTimes(calls);
     row.dispatchEvent(new MouseEvent("mouseleave")); expect(panel.querySelector(".popover")).toBeNull();
   });
+  it("puts the models in their own scroll list and shows the preview of the tapped one", async () => {
+    await open();
+    const list = card.querySelector(".tpl-list")!; expect(list.querySelectorAll("input[type=radio]")).toHaveLength(2);
+    vi.mocked(prepareTemplate).mockResolvedValue(prepared({ messageId: "m-2", body: "Texto del seguimiento" }));
+    list.querySelectorAll<HTMLInputElement>("input[type=radio]")[0]!.click(); await flush(); await flush();
+    expect(card.querySelector(".preview")?.textContent).toContain("Texto del seguimiento");
+  });
+  it("does not use the hover popover on touch screens", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse"), media: query }));
+    await open(); card.querySelector(".tpl-list .row")!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(document.querySelector(".popover")).toBeNull();
+  });
   it("keeps the buttons in a footer outside the scrolling list", async () => {
     await open();
     expect(card.querySelector(".footer")!.textContent).toContain("Pegar en el chat"); expect(card.querySelector(".body")!.textContent).not.toContain("Pegar en el chat");

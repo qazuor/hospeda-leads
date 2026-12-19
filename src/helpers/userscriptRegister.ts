@@ -10,6 +10,7 @@ import type {Executor} from './communicationService';
 import type {User} from './User';
 import {autoRegisterEligibility} from './autoRegistration';
 import {notifyBusinessReplied} from './inboundNotice';
+import {markContactedOnInbound} from './inboundContacted';
 import {readMessageMedia,writeMessageMedia} from './messageMediaRegister';
 import type {MediaBatchContext,UserscriptMediaInfo,UserscriptMediaResult} from './messageMediaRegister';
 
@@ -48,7 +49,7 @@ async function registerInbound(e:Executor,b:UserscriptBatch,m:UserscriptMessage,
  if(!inserted.rows[0])return (await existing(e,b,m))!;
  await communicationJournal(e,{accountId:b.accountId,entityType:'inbound',entityId:id,action:'inbound_received',actor:user,triggeredBy:'userscript',after:{channel:'whatsapp',externalId:m.externalId,status:'pending_review'}});
  // Spec 111 §Avisos: a WhatsApp reply registered from the chat is «Un negocio te responde» for the business's responsible (once per inbound).
- await notifyBusinessReplied(e,{inboundId:id});
+ await markContactedOnInbound(e,{inboundId:id,actor:user});await notifyBusinessReplied(e,{inboundId:id});
  return {externalId:m.externalId,status:'created',kind:'inbound',id};
 }
 

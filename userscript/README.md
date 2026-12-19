@@ -1,5 +1,15 @@
 # Hospeda CRM para WhatsApp Web e Instagram
 
+## Novedades 2.2.1
+
+- Sin avisos de «solo en Nuevo»: el registro automático también funciona en negocios Nuevos y todos los propósitos están disponibles en cualquier estado.
+
+## Novedades 2.2.0
+
+- Pantallas chicas y tablets: el panel aprovecha el alto disponible, la lista de modelos y de material tiene su propio scroll y, con pantalla táctil, los botones y filas son más grandes. Al tocar un modelo se ve su vista previa (sin depender del cursor).
+- Registro automático más claro: un aviso dice si está activo («Registro automático activo · N registrados hoy») o por qué no (apagado por vos, apagado por un admin, varios negocios, sin negocio, «No contactar», sin permiso), con «Activar» cuando lo apagaste vos. Tras registrar aparece una confirmación y «Ver en la Bandeja» abre el negocio en el CRM.
+- El CRM sigue aceptando 2.0.0.
+
 ## Novedades 2.1.0
 
 - Fotos, documentos y audios (spec 114). Al registrar mensajes, la vista previa muestra qué material de venta se mandó (por envío desde el panel, nombre del PDF o parecido de la imagen) y se puede corregir con «Cambiar».

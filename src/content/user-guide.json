@@ -469,6 +469,7 @@
         ],
         "notes": [
           "«No atendió» no cambia el estado. «Hablamos» pasa un negocio Nuevo a Contactado. «No le interesa» lo pasa a No le interesa. «Vendido» lo deja Vendido · por confirmar hasta que un admin lo confirme.",
+          "Si un negocio Nuevo te responde y el mensaje queda registrado, pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.",
           "Antes de guardar ves una línea con cómo va a quedar. Si algo falla, el diálogo queda abierto con lo que elegiste y podés tocar «Reintentar».",
           "Si registrás desde una tarea, esa tarea se marca hecha sola."
         ],
@@ -745,6 +746,7 @@
           "Tocá «Nueva tarea» en «Mis tareas», en la pestaña «Tareas» de la ficha o con Ctrl+K.",
           "Escribí «¿Qué hay que hacer?» y elegí «¿Cuándo?». Si querés, tocá «Agregar hora (opcional)».",
           "Elegí el negocio. Si la tarea no es de ningún negocio, marcá «Tarea general (sin negocio)».",
+          "Si querés dejar algo escrito, completá «Nota (opcional)»: con un negocio queda como nota del negocio; en una tarea general queda como detalle de la tarea.",
           "Guardá. La tarea aparece en tu lista y en el calendario."
         ],
         "result": "La tarea queda agendada para el día elegido.",
@@ -758,6 +760,7 @@
           "Tareas",
           "¿Qué hay que hacer?",
           "¿Cuándo?",
+          "Nota (opcional)",
           "Agregar hora (opcional)",
           "Tarea general (sin negocio)"
         ]
@@ -1427,7 +1430,8 @@
         "example": [],
         "notes": [
           "Registrar mensajes guarda lo que se escribió. Para dejar qué pasó (le interesa, no le interesa, vendió), usá «Registrar comunicación».",
-          "Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal»."
+          "Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal».",
+          "Si el chat no se registra solo, el panel lo dice con un aviso amarillo y la causa (negocio sin responsable tuyo, No contactar, varios negocios, apagado por vos o por un admin). Cuando está activo, «Ver en la Bandeja» abre las conversaciones de ese negocio en el CRM."
         ],
         "url": "/userscript",
         "linkLabel": "Script de WhatsApp",
@@ -1441,6 +1445,7 @@
           "Script de WhatsApp",
           "Registrar solo los chats seguros",
           "Registro automático activo",
+          "Ver en la Bandeja",
           "Registrados solos",
           "Deshacer",
           "Era de otro negocio",

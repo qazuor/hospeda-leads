@@ -17,7 +17,7 @@ import type {Message} from '../src/endpoints/communication.schema';
 type Mutation=Record<string,unknown>;
 const write=async<T=Message>(user:TestUser,body:Mutation,status=200)=>expectStatus(await call<T&ApiError>(post,{user,body}),status,'POST communication '+String(body.action));
 const detail=async(user:TestUser,accountId:string,status=200)=>expectStatus(await call<{messages:Message[];inbound:{id:string}[];responses:{id:string}[]}&ApiError>(get,{user,query:{accountId}}),status,'GET communication');
-const general=(accountId:string,over:Mutation={})=>({action:'prepare_general',id:randomUUID(),accountId,contactId:null,channel:'whatsapp',purpose:'verification',otherPurpose:null,templateId:null,...over});
+const general=(accountId:string,over:Mutation={})=>({action:'prepare_general',id:randomUUID(),accountId,contactId:null,channel:'whatsapp',purpose:'first_contact',otherPurpose:null,templateId:null,...over});
 const column=async(table:string,name:string)=>Number((await sql<{n:string}>`SELECT count(*)::text n FROM information_schema.columns WHERE table_name=${table} AND column_name=${name}`.execute(db)).rows[0].n);
 async function inbound(accountId:string,over:{channel?:string;from?:string;contactId?:string|null}={}){
  const id=randomUUID();
@@ -44,12 +44,14 @@ try{
  for(const action of ['prepare','outcome','response_create','response_correct','interaction_correct'])await write(seller,{action,id:randomUUID(),leadId:'1',accountId:contacted,contactId:null,channel:'whatsapp',templateId:null},400);
  await write(seller,{action:'restrict',contactId:null,channel:'email',reason:'Sin negocio'},400);
 
- // prepare_general: the purpose is required and follows the business state (Nuevo only verifies; care only for clients).
+ // prepare_general: the purpose is required and follows the business state (any status accepts any purpose; care only for clients; verification was retired on 2026-12-19).
  await write(seller,{...general(fresh),purpose:undefined},400);
- await write(seller,general(fresh,{purpose:'first_contact'}),403);
+ // A retired purpose is rejected with a readable 400, in Nuevo and in any other status.
+ await write(seller,general(fresh,{purpose:'verification'}),400);
+ // A sales purpose is accepted in Nuevo (this default draft is first_contact on a Nuevo business).
  const draft=await write(seller,general(fresh));assert.equal(draft.status,'draft');assert(!('leadId' in draft),'Drafts carry no management');
  assert.equal((await write(seller,{...general(fresh),id:draft.id})).id,draft.id,'A replay returns the same draft');
- await write(seller,general(contacted,{purpose:'verification'}),403);
+ await write(seller,general(contacted,{purpose:'verification'}),400);
  await write(seller,general(contacted,{purpose:'care'}),403);
  await write(seller,general(client,{purpose:'care'}));
  await write(seller,general(contacted,{purpose:'other',otherPurpose:''}),400);
@@ -91,7 +93,8 @@ try{
  const pendingCall=await write(seller,{action:'manual_start',id:randomUUID(),accountId:contacted,contactId:null,channel:'other',purpose:'resume',otherPurpose:null,recipient:'Formulario web',recipientName:'Dueño',destination:'Formulario de contacto del sitio',body:'Llamada de seguimiento',result:null,templateId:null});
  assert.equal(pendingCall.status,'manual_pending');
  assert.equal((await write(seller,{action:'manual_complete',id:pendingCall.id,result:'manual_no_contact',summary:'No atendió'})).status,'manual_no_contact');
- await write(seller,{action:'manual_start',id:randomUUID(),accountId:fresh,contactId:null,channel:'call',purpose:'resume',otherPurpose:null,recipient:'x',recipientName:'x',destination:null,body:'Llamada de seguimiento',result:'manual_sent',templateId:null},403);
+ // Owner decision 2026-12-19: every purpose (but verification) is available whatever the status, Nuevo included.
+ assert.equal((await write(seller,{action:'manual_start',id:randomUUID(),accountId:fresh,contactId:null,channel:'call',purpose:'resume',otherPurpose:null,recipient:'x',recipientName:'x',destination:null,body:'Llamada de seguimiento',result:'manual_sent',templateId:null})).status,'manual_sent');
 
  // Received messages: register on the business only; replays, conflicts and links to another business.
  const reply=await inbound(contacted);

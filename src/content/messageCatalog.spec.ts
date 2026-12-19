@@ -32,7 +32,7 @@ describe('message catalog', () => {
       const names = MESSAGE_CATALOG_TEMPLATES.filter(template => template.channel === channel).map(template => template.name);
       expect(new Set(names).size).toBe(names.length);
     }
-    expect(new Set(MESSAGE_CATALOG_TEMPLATES.map(template => template.purpose))).toEqual(new Set(['verification', 'first_contact', 'resume', 'care', 'operations']));
+    expect(new Set(MESSAGE_CATALOG_TEMPLATES.map(template => template.purpose))).toEqual(new Set(['first_contact', 'resume', 'care', 'operations']));
     expect(MESSAGE_CATALOG_TEMPLATES.filter(template => template.channel === 'email').every(template => template.subject)).toBe(true);
     expect(MESSAGE_CATALOG_TEMPLATES.filter(template => template.channel !== 'email').every(template => template.subject === null)).toBe(true);
     for (const name of ['Bienvenida', 'Revisión de la ficha', 'Fin de la prueba']) {
@@ -66,7 +66,7 @@ describe('message catalog', () => {
 
   it('only explains what Hospeda is in the first message to a business', () => {
     for (const template of MESSAGE_CATALOG_TEMPLATES) {
-      const first = template.purpose === 'verification' || template.purpose === 'first_contact';
+      const first = template.purpose === 'first_contact';
       expect(template.body.includes('{{presentacion}}'), template.name).toBe(first);
       if (template.name.startsWith('Seguimiento ·') || template.name.startsWith('Último seguimiento ·') || template.name.startsWith('Bienvenida ·') || template.name.startsWith('Fin de la prueba ·')) expect(template.body.includes('{{presentacion_breve}}'), template.name).toBe(true);
       if (!first) expect(render(template, { profile: 'Independiente', contact: 'Ana', city: 'Colón', type: 'Alojamientos' }).body, template.name).not.toMatch(/plataforma|Litoral/);
@@ -131,14 +131,14 @@ describe('message catalog', () => {
 
   it('only offers each template for its own purpose (the legacy management type no longer filters, spec 111)', () => {
     const verification = MESSAGE_CATALOG_TEMPLATES.filter(template => templateCompatibility({ ...template, vertical: null, commercialProfile: null }, { channel: 'whatsapp', purpose: 'verification' }) === null);
-    expect(verification.map(template => template.name)).toEqual(['Verificación del negocio · WhatsApp']);
+    expect(verification).toEqual([]);
     const firstContact = MESSAGE_CATALOG_TEMPLATES.filter(template => templateCompatibility({ ...template, vertical: null, commercialProfile: null }, { channel: 'email', purpose: 'first_contact' }) === null);
     expect(firstContact.map(template => template.name)).toEqual(['Primer contacto · Verticales principales · Email', 'Primer contacto · Aliados · Email', 'Primer contacto · Proveedores · Email', 'Primer contacto · Editores · Email']);
   });
 
   it('builds migration rows with vertical targeting without writing a migration artifact', () => {
     const sql = buildMessageCatalogMigration().sql;
-    expect(MESSAGE_CATALOG_TEMPLATES).toHaveLength(48);
+    expect(MESSAGE_CATALOG_TEMPLATES).toHaveLength(45);
     expect(sql).toContain('message_templates(channel,name,subject,body,management_type,purpose,vertical)');
     expect(sql).toContain("'main','resume','Alojamientos'");
     expect(sql).toContain('Falta el material activo «%». Cargalo con ese título exacto antes de desplegar.');

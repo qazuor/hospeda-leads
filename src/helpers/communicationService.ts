@@ -143,10 +143,8 @@ async function cancelDraft(e:Executor,draft:{id:string;revision:number},user:Use
 }
 /** Stored body of a fresh draft: WhatsApp markup, plain text for Instagram (it shows `*asterisks*` literally) or the email HTML. */
 const channelBody=(channel:'email'|'whatsapp'|'social',rendered:string)=>channel==='whatsapp'?htmlToWhatsApp(rendered).normalize('NFC'):channel==='social'?htmlToPlainText(rendered).normalize('NFC'):rendered;
-/** Spec 111 purpose rules of an outgoing contact: Nuevo only verifies, «Otro» needs its detail and «Atención» is only for clients. */
+/** Purpose rules of an outgoing contact (any status may use any purpose since 2026-12-19): «Otro» needs its detail and «Atención» is only for clients. */
 function assertContactPurpose(account:Selectable<DB['crmAccounts']>,purpose:string,otherPurpose:string|null){
- if(account.status==='new'&&purpose!=='verification')throw new CommunicationForbidden('En estado Nuevo solo se permite verificar los datos.');
- if(account.status!=='new'&&purpose==='verification')throw new CommunicationForbidden('La verificación solo está disponible en estado Nuevo.');
  if(purpose==='other'&&!otherPurpose?.trim())throw new Error('Aclaración obligatoria para Otro propósito.');
  // Spec 111 (D5): only an admin confirming a sale makes a business Cliente, so «care» never converts it any more.
  if(purpose==='care'&&account.status!=='client')throw new CommunicationForbidden('La atención solo está disponible para negocios que ya son clientes.');
@@ -324,8 +322,7 @@ export async function completeUserscriptOpened(e:Executor,{id,externalId,text,se
 /** Records an already-sent WhatsApp message when no CRM manual attempt exists for it, with the WhatsApp time capped at now(). */
 export async function registerUserscriptSent(e:Executor,v:{accountId:string;externalId:string;phone:string;title:string;text:string;sentAt:Date},user:User){
  await assertAccountContactAllowed(e,v.accountId,null,'whatsapp');
- const account=await e.selectFrom('crmAccounts').select('status').where('id','=',v.accountId).executeTakeFirstOrThrow();if(account.status==='new')throw new CommunicationForbidden('En estado Nuevo solo se permite verificar los datos.');
- const created=(await sql<Message>`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,body,text_body,owner_email,status,external_id,created_at,updated_at,last_interaction_at,last_actor_email) VALUES(${randomUUID()}::uuid,${v.accountId}::bigint,${v.accountId}::bigint,'whatsapp',${v.phone},${v.title},${v.text},${v.text},${user.email},'manual_sent',${v.externalId},${v.sentAt},now(),LEAST(${v.sentAt}::timestamptz,now()),${user.email}) ON CONFLICT(channel,external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING *`.execute(e)).rows[0];
+  const created=(await sql<Message>`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,body,text_body,owner_email,status,external_id,created_at,updated_at,last_interaction_at,last_actor_email) VALUES(${randomUUID()}::uuid,${v.accountId}::bigint,${v.accountId}::bigint,'whatsapp',${v.phone},${v.title},${v.text},${v.text},${user.email},'manual_sent',${v.externalId},${v.sentAt},now(),LEAST(${v.sentAt}::timestamptz,now()),${user.email}) ON CONFLICT(channel,external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING *`.execute(e)).rows[0];
  if(!created)return (await sql<{id:string}>`SELECT id::text AS id FROM crm_messages WHERE channel='whatsapp' AND external_id=${v.externalId}`.execute(e)).rows[0]?.id;
  await activity(e,created,user,USERSCRIPT_CONFIRMED_RESULT,created.lastInteractionAt??undefined);await markClientForCare(e,created,user);await communicationJournal(e,{accountId:v.accountId,entityType:'interaction',entityId:created.id,action:'contact_completed',actor:user,triggeredBy:'userscript',after:{status:'manual_sent',externalId:v.externalId,channel:'whatsapp',sentAt:created.lastInteractionAt}});return created.id;
 }

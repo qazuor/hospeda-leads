@@ -274,6 +274,7 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 **Tené en cuenta:**
 
 - «No atendió» no cambia el estado. «Hablamos» pasa un negocio Nuevo a Contactado. «No le interesa» lo pasa a No le interesa. «Vendido» lo deja Vendido · por confirmar hasta que un admin lo confirme.
+- Si un negocio Nuevo te responde y el mensaje queda registrado, pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.
 - Antes de guardar ves una línea con cómo va a quedar. Si algo falla, el diálogo queda abierto con lo que elegiste y podés tocar «Reintentar».
 - Si registrás desde una tarea, esa tarea se marca hecha sola.
 
@@ -419,7 +420,8 @@ Tus pendientes en lista o calendario, con Hecha y Posponer.
 1. Tocá «Nueva tarea» en «Mis tareas», en la pestaña «Tareas» de la ficha o con Ctrl+K.
 2. Escribí «¿Qué hay que hacer?» y elegí «¿Cuándo?». Si querés, tocá «Agregar hora (opcional)».
 3. Elegí el negocio. Si la tarea no es de ningún negocio, marcá «Tarea general (sin negocio)».
-4. Guardá. La tarea aparece en tu lista y en el calendario.
+4. Si querés dejar algo escrito, completá «Nota (opcional)»: con un negocio queda como nota del negocio; en una tarea general queda como detalle de la tarea.
+5. Guardá. La tarea aparece en tu lista y en el calendario.
 
 **Qué queda al terminar:** La tarea queda agendada para el día elegido.
 
@@ -778,6 +780,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Registrar mensajes guarda lo que se escribió. Para dejar qué pasó (le interesa, no le interesa, vendió), usá «Registrar comunicación».
 - Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal».
+- Si el chat no se registra solo, el panel lo dice con un aviso amarillo y la causa (negocio sin responsable tuyo, No contactar, varios negocios, apagado por vos o por un admin). Cuando está activo, «Ver en la Bandeja» abre las conversaciones de ese negocio en el CRM.
 
 **Dónde ir:** Script de WhatsApp (/userscript)
 
