@@ -85,8 +85,9 @@ a{color:var(--hc-primary-ink)}
 .tpl-list,.mat-list{flex:none;display:flex;flex-direction:column;gap:6px;max-height:max(200px,38vh);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .tpl-list .row{min-height:44px;align-items:center}
 /* Short screens (a tablet in landscape): use the height WhatsApp's header leaves and trim paddings. With the launcher floating (no rail) the panel keeps clear of it. */
+@media (max-height:820px) and (pointer:coarse){.panel{top:8px}}
 @media (max-height:820px){
-.panel{top:8px;bottom:144px}
+.panel{bottom:144px}
 .launcher.rail ~ .panel{bottom:72px}
 .body{padding:10px;gap:8px}
 .footer{padding:8px 12px;gap:8px}
