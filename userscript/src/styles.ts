@@ -81,6 +81,15 @@ a{color:var(--hc-primary-ink)}
 .selectall input{width:16px;height:16px;accent-color:var(--hc-primary)}
 .note.ok{background:color-mix(in srgb,var(--hc-ok) 16%,var(--hc-bg));color:var(--hc-text);border:1px solid color-mix(in srgb,var(--hc-ok) 40%,var(--hc-border))}
 .note.auto{display:flex;flex-direction:column;gap:8px}
+.note.alert{background:var(--hc-danger-bg);color:var(--hc-danger-text);border:2px solid var(--hc-red);font-size:14px}
+.alert-title{font-size:16px;font-weight:800;letter-spacing:.02em}
+.btn.big{width:100%;min-height:52px;font-size:16px;font-weight:700}
+.nobiz{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:12px;background:var(--hc-info-bg);color:var(--hc-info-text);border:2px solid var(--hc-primary)}
+.nobiz-title{font-size:16px;font-weight:800}
+.nobiz-text{margin:0;font-size:14px}
+.nobiz .name{color:var(--hc-text)}
+.nobiz .btn{width:100%}
+.nobiz .muted{color:var(--hc-info-text);font-size:12px}
 .note.auto .actions{flex-wrap:wrap}
 .tpl-list,.mat-list{flex:none;display:flex;flex-direction:column;gap:6px;max-height:max(200px,38vh);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .tpl-list .row{min-height:44px;align-items:center}

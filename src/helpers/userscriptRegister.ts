@@ -49,7 +49,7 @@ async function registerInbound(e:Executor,b:UserscriptBatch,m:UserscriptMessage,
  if(!inserted.rows[0])return (await existing(e,b,m))!;
  await communicationJournal(e,{accountId:b.accountId,entityType:'inbound',entityId:id,action:'inbound_received',actor:user,triggeredBy:'userscript',after:{channel:'whatsapp',externalId:m.externalId,status:'pending_review'}});
  // Spec 111 §Avisos: a WhatsApp reply registered from the chat is «Un negocio te responde» for the business's responsible (once per inbound).
- await markContactedOnInbound(e,{inboundId:id,actor:user});await notifyBusinessReplied(e,{inboundId:id});
+ await markContactedOnInbound(e,{inboundId:id});await notifyBusinessReplied(e,{inboundId:id});
  return {externalId:m.externalId,status:'created',kind:'inbound',id};
 }
 
@@ -72,8 +72,8 @@ async function matchingPending(e:Executor,b:UserscriptBatch,sentAt:Date,text:str
 }
 
 async function registerOutbound(e:Executor,b:UserscriptBatch,m:UserscriptMessage,sentAt:Date,user:User):Promise<UserscriptResult>{
- // Same guard as the manual "lo envié" flow: a recorded send needs write access to the business.
- await assertBusinessAccess(e,b.accountId,user,true,false);
+ // Same guard as the manual "lo envié" flow: a recorded send needs write access to the business. The automatic registration (owner decision 19/12/2026) only needs to see it.
+ await assertBusinessAccess(e,b.accountId,user,!b.automatic,false);
  const pending=await matchingPending(e,b,sentAt,m.text,user);
  if(pending?.kind==='opened'){
   const done=await completeUserscriptOpened(e,{id:pending.id,externalId:m.externalId,text:m.text,sentAt,media:m.media??null},user);

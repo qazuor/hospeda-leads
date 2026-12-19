@@ -11,8 +11,9 @@ import documentCaption from "../fixtures/document-caption.html?raw";
 import { fromChatModel, internalChat } from "./internals";
 import { compareSemver, normalizePhone, parseCode } from "./parse";
 import { parsePrePlainText, readChat, redactedSnapshot } from "./selectors";
-import { NO_CHAT, NO_MATCH, isDark, pendingUpdate, waitForRail, openWhatsappNotice, renderBanner, resetPanelState, whatsappSearchOrCreateUrl } from "./ui";
+import { NO_CHAT, NO_MATCH, isDark, pendingUpdate, waitForRail, openWhatsappNotice, renderBanner, resetPanelState, whatsappCreateBusinessUrl, whatsappSearchOrCreateUrl } from "./ui";
 import { PANEL_CSS } from "./styles";
+import { AUTO_MESSAGES } from "./autoRegister";
 import { announceInstalled, INSTALLED_ATTRIBUTE, INSTALLED_EVENT } from "./announce";
 import { resetUpdatePrompt, showUpdatePrompt, throttled, UPDATE_PROMPT_ID } from "./updatePrompt";
 import { batches, filterCached, mergeResults, RegisterController, summarizeResults, messageFingerprint } from "./register";
@@ -271,17 +272,46 @@ describe("panel", () => {
   it("explains how to link a chat the CRM could not match, even when there was nothing to look up", () => {
     for (const lookup of [context([]), null]) {
       const host = renderBanner({ context: lookup, selected: null, register: null, title: "Juan", crmBase: "https://crm.example", onSelect: () => {} });
-      expect(shadow(host).textContent).toContain("SIN ASOCIAR"); expect(shadow(host).textContent).toContain(NO_MATCH);
-      expect(shadow(host).querySelector<HTMLAnchorElement>(".body a")!.href).toBe("https://crm.example/accounts");
+      expect(shadow(host).textContent).toContain("Este chat no está en el CRM"); expect(shadow(host).textContent).toContain(NO_MATCH);
+      expect(shadow(host).querySelector<HTMLAnchorElement>(".body a.big")!.href).toBe("https://crm.example/accounts/new?nombre=Juan");
     }
   });
-  it("«Buscar o crear en el CRM» searches the chat's phone and carries it as the creation prefill (spec 98 §17)", () => {
+  it("shows a prominent «Crear negocio» that opens the CRM's Agregar negocio prefilled with the chat name and phone", () => {
+    const host = renderBanner({ context: context([]), selected: null, register: null, title: "Hostería del Río", phone: "+54 9 3442 45-3797", crmBase: "https://crm.example", onSelect: () => {} });
+    const create = shadow(host).querySelector<HTMLAnchorElement>(".nobiz a.btn.primary.big")!;
+    expect(create.textContent).toBe("Crear negocio"); expect(create.target).toBe("_blank");
+    const url = new URL(create.href); expect(url.pathname).toBe("/accounts/new"); expect(url.searchParams.get("nombre")).toBe("Hostería del Río"); expect(url.searchParams.get("telefono")).toBe("+5493442453797");
+    expect(shadow(host).querySelector(".nobiz")!.firstElementChild!.textContent).toBe("Este chat no está en el CRM");
+  });
+  it("shows a loud «Registro automático APAGADO» with a large «Prender» that turns it on", () => {
+    const onAutoPreference = vi.fn().mockResolvedValue(undefined), message = "Los mensajes de este chat NO se registran en el CRM hasta que lo prendas.";
+    const host = renderBanner({ context: context(), selected: match, register: null, title: "Cabañas", autoStatus: message, autoKind: "auto_disabled", autoPreference: false, onAutoPreference, crmBase: "https://crm.example", onSelect: () => {} });
+    const alert = shadow(host).querySelector(".note.alert")!;
+    expect(alert.getAttribute("role")).toBe("alert"); expect(alert.querySelector("strong")!.textContent).toBe("Registro automático APAGADO"); expect(alert.textContent).toContain(message);
+    const on = alert.querySelector<HTMLButtonElement>("button.btn.primary.big")!; expect(on.textContent).toBe("Prender"); on.click(); expect(onAutoPreference).toHaveBeenCalledWith(true);
+  });
+  it("shows the same strong warning without a button when an administrator turned it off", () => {
+    const host = renderBanner({ context: context(), selected: match, register: null, title: "Cabañas", autoStatus: AUTO_MESSAGES.global_disabled, autoKind: "global_disabled", onAutoPreference: vi.fn(), crmBase: "https://crm.example", onSelect: () => {} });
+    const alert = shadow(host).querySelector(".note.alert")!;
+    expect(alert.textContent).toContain("Registro automático APAGADO"); expect(alert.textContent).toContain("Un administrador"); expect(alert.querySelector("button")).toBeNull();
+  });
+  it("keeps the calm notice for the other auto-register kinds", () => {
+    const host = renderBanner({ context: context(), selected: match, register: null, title: "Cabañas", autoStatus: AUTO_MESSAGES.archived, autoKind: "archived", crmBase: "https://crm.example", onSelect: () => {} });
+    expect(shadow(host).querySelector(".note.alert")).toBeNull(); expect(shadow(host).querySelector(".note.auto")!.textContent).toContain("archivado");
+  });
+  it("builds the create URL without a name when the title is only a phone, and drops the saved-contact code", () => {
+    expect(whatsappCreateBusinessUrl({ base: "https://crm.example", title: "+54 9 3442 45-3797", phone: "+5493442453797" })).toBe("https://crm.example/accounts/new?telefono=%2B5493442453797");
+    expect(whatsappCreateBusinessUrl({ base: "https://crm.example", title: "Cabañas Sol · H123", phone: null })).toBe("https://crm.example/accounts/new?nombre=Caba%C3%B1as+Sol");
+    expect(whatsappCreateBusinessUrl({ base: "https://crm.example", title: "", phone: "12-34" })).toBe("https://crm.example/accounts/new");
+    expect(new URL(whatsappCreateBusinessUrl({ base: "https://crm.example", title: "x".repeat(500), phone: null })).searchParams.get("nombre")!.length).toBe(120);
+  });
+  it("«Buscar en el CRM» searches the chat's phone and carries it as the creation prefill (spec 98 §17)", () => {
     // Arrange
     const host = renderBanner({ context: context([]), selected: null, register: null, title: "+54 9 3442 45-3797", phone: "+54 9 3442 45-3797", crmBase: "https://crm.example", onSelect: () => {} });
     // Act
-    const link = shadow(host).querySelector<HTMLAnchorElement>(".body a")!;
+    const link = [...shadow(host).querySelectorAll<HTMLAnchorElement>(".body a")].find(a => a.textContent === "Buscar en el CRM")!;
     // Assert
-    expect(link.textContent).toBe("Buscar o crear en el CRM"); expect(link.target).toBe("_blank");
+    expect(link.textContent).toBe("Buscar en el CRM"); expect(link.target).toBe("_blank");
     expect(link.href).toBe("https://crm.example/accounts?q=%2B5493442453797&createPhone=%2B5493442453797");
     expect(new URL(link.href).searchParams.get("createPhone")).toBe("+5493442453797");
   });

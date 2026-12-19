@@ -188,12 +188,26 @@ function chat(options: UiOptions, card: HTMLElement): HTMLElement {
       body.append(el("span", "eyebrow", "NEGOCIO NO VISIBLE"), el("span", "name", options.title), el("p", "note warn", "Este número está en un negocio que no podés ver. Consultá a un administrador antes de escribirle."));
     }
     else if (!options.error && matches.length < 2) {
-      body.append(el("span", "eyebrow", "SIN ASOCIAR"), el("span", "name", options.title), el("p", "note info", `No encontré el negocio de este chat. ${NO_MATCH}`));
-      if (options.crmBase) { const link = el("a", "btn", "Buscar o crear en el CRM"); link.href = whatsappSearchOrCreateUrl({ base: options.crmBase, phone: options.phone ?? null }); link.target = "_blank"; link.rel = "noopener noreferrer"; body.append(link); }
+      noBusiness(options, body);
     }
   }
   if (options.error) status.textContent = options.error;
   body.append(status); return body;
+}
+
+/**
+ * A chat the CRM could not match: a block that cannot be missed, with «Crear negocio» as the main action. It opens the CRM's own «Agregar negocio»
+ * prefilled, so the duplicate and similarity checks run there exactly as for any new business; this panel never creates anything.
+ */
+function noBusiness(options: UiOptions, body: HTMLElement): void {
+  const box = el("section", "nobiz"); box.setAttribute("aria-label", "Chat sin negocio");
+  box.append(el("strong", "nobiz-title", "Este chat no está en el CRM"), el("span", "name", options.title), el("p", "nobiz-text", "Creá el negocio para registrar sus mensajes y seguirlo desde el CRM."));
+  if (options.crmBase) {
+    const create = el("a", "btn primary big", "Crear negocio"); create.href = whatsappCreateBusinessUrl({ base: options.crmBase, title: options.title ?? "", phone: options.phone ?? null }); create.target = "_blank"; create.rel = "noopener noreferrer";
+    const search = el("a", "btn", "Buscar en el CRM"); search.href = whatsappSearchOrCreateUrl({ base: options.crmBase, phone: options.phone ?? null }); search.target = "_blank"; search.rel = "noopener noreferrer";
+    box.append(create, search);
+  }
+  box.append(el("p", "muted", NO_MATCH)); body.append(box);
 }
 
 /**
@@ -203,6 +217,7 @@ function chat(options: UiOptions, card: HTMLElement): HTMLElement {
 function autoNotice(options: UiOptions, selected: Match, body: HTMLElement, card: HTMLElement): void {
   const active = options.autoKind === "active" || (!options.autoKind && options.autoStatus!.startsWith("Registro automático activo"));
   if (options.autoFlash) { const flash = el("p", "note ok", `✓ ${options.autoFlash}`); flash.setAttribute("role", "status"); body.append(flash); }
+  if (options.autoKind === "auto_disabled" || options.autoKind === "global_disabled") { strongAutoOff(options, body); return; }
   const box = el("div", `note ${active ? "ok" : "warn"} auto`), text = el("span", undefined, active ? `Registro automático activo · ${options.autoTodayCount ?? 0} registrados hoy` : options.autoStatus), actions = el("div", "actions");
   box.append(text);
   if (active && !options.autoStatus!.startsWith("Registro automático activo")) box.append(el("span", "muted", options.autoStatus));
@@ -211,12 +226,19 @@ function autoNotice(options: UiOptions, selected: Match, body: HTMLElement, card
     see.addEventListener("click", () => { view = "autoList"; options.onPreviewChange?.(true); openAutoList(card, options, selected, () => { view = "chat"; options.onPreviewChange?.(false); }, title => bar(options, { main: title, sub: selected.name })); });
     actions.append(see);
     if (options.crmBase) actions.append(inboxLink(options.crmBase, selected.accountId));
-  } else if (options.autoKind === "auto_disabled" && options.onAutoPreference) {
-    const on = el("button", "btn small primary", "Activar"); on.type = "button";
-    on.addEventListener("click", async () => { on.disabled = true; try { await options.onAutoPreference!(true); } catch { on.disabled = false; text.textContent = "No pude activarlo. Probá de nuevo."; } });
-    actions.append(on);
   } else if (options.crmBase && selected.accountId) actions.append(inboxLink(options.crmBase, selected.accountId));
   if (actions.childElementCount) box.append(actions);
+  body.append(box);
+}
+/** Auto-registration is off: a loud warning, with a large «Prender» when the seller can switch it back on (an administrator's switch has none). */
+function strongAutoOff(options: UiOptions, body: HTMLElement): void {
+  const box = el("div", "note alert auto"); box.setAttribute("role", "alert");
+  const text = el("span", undefined, options.autoStatus); box.append(el("strong", "alert-title", "Registro automático APAGADO"), text);
+  if (options.autoKind === "auto_disabled" && options.onAutoPreference) {
+    const on = el("button", "btn primary big", "Prender"); on.type = "button";
+    on.addEventListener("click", async () => { on.disabled = true; try { await options.onAutoPreference!(true); } catch { on.disabled = false; text.textContent = "No pude prenderlo. Probá de nuevo."; } });
+    box.append(on);
+  }
   body.append(box);
 }
 function inboxLink(base: string, accountId: string): HTMLAnchorElement { const link = el("a", "btn small", "Ver en la Bandeja"); link.href = inboxUrl({ base, accountId }); link.target = "_blank"; link.rel = "noopener noreferrer"; return link; }
@@ -397,7 +419,17 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
 }
 
 /**
- * Spec 98 §17: «Buscar o crear en el CRM» from a chat without a business. Opens Negocios searching the chat's phone (digits, with `+` when the
+ * «Crear negocio» from a chat without a business: the CRM's «Agregar negocio» (`/accounts/new`) with the chat title as the business name and the
+ * chat phone (6+ digits, with `+` when the chat shows one) as the search. A title that is only a phone is not a name and is left out. Never submits.
+ */
+export function whatsappCreateBusinessUrl({ base, title, phone }: { base: string; title: string; phone: string | null }): string {
+  const params = new URLSearchParams(), name = title.replace(/\s*·\s*H\d+\s*$/, "").replace(/\s+/g, " ").trim().slice(0, 120), digits = (phone ?? "").replace(/\D/g, "");
+  if (name && !/^[\d\s()+\-.]+$/.test(name)) params.set("nombre", name);
+  if (digits.length >= 6) params.set("telefono", `${phone!.trim().startsWith("+") ? "+" : ""}${digits}`.slice(0, 21));
+  const query = params.toString(); return `${base}/accounts/new${query ? `?${query}` : ""}`;
+}
+/**
+ * Spec 98 §17: «Buscar en el CRM» from a chat without a business. Opens Negocios searching the chat's phone (digits, with `+` when the
  * chat shows one: the CRM phone search compares the last 8 digits) and carries it as the creation prefill. Without a readable phone (6+ digits)
  * it opens Negocios as before. The CRM never creates anything by itself.
  */

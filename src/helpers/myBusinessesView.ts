@@ -12,8 +12,20 @@ export const CHIP_OPTIONS: readonly { value: MyBusinessChip; label: string }[] =
   { value: 'retake', label: 'Para retomar' }, { value: 'clients', label: 'Clientes' }, { value: 'not_interested', label: 'No les interesa' },
   { value: 'unverified', label: 'Sin verificar' },
 ];
+/** Client-side chip of a seller: her own businesses. The server has no such chip: it is `all` with «Responsable» `mine` (see {@link serverChip}). */
+export type BasicChip = MyBusinessChip | 'mine';
+/** «Mis negocios» chip option (sellers only, first in the row). */
+export const MINE_CHIP_OPTION: { value: BasicChip; label: string } = { value: 'mine', label: 'Mis negocios' };
+/** Chip options of the row/sheet: sellers get «Mis negocios» first, admins keep the plain list. */
+export const chipOptionsFor = ({ admin }: { admin: boolean }): readonly { value: BasicChip; label: string }[] => admin ? CHIP_OPTIONS : [MINE_CHIP_OPTION, ...CHIP_OPTIONS];
+/** Chip selected by default when entering the list (admin «Todos», seller «Mis negocios»). */
+export const defaultChipFor = ({ admin }: { admin: boolean }): BasicChip => admin ? 'all' : 'mine';
+/** The chip the server understands: «Mis negocios» is `all` scoped by «Responsable». */
+export const serverChip = ({ chip }: { chip: BasicChip }): MyBusinessChip => chip === 'mine' ? 'all' : chip;
 /** Chips shown in the horizontal row on phones (M2); the rest live in the filters sheet. */
-export const MOBILE_ROW_CHIPS: readonly MyBusinessChip[] = ['all', 'replied', 'never'];
+export const MOBILE_ROW_CHIPS: readonly BasicChip[] = ['all', 'replied', 'never'];
+/** Phone row of a seller: «Mis negocios» first, then «Todos». */
+export const SELLER_MOBILE_ROW_CHIPS: readonly BasicChip[] = ['mine', 'all', 'replied', 'never'];
 /** «Ordenar por» options in screen order. */
 export const SORT_OPTIONS: readonly { value: MyBusinessSort; label: string }[] = [
   { value: 'urgent', label: 'Lo urgente primero' }, { value: 'last_contact_asc', label: 'Último contacto más viejo' },
@@ -26,9 +38,9 @@ export const RUBRO_OPTIONS = ['Alojamiento', 'Gastronomía', 'Experiencias'] as 
 export type Rubro = typeof RUBRO_OPTIONS[number];
 
 /** Filters of the basic mode as they live in the URL (`chip=`, `q=`, `city=`, `rubro=`, `sort=`, `responsible=`). */
-export type BasicListState = { chip: MyBusinessChip; q: string; city: string; rubro: Rubro | ''; sort: MyBusinessSort; responsible: string };
+export type BasicListState = { chip: BasicChip; q: string; city: string; rubro: Rubro | ''; sort: MyBusinessSort; responsible: string };
 
-const isChip = (value: string | null): value is MyBusinessChip => CHIP_OPTIONS.some(option => option.value === value);
+const isChip = (value: string | null, allowMine: boolean): value is BasicChip => CHIP_OPTIONS.some(option => option.value === value) || (allowMine && value === 'mine');
 const isSort = (value: string | null): value is MyBusinessSort => SORT_OPTIONS.some(option => option.value === value);
 const isRubro = (value: string | null): value is Rubro => (RUBRO_OPTIONS as readonly string[]).includes(value ?? '');
 
@@ -38,29 +50,48 @@ export const MINE_RESPONSIBLE = 'mine';
 export const SELLER_RESPONSIBLE_OPTIONS: readonly { value: string; label: string }[] = [{ value: MINE_RESPONSIBLE, label: 'Mis negocios' }, { value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }];
 
 /** Reads the basic-mode state from the URL; unknown values fall back to the defaults (Todos, Lo urgente primero, «Responsable» `defaultResponsible`: admin «all», seller `mine`). */
-export function readBasicListState({ params, defaultResponsible = 'all' }: { params: URLSearchParams; defaultResponsible?: string }): BasicListState {
+export function readBasicListState({ params, defaultResponsible = 'all', defaultChip = 'all' }: { params: URLSearchParams; defaultResponsible?: string; defaultChip?: BasicChip }): BasicListState {
   const chip = params.get('chip'), sort = params.get('sort'), rubro = params.get('rubro');
-  return { chip: isChip(chip) ? chip : 'all', q: params.get('q') ?? '', city: params.get('city') ?? '', rubro: isRubro(rubro) ? rubro : '', sort: isSort(sort) ? sort : 'urgent', responsible: params.get('responsible') ?? defaultResponsible };
+  return { chip: isChip(chip, defaultChip === 'mine') ? chip : defaultChip, q: params.get('q') ?? '', city: params.get('city') ?? '', rubro: isRubro(rubro) ? rubro : '', sort: isSort(sort) ? sort : 'urgent', responsible: params.get('responsible') ?? defaultResponsible };
 }
 
 /** Writes the state back keeping unrelated params; defaults are omitted so a clean list has a clean URL. */
-export function writeBasicListState({ params, state, defaultResponsible = 'all' }: { params: URLSearchParams; state: BasicListState; defaultResponsible?: string }): URLSearchParams {
+export function writeBasicListState({ params, state, defaultResponsible = 'all', defaultChip = 'all' }: { params: URLSearchParams; state: BasicListState; defaultResponsible?: string; defaultChip?: BasicChip }): URLSearchParams {
   const next = new URLSearchParams(params);
-  const values: Record<keyof BasicListState, string> = { chip: state.chip === 'all' ? '' : state.chip, q: state.q.trim() ? state.q : '', city: state.city, rubro: state.rubro, sort: state.sort === 'urgent' ? '' : state.sort, responsible: state.responsible === defaultResponsible ? '' : state.responsible };
+  const values: Record<keyof BasicListState, string> = { chip: state.chip === defaultChip ? '' : state.chip, q: state.q.trim() ? state.q : '', city: state.city, rubro: state.rubro, sort: state.sort === 'urgent' ? '' : state.sort, responsible: state.responsible === defaultResponsible ? '' : state.responsible };
   for (const [key, value] of Object.entries(values)) { if (value) next.set(key, value); else next.delete(key); }
   return next;
 }
 
-/** True when any filter other than the chip and the sort is applied (Limpiar shows then). */
-export const hasNarrowingFilters = ({ state }: { state: BasicListState }): boolean => !!(state.q.trim() || state.city || state.rubro || state.chip !== 'all');
+/** True when any filter other than the sort is applied: search, city, rubro or a chip other than the default (Limpiar shows then). */
+export const hasNarrowingFilters = ({ state, defaultChip = 'all' }: { state: BasicListState; defaultChip?: BasicChip }): boolean => !!(state.q.trim() || state.city || state.rubro || state.chip !== defaultChip);
+
+/**
+ * Seller chip taps keep «Responsable» coherent (owner decision 2026-12-19, option 2): «Todos» lists everyone's businesses, any other chip
+ * goes back to her own. Admins only change the chip. A manual «Responsable» change afterwards is kept until the next chip tap.
+ */
+export function selectChip({ state, chip, admin }: { state: BasicListState; chip: BasicChip; admin: boolean }): BasicListState {
+  if (admin) return { ...state, chip };
+  return { ...state, chip, responsible: chip === 'all' ? 'all' : MINE_RESPONSIBLE };
+}
+
+/** Count shown on a chip. The counts belong to the current «Responsable» scope, so a seller's «Mis negocios» / «Todos» chips show one only when the scope matches. */
+export function chipCount({ counts, chip, responsible, admin }: { counts: Readonly<Record<MyBusinessChip, number>> | undefined; chip: BasicChip; responsible: string; admin: boolean }): number | undefined {
+  if (!counts) return undefined;
+  if (admin || (chip !== 'mine' && chip !== 'all')) return counts[serverChip({ chip })];
+  return responsible === (chip === 'mine' ? MINE_RESPONSIBLE : 'all') ? counts.all : undefined;
+}
 
 /** Empty-state text of each chip (spec §Casos borde: «No tenés negocios para contactar hoy»). */
-export const CHIP_EMPTY_TEXT: Readonly<Record<MyBusinessChip, string>> = {
-  all: 'Todavía no tenés negocios a tu nombre.', replied: 'Nadie te respondió todavía. Cuando un negocio te escriba, aparece acá.',
+export const CHIP_EMPTY_TEXT: Readonly<Record<BasicChip, string>> = {
+  mine: 'Todavía no tenés negocios a tu nombre.', all: 'No hay negocios para mostrar.', replied: 'Nadie te respondió todavía. Cuando un negocio te escriba, aparece acá.',
   today: 'No tenés negocios para contactar hoy.', never: 'Ya contactaste a todos tus negocios.', contacted: 'No tenés negocios en Contactado.',
   interested: 'No tenés negocios interesados por ahora.', retake: 'No tenés negocios para retomar hoy.', clients: 'Todavía no tenés clientes.',
   not_interested: 'Ningún negocio te dijo que no.', unverified: 'Todos tus negocios están verificados.',
 };
+
+/** Empty text of a chip; the admin «Todos» keeps its original wording. */
+export const chipEmptyText = ({ chip, admin }: { chip: BasicChip; admin: boolean }): string => admin && chip === 'all' ? CHIP_EMPTY_TEXT.mine : CHIP_EMPTY_TEXT[chip];
 
 /** «Próximo paso» of a row: tag tone/text plus the task title; Nuevo without contact says «Primer contacto». */
 export function nextStepView({ row, today }: { row: Pick<MyBusinessRow, 'nextTask' | 'status' | 'lastContact'>; today: string }): { tone: 'late' | 'today' | 'plain' | 'new' | 'none'; tag: string | null; title: string } {

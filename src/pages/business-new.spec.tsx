@@ -46,6 +46,18 @@ describe('Agregar negocio', () => {
     await waitFor(() => expect(api.similar).toHaveBeenCalledWith({ q: '3447421180' }, expect.anything()));
   });
 
+  it('opens from the user script with the phone searched, the name prefilled in the form, and never submits by itself', async () => {
+    show('/accounts/new?nombre=Hoster%C3%ADa%20del%20R%C3%ADo&telefono=%2B5493442453797');
+    expect((search() as HTMLInputElement).value).toBe('+5493442453797');
+    await waitFor(() => expect(api.similar).toHaveBeenCalledWith({ q: '+5493442453797' }, expect.anything()));
+    pickCity();
+    await waitFor(() => expect((screen.getByRole('button', { name: /^Crear/ }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /^Crear/ }));
+    expect((await screen.findByLabelText('Nombre *') as HTMLInputElement).value).toBe('Hostería del Río');
+    expect((screen.getByLabelText('WhatsApp o celular') as HTMLInputElement).value).toBe('+5493442453797');
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
   it('asks for the city in step 1, searches with it and carries it into the form (owner decision N1)', async () => {
     // Arrange: the server blocks the same-city «casi igual» name only once it knows the city.
     api.similar.mockImplementation(async (input: { q: string; city?: string }) => input.city === 'Colón'

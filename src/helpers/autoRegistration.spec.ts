@@ -9,13 +9,13 @@ describe('automatic registration helpers',()=>{
   expect(globalAutoRegisterEnabled({value:'{"enabled":true}'})).toBe(true);
   expect(globalAutoRegisterEnabled({value:'roto'})).toBe(false);
  });
- const eligible={global:true,preference:true,accountExists:true,status:'reviewed',doNotContact:false,restricted:false,archived:false,merged:false,writeAccess:true};
+ const eligible={global:true,preference:true,accountExists:true,status:'reviewed',doNotContact:false,restricted:false,archived:false,merged:false,access:true};
  it('returns the global disabled reason before business eligibility',()=>{
   expect(autoRegisterReason({...eligible,global:false,status:'new'})).toBe('global_disabled');
   expect(autoRegisterReason({...eligible,preference:false})).toBe('auto_disabled');
  });
- it('rejects unsafe business states and missing write access',()=>{
-  for(const patch of [{doNotContact:true},{restricted:true},{archived:true},{merged:true},{writeAccess:false},{accountExists:false}])expect(autoRegisterReason({...eligible,...patch})).toBe('not_eligible');
+ it('rejects unsafe business states and no access',()=>{
+  for(const patch of [{doNotContact:true},{restricted:true},{archived:true},{merged:true},{access:false},{accountExists:false}])expect(autoRegisterReason({...eligible,...patch})).toBe('not_eligible');
   expect(autoRegisterReason(eligible)).toBeNull();
   expect(autoRegisterReason({...eligible,status:'new'})).toBeNull();// 2026-12-19: Nuevo no longer blocks automatic registration
  });

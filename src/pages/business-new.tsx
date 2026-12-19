@@ -15,6 +15,7 @@ import { saveCommercial, type DuplicateBlockedError } from '../endpoints/commerc
 import { saveBusinessRequest } from '../endpoints/business_requests.schema';
 import { getSettings } from '../endpoints/settings_GET.schema';
 import { CrmApiError } from '../helpers/apiClient';
+import { readAddBusinessParams } from '../helpers/businessSearchOrCreate';
 import { candidateAction, canSearch, confirmedContact, confirmedDraft, createLabel, isStrongMatch, matchLabel, prefillFromSearch, relationLabel, REQUEST_STATE_CODES, showRequestHint } from '../helpers/addBusiness';
 import { isDncPhoneMatch } from '../helpers/businessDuplicateMatch';
 import { cityToSave } from '../helpers/catalogCity';
@@ -66,10 +67,13 @@ export default function BusinessNewPage() {
   const admin = authState.type === 'authenticated' && authState.user.role === 'admin';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [params] = useSearchParams();
-  const [q, setQ] = React.useState(() => (params.get('telefono') ?? params.get('instagram') ?? '').trim());
+  const [params, setParams] = useSearchParams();
+  const [prefill] = React.useState(() => readAddBusinessParams(params));
+  const [q, setQ] = React.useState(prefill.q);
+  // The prefill params leave the URL once read, so a reload or a back navigation does not repeat them.
+  React.useEffect(() => { if (params.has('nombre') || params.has('telefono') || params.has('instagram')) setParams({}, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [step, setStep] = React.useState<1 | 2>(1);
-  const [draft, setDraft] = React.useState<Draft>({ nombre: '', ciudad: '', rubro: '', whatsapp: '', telefono: '', instagram: '', personName: '', personRole: '' });
+  const [draft, setDraft] = React.useState<Draft>({ nombre: prefill.nombre, ciudad: '', rubro: '', whatsapp: '', telefono: '', instagram: '', personName: '', personRole: '' });
   const [blockedOnCreate, setBlockedOnCreate] = React.useState<{ message: string; candidates: SimilarCandidate[]; requestable: boolean; confirmable: boolean; sig: string } | null>(null);
   // Owner decision «opción 4»: the seller read «Este dato ya está en tu negocio…» and chose «Crear igual»: the contact data she confirmed
   // (`confirmedContact`). Creating sends `confirmDuplicate` only while the form still has that data.
