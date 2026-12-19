@@ -70,7 +70,7 @@ async function moveToAccount(e:Executor,{rows,accountId,contactId,matchMethod,ac
   if(item.isOutgoing&&isInstagram(item)){const messageId=randomUUID();const moved=await sql<{id:string}>`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,recipient_name,body,text_body,owner_email,status,last_interaction_at,external_id) VALUES(${messageId}::uuid,${accountId},${accountId},'social',${item.fromAddress},${item.fromName},${item.textBody},${item.textBody},'instagram@hospeda','manual_sent',${item.receivedAt},${item.externalId}) ON CONFLICT(channel,external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING id`.execute(e);await sql`DELETE FROM crm_inbound_messages WHERE id=${item.id}::uuid`.execute(e);if(moved.rows[0])await communicationJournal(e,{accountId,entityType:'interaction',entityId:messageId,action:'contact_completed',actor,after:{channel:'instagram',status:'manual_sent',externalId:item.externalId,to:item.fromAddress,matchMethod,...extra}});continue;}
   await sql`UPDATE crm_inbound_messages SET linked_message_id=CASE WHEN account_id=${accountId}::bigint THEN linked_message_id END,account_id=${accountId},contact_id=${contactId},match_method=${matchMethod},status='pending_review',updated_at=now() WHERE id=${item.id}::uuid`.execute(e);
   await communicationJournal(e,{accountId,entityType:'inbound',entityId:item.id,action:'inbound_matched',actor,after:{status:'pending_review',matchMethod,from:item.fromAddress,subject:item.subject,...extra}});
-  await markContactedOnInbound(e,{inboundId:item.id});await notifyBusinessReplied(e,{inboundId:item.id});
+  await markContactedOnInbound(e,{inboundId:item.id,actor});await notifyBusinessReplied(e,{inboundId:item.id});
  }
 }
 

@@ -125,6 +125,10 @@ try{
   const [result]=await register(replied,[{externalId:inboundId,direction:'in',text:'Hola, contame más'}]);
   assert.equal(result.status,'created');assert.equal(await statusOf(replied),'contacted','an inbound reply moves Nuevo to Contactado');
   const moved=await lastJournal(replied);assert.equal(moved?.action,'business_status_changed');assert.equal(moved?.origin,'communication');assert.equal(moved?.cause,`inbound:${result.id}`);
+  // Read access to someone else's business (owner decision 2026-12-19) grants no status change: only her own business moves.
+  const foreign=await makeAccount({assignedUserEmail:seller.email});
+  await db.transaction().execute(trx=>registerUserscriptBatch(trx,{accountId:foreign,chat:{title:'Chat ajeno',phone:null},messages:[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola',sentAt:null,author:'Contacto'}]},other as never));
+  assert.equal(await statusOf(foreign),'new','another seller registering a reply does not move the business');
   const already=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
   await register(already,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Gracias'}]);
   assert.equal(await statusOf(already),'interested','only Nuevo moves on an inbound');
