@@ -17,15 +17,14 @@ const ready=chat.messages.filter(m=>!!m.sentAt&&new Date(m.sentAt)>=new Date(thi
  }
 }
 /** Why the panel is (not) registering by itself; each code has its own notice and, for `auto_disabled`, a one-click fix. */
-export type AutoKind="active"|"several"|"no_business"|"global_disabled"|"auto_disabled"|"do_not_contact"|"archived"|"no_permission"|"not_eligible";
+export type AutoKind="active"|"several"|"no_business"|"global_disabled"|"auto_disabled"|"do_not_contact"|"archived"|"not_eligible";
 export type AutoState={active:boolean;message:string;kind:AutoKind};
 export const AUTO_MESSAGES:Readonly<Record<Exclude<AutoKind,"active"|"several">,string>>={
  no_business:"Este chat no tiene un negocio asociado, así que sus mensajes no se registran solos. Asocialo o creá el negocio en el CRM.",
- global_disabled:"Un administrador apagó el registro automático. Registrá los mensajes a mano desde «Registrar».",
- auto_disabled:"Apagaste el registro automático. Activalo para que los mensajes de este chat se registren solos.",
+ global_disabled:"Un administrador apagó el registro automático para todos. Registrá los mensajes a mano desde «Registrar mensajes».",
+ auto_disabled:"Los mensajes de este chat NO se registran en el CRM hasta que lo prendas.",
  do_not_contact:"Este negocio tiene «No contactar» o una restricción: sus mensajes no se registran solos.",
  archived:"Este negocio está archivado: sus mensajes no se registran solos.",
- no_permission:"Solo el responsable del negocio o un administrador pueden registrar sus mensajes solos. Registralos a mano.",
  not_eligible:"Este negocio todavía no admite registro automático. Registrá los mensajes a mano; cuando pueda, se activa solo."
 };
 export const severalMessage=(count:number)=>`Este chat coincide con ${count} negocios. Elegí uno arriba: el registro automático necesita un solo negocio.`;
@@ -37,7 +36,7 @@ export function autoEligibility(match:Match|null,matches:Match[],preference:bool
  const reason=match.autoRegister?.reason;
  if(reason==="global_disabled")return off("global_disabled");
  if(reason==="auto_disabled")return off("auto_disabled");
- if(reason){if(match.doNotContact||match.restrictionActive)return off("do_not_contact");if(match.archived)return off("archived");if(match.canContact===false)return off("no_permission");return off("not_eligible");}
+ if(reason){if(match.doNotContact||match.restrictionActive)return off("do_not_contact");if(match.archived)return off("archived");return off("not_eligible");}
  if(!preference||!match.autoRegister?.enabled)return off("auto_disabled");
  return{active:true,message:"Registro automático activo",kind:"active"};
 }
