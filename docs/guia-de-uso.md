@@ -419,7 +419,8 @@ Tus pendientes en lista o calendario, con Hecha y Posponer.
 1. Tocá «Nueva tarea» en «Mis tareas», en la pestaña «Tareas» de la ficha o con Ctrl+K.
 2. Escribí «¿Qué hay que hacer?» y elegí «¿Cuándo?». Si querés, tocá «Agregar hora (opcional)».
 3. Elegí el negocio. Si la tarea no es de ningún negocio, marcá «Tarea general (sin negocio)».
-4. Guardá. La tarea aparece en tu lista y en el calendario.
+4. Si querés dejar algo escrito, completá «Nota (opcional)»: con un negocio queda como nota del negocio; en una tarea general queda como detalle de la tarea.
+5. Guardá. La tarea aparece en tu lista y en el calendario.
 
 **Qué queda al terminar:** La tarea queda agendada para el día elegido.
 

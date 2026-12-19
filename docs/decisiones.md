@@ -611,3 +611,9 @@ Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-w
 - Un `payment.credited` nuevo reinicia los intentos de los `payment.released`, `payment.refunded` y `payment.chargeback_reversed` pendientes de su sujeto con ese `creditId`, aunque se hubieran rendido. Para dejar un evento sin aplicar a propósito, el camino es «saltear», no dejarlo vencido.
 - Propietario: opción 1, 07/12/2026.
 
+
+## Nota opcional al crear una tarea — 19/12/2026
+
+- «Nueva tarea» (`NewTaskDialog` y `BusinessTaskDialog`) tiene un campo «Nota (opcional)», solo al crear. Con un negocio, el texto se guarda como nota real del negocio (`crm_account_notes`, autor = quien crea, máximo 4000) en la misma transacción que la tarea (`task_save` con `note`, helper compartido `insertBusinessNote`). Sin negocio (tarea general) el texto va a `description` de la tarea.
+- Un reintento con el mismo `requestKey` devuelve las tareas existentes y no repite la nota. Con varios destinatarios se crea una sola nota. El servidor rechaza `note` al editar y en tareas generales.
+- Motivo: el vendedor no debe hacer dos pasos (tarea y nota) por separado.
