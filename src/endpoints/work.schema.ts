@@ -39,7 +39,8 @@ export const workMutation=z.discriminatedUnion('action',[
   */
  z.object({action:z.literal('task_save'),id:id.optional(),accountId:id.nullable().optional(),general:z.boolean().default(false),
   title:z.string().trim().min(1).max(200),description:z.string().trim().max(10000).nullable().optional(),dueDate:day,dueAt:instant.nullable().optional(),
-  assignees:assignees.optional(),requestKey:z.string().uuid().optional(),expectedUpdatedAt:instant.optional()}).strict(),
+  assignees:assignees.optional(),requestKey:z.string().uuid().optional(),expectedUpdatedAt:instant.optional(),
+  /** Create only, business tasks only: saved as a real business note in the same transaction (empty = none; same 4000 limit as «Agregar nota»). */note:z.string().trim().max(4000).optional()}).strict(),
  /** «Hecha» (`completed`) or cancel a pending task. */
  z.object({action:z.literal('task_status'),id,status:z.enum(['completed','cancelled']),expectedUpdatedAt:instant.optional(),result:z.string().trim().max(4000).optional()}).strict(),
  /** «Posponer»: a reason (text required with «Otro», 3–300 characters when written) and a later date. Recorded in the business history. */
@@ -47,7 +48,9 @@ export const workMutation=z.discriminatedUnion('action',[
  z.object({action:z.literal('task_delete'),id}).strict(),
  z.object({action:z.literal('type_save'),id:z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/),name:z.string().trim().min(1).max(100),agenda:z.boolean(),active:z.boolean()}).strict(),
 ]).superRefine((value,ctx)=>{
- if(value.action!=='task_save'||value.id)return;
+ if(value.action!=='task_save')return;
+ if(value.note&&(value.id||value.general))ctx.addIssue({code:'custom',path:['note'],message:'La nota solo se agrega al crear una tarea de un negocio.'});
+ if(value.id)return;
  if(value.general===!!value.accountId)ctx.addIssue({code:'custom',path:['accountId'],message:'Elegí un negocio o marcá Tarea general.'});
  if(!value.requestKey)ctx.addIssue({code:'custom',path:['requestKey'],message:'Falta la clave del intento.'});
 });

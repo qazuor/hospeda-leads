@@ -620,3 +620,9 @@ Decisiones del propietario (D1–D7, detalle en `docs/crm-roadmap/114-media-de-w
 - Versión del script 2.2.0; el mínimo exigido sigue en 2.0.0.
 - **WhatsApp Web directo cuando el script está instalado.** Si la página del CRM detecta el script (`data-hospeda-userscript`), «Enviar» abre `https://web.whatsapp.com/send?phone=…&text=…` en lugar de `wa.me` (`src/helpers/whatsappWebUrl.ts`). Motivo: en una tablet Android `wa.me` lo toma la app de WhatsApp y saca al vendedor del navegador; en la computadora se saltea la página intermedia. Sin script (un celular) sigue `wa.me` para abrir la app. En la tablet además hay que activar «Sitio de escritorio» para `web.whatsapp.com` y desactivar «Abrir vínculos compatibles» de la app de WhatsApp.
 - Nota: «Verificado» es una marca (`verified_at`), no un estado; no saca a un negocio de Nuevo. Por eso no se agregó un botón «Marcar como revisado» en el script.
+
+## Nota opcional al crear una tarea — 19/12/2026
+
+- «Nueva tarea» (`NewTaskDialog` y `BusinessTaskDialog`) tiene un campo «Nota (opcional)», solo al crear. Con un negocio, el texto se guarda como nota real del negocio (`crm_account_notes`, autor = quien crea, máximo 4000) en la misma transacción que la tarea (`task_save` con `note`, helper compartido `insertBusinessNote`). Sin negocio (tarea general) el texto va a `description` de la tarea.
+- Un reintento con el mismo `requestKey` devuelve las tareas existentes y no repite la nota. Con varios destinatarios se crea una sola nota. El servidor rechaza `note` al editar y en tareas generales.
+- Motivo: el vendedor no debe hacer dos pasos (tarea y nota) por separado.

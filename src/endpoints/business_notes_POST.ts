@@ -3,6 +3,7 @@ import {db} from '../helpers/db';
 import {getServerUserSession} from '../helpers/getServerUserSession';
 import {parseBody} from '../helpers/parseBody';
 import {CrmForbidden,assertAccountNoteWritable,assertAccountReadable,lockAccounts} from '../helpers/crmPermissions';
+import {insertBusinessNote} from '../helpers/businessNotes';
 import {setWorkActor} from '../helpers/workAudit';
 import {WorkflowError,errorJson,jsonResponse} from '../helpers/workflowHttp';
 import {schema,type OutputType} from './business_notes_POST.schema';
@@ -35,8 +36,7 @@ export async function handle(request:Request):Promise<Response> {
    assertAccountNoteWritable(user,account);
    const retry=await trx.selectFrom('crmAccountNotes').select(['id','createdAt']).where('accountId','=',input.accountId).where('authorEmail','=',user.email).where('body','=',input.body).where('deletedAt','is',null).where('createdAt','>',sql<Date>`now()-make_interval(secs=>${RETRY_WINDOW_SECONDS})`).orderBy('id','desc').executeTakeFirst();
    if(retry)return {id:String(retry.id),createdAt:retry.createdAt} satisfies OutputType;
-   const note=await trx.insertInto('crmAccountNotes').values({accountId:input.accountId,authorEmail:user.email,body:input.body}).returning(['id','createdAt']).executeTakeFirstOrThrow();
-   return {id:String(note.id),createdAt:note.createdAt} satisfies OutputType;
+   return await insertBusinessNote(trx,{accountId:input.accountId,authorEmail:user.email,body:input.body}) satisfies OutputType;
   });
   return jsonResponse(result);
  }catch(error){return errorJson(error);}
