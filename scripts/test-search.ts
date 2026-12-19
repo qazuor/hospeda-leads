@@ -46,8 +46,11 @@ try{
  // Business list: free search accent-insensitive, paginated, ANDed with exact catalog filters; the seller scope is forced on the server.
  for(const q of [`${marker} colon`,`${marker} COLÓN`,`${marker} Colón`]){
   const first=await list(seller,{q,pageSize:'10',sortBy:'nombre',sortDir:'asc'}),second=await list(seller,{q,pageSize:'10',page:'2',sortBy:'nombre',sortDir:'asc'});
-  assert.equal(first.total,12,q);assert.equal(first.rows.length,10);assert.equal(second.rows.length,2);
-  assert.deepEqual([...first.rows,...second.rows].map(r=>String(r.id)),colon,'Seller never sees a colleague\'s business');
+  assert.equal(first.total,13,q);assert.equal(first.rows.length,10);assert.equal(second.rows.length,3);
+  // Owner decision 2026-12-19: a seller also lists a colleague's live business, read only.
+  const seen=[...first.rows,...second.rows];
+  assert.deepEqual(seen.map(r=>String(r.id)).sort(),[...colon,colleague].sort(),'Seller sees her businesses and a colleague\'s live one');
+  assert.equal(seen.find(r=>String(r.id)===colleague)?.canModify,false,'A colleague\'s business is read only');
   assert.equal((await list(seller,{q,ciudad:'Concepción del Uruguay'})).total,11,'Exact city remains an AND filter');
   assert.equal((await list(seller,{q,ciudad:'Concepcion del Uruguay'})).total,0,'Catalog values remain exact');
  }
@@ -64,11 +67,11 @@ try{
  assert.deepEqual(hit.map(b=>b.id),[colon[0]]);
  assert.deepEqual([hit[0]!.code,hit[0]!.status,hit[0]!.city,hit[0]!.taskSummary,hit[0]!.url],['H'+colon[0],'new','Concepción del Uruguay','Sin tareas','/accounts/'+colon[0]]);
  assert.equal((await palette(seller,`${marker} colon`)).businesses.length,8,'At most 8 businesses');
- assert(!(await paletteIds(seller,`${marker} ajeno colon`)).includes(colleague),'A seller only finds her own businesses');
+ assert((await paletteIds(seller,`${marker} ajeno colon`)).includes(colleague),'A seller finds a colleague\'s live business (read only)');
  assert((await paletteIds(admin,`${marker} ajeno colon`)).includes(colleague),'Admins find every business');
  for(const [q,expected] of [['cana',plain],['caña',enye]] as const)assert.deepEqual(await paletteIds(seller,`${marker} ${q}`),[expected],`Ctrl+K ñ ≠ n (${q})`);
  assert.deepEqual(await paletteIds(seller,'H'+phone),[phone],'Code H{id}');assert.deepEqual(await paletteIds(seller,String(phone)),[phone],'Bare id');
- assert.deepEqual(await paletteIds(other,'H'+phone),[],'Codes do not leak other sellers\' businesses');
+ assert.deepEqual(await paletteIds(other,'H'+phone),[phone],'A code finds another seller\'s live business');
  assert.deepEqual(await paletteIds(seller,'3447 15-123456'),[phone],'Ctrl+K phone');
  assert.deepEqual(await paletteIds(seller,`@${marker}_ig`),[phone],'Ctrl+K Instagram');
  assert.deepEqual(await paletteIds(seller,`${marker} fono rosario`),[phone],'Name + city across fields');

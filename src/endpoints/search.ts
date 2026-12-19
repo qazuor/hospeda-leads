@@ -28,14 +28,17 @@ export async function get(request:Request){
   const {user}=await getServerUserSession(request);
   const {q}=searchQuery.parse(queryParams(request));
   const code=businessCodeQuery({q}),today=localDay();
-  // Same visibility as «Ver ficha»: a seller only her own businesses (also archived, shown as such); admins every non-trashed, non-merged one.
-  const scope=user.role==='admin'?sql<boolean>`true`:sql<boolean>`a.assigned_user_email=${user.email}`;
+  // Same visibility as «Ver ficha» (owner decision 2026-12-19): a seller finds every live business (someone else's open read only) and her own
+  // archived ones, shown as such; admins every non-trashed, non-merged one. On someone else's business the task summary counts only her tasks.
+  const admin=user.role==='admin';
+  const scope=admin?sql<boolean>`true`:sql<boolean>`(a.assigned_user_email=${user.email} OR a.archived_at IS NULL)`;
+  const taskScope=admin?sql<boolean>`true`:sql<boolean>`(a.assigned_user_email=${user.email} OR crm_tasks.assigned_user_email=${user.email})`;
   const match=code?sql<boolean>`(a.id=${code}::bigint OR ${paletteBusinessSearchSql(q)})`:paletteBusinessSearchSql(q);
   const rows=(await sql<{id:string;name:string;city:string|null;rubro:string|null;status:BusinessStatus;archived:boolean;doNotContact:boolean;pendingTasks:number;nextTaskDate:string|null}>`
    SELECT a.id::text AS id,a.nombre AS name,a.ciudad AS city,a.tipo AS rubro,a.status,a.archived_at IS NOT NULL AS archived,a.do_not_contact AS "doNotContact",
     coalesce(t.pending,0)::int AS "pendingTasks",t.next_due::text AS "nextTaskDate"
    FROM crm_accounts a
-   LEFT JOIN LATERAL (SELECT count(*) AS pending,min(due_date) AS next_due FROM crm_tasks WHERE account_id=a.id AND status='pending' AND deleted_at IS NULL) t ON true
+   LEFT JOIN LATERAL (SELECT count(*) AS pending,min(due_date) AS next_due FROM crm_tasks WHERE account_id=a.id AND status='pending' AND deleted_at IS NULL AND ${taskScope}) t ON true
    WHERE a.deleted_at IS NULL AND a.merged_into_id IS NULL AND ${scope} AND ${match}
    ORDER BY ${code?sql`(a.id=${code}::bigint) DESC,`:sql``}(a.archived_at IS NOT NULL),a.nombre,a.id LIMIT ${LIMIT}`.execute(db)).rows;
   const out:SearchResponse={businesses:rows.map(row=>({...row,code:businessCode(row.id),taskSummary:taskSummary({pendingTasks:row.pendingTasks,nextTaskDate:row.nextTaskDate,today}),url:`/accounts/${row.id}`}))};
