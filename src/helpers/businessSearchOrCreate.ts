@@ -21,3 +21,17 @@ export function readSearchOrCreate(params:URLSearchParams):SearchOrCreate|null{
  const prefill:BusinessPrefill|null=instagram?{instagram:'@'+instagram}:PHONE.test(phone)?{telefono:phone}:null;
  return {query,prefill};
 }
+
+/** What «Agregar negocio» opens with (`/accounts/new?nombre=…&telefono=…`): the search text of step 1 and the business name for the form. */
+export type AddBusinessParams={q:string;nombre:string};
+const stripControl=(value:string)=>value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
+/**
+ * Reads the params the user script «Crear negocio» button (and «Buscar o crear») put in `/accounts/new`. A phone or Instagram is what step 1 searches
+ * (the strongest duplicate check); with only a name, the name is searched. `nombre` always prefills the form. Lengths are capped and control
+ * characters removed; nothing is ever submitted by the params.
+ */
+export function readAddBusinessParams(params:URLSearchParams):AddBusinessParams{
+ const nombre=stripControl(params.get('nombre')??'').slice(0,300);
+ const contact=stripControl(params.get('telefono')??params.get('instagram')??'').slice(0,120);
+ return {q:contact||nombre.slice(0,120),nombre};
+}
