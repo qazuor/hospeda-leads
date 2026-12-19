@@ -274,7 +274,7 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 **Tené en cuenta:**
 
 - «No atendió» no cambia el estado. «Hablamos» pasa un negocio Nuevo a Contactado. «No le interesa» lo pasa a No le interesa. «Vendido» lo deja Vendido · por confirmar hasta que un admin lo confirme.
-- Si un negocio Nuevo te responde y el mensaje queda registrado, pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.
+- Si un negocio Nuevo responde y el mensaje queda registrado (por vos o por quien lo registre), pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.
 - Antes de guardar ves una línea con cómo va a quedar. Si algo falla, el diálogo queda abierto con lo que elegiste y podés tocar «Reintentar».
 - Si registrás desde una tarea, esa tarea se marca hecha sola.
 
@@ -736,7 +736,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 **Cuándo usarlo:** Cuando abrís el chat de un negocio en WhatsApp Web.
 
 1. Abrí un chat individual. El panel muestra el negocio de ese chat con su código, su estado, si está «Verificado» o «Sin verificar» y su «Próxima tarea».
-2. Si ves «SIN ASOCIAR», ningún negocio tiene ese número. Tocá «Buscar o crear en el CRM» para buscarlo o agregarlo.
+2. Si ves «Este chat no está en el CRM», ningún negocio tiene ese número. Tocá «Crear negocio»: se abre «Agregar negocio» con el nombre y el teléfono del chat ya cargados y el CRM revisa si ya existe uno parecido. Si querés buscarlo antes, tocá «Buscar en el CRM». Al volver a WhatsApp, el panel reconoce el negocio nuevo.
 3. Cuando terminás de hablar, tocá «Registrar comunicación»: se abre la ficha del negocio con WhatsApp ya elegido.
 4. Con «Abrir en el CRM» vas a la ficha.
 
@@ -780,7 +780,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 
 - Registrar mensajes guarda lo que se escribió. Para dejar qué pasó (le interesa, no le interesa, vendió), usá «Registrar comunicación».
 - Si el admin lo habilitó, en «Script de WhatsApp» podés activar «Registrar solo los chats seguros»: el panel muestra «Registro automático activo» y en «Registrados solos» podés anular uno con «Deshacer» y un motivo, como «Era de otro negocio» o «Mensaje personal».
-- Si el chat no se registra solo, el panel lo dice con un aviso amarillo y la causa (negocio sin responsable tuyo, No contactar, varios negocios, apagado por vos o por un admin). Cuando está activo, «Ver en la Bandeja» abre las conversaciones de ese negocio en el CRM.
+- El registro automático viene prendido para todos los vendedores y también registra los chats de negocios que no son tuyos. Si está apagado, el panel muestra «Registro automático APAGADO» en rojo y un botón «Prender» para volver a activarlo (si lo apagó un admin no hay botón). Si el chat no se registra solo por otra causa, el aviso amarillo dice cuál (No contactar, archivado, varios negocios). Cuando está activo, «Ver en la Bandeja» abre las conversaciones de ese negocio en el CRM.
 
 **Dónde ir:** Script de WhatsApp (/userscript)
 
