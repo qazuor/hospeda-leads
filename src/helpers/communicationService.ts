@@ -3,6 +3,7 @@ import {cancelRecontactTaskFor} from './recontactTask';
 import {CONTACT_EVIDENCE_STATUSES} from './contactEvidence';
 import {terminalEmailEvent} from './emailEngagement';
 import {templateCompatibility} from './messageTemplatePolicy';
+import {assertSellerTemplate} from './sellerVerticals';
 import {assertAccountReadable,assertAccountWritable,assertCanRecordDoNotContact,lockAccounts} from './crmPermissions';
 import {DO_NOT_CONTACT_READ_ONLY,RESTRICTION_RECORD_DENIED} from './doNotContactPermission';
 import {createHash,randomUUID} from 'node:crypto';
@@ -174,6 +175,7 @@ async function prepareGeneral(e:Executor,input:Extract<CommunicationMutation,{ac
  const t=input.templateId?await e.selectFrom('messageTemplates').selectAll().where('id','=',input.templateId).where('active','=',true).executeTakeFirstOrThrow():null;
  const scope=await businessScope(e,String(account.id));
  const incompatible=t?templateCompatibility(t,{channel,verticals:scope.verticals,purpose:input.purpose}):null;if(incompatible)throw new Error(incompatible);
+ if(t)await assertSellerTemplate(e,{template:t,user});
  if(input.discardDraft)await cancelDraft(e,input.discardDraft,user,String(account.id));
  const reusable=(await sql<Message>`SELECT * FROM crm_messages WHERE account_id=${account.id} AND contact_id IS NOT DISTINCT FROM ${target.contactId}::bigint AND channel=${channel} AND recipient=${target.value} AND owner_email=${user.email} AND status='draft' AND purpose IS NOT DISTINCT FROM ${input.purpose} AND other_purpose IS NOT DISTINCT FROM ${input.otherPurpose??null} AND (template_snapshot->>'id') IS NOT DISTINCT FROM ${input.templateId}::text AND coalesce((template_snapshot->>'variation')::int,0)=${input.variation??0} ORDER BY updated_at DESC LIMIT 1 FOR UPDATE`.execute(e)).rows[0];if(reusable)return {...reusable,reusedDraft:true};
  const ctx=t?await templateContext(e,{account,template:t,user,contactId:target.contactId,contactName:businessRecipientName({contactId:target.contactId,name:target.name,instagram}),phone:target.value,email:target.value,channel,purpose:input.purpose,variation:input.variation,scope}):null;
@@ -230,7 +232,7 @@ async function startManual(e:Executor,input:Extract<CommunicationMutation,{actio
  if(input.templateId&&input.channel==='call')throw new Error('Las llamadas no usan modelos.');
  if(template&&template.channel!==input.channel)throw new Error('El modelo no corresponde a este canal.');
  const scope=await businessScope(e,String(account.id));
- if(template){const mismatch=templateCompatibility(template,{channel:input.channel,verticals:scope.verticals,purpose:input.purpose});if(mismatch)throw new Error(mismatch);}
+ if(template){const mismatch=templateCompatibility(template,{channel:input.channel,verticals:scope.verticals,purpose:input.purpose});if(mismatch)throw new Error(mismatch);await assertSellerTemplate(e,{template,user});}
  if(input.templateId&&!template)throw new Error('El modelo fue desactivado o no existe.');
  if(template&&unresolvedTemplateVariables(input.body).length)throw new Error('Completá o quitá las variables pendientes antes de copiar el texto.');
  const contentHash=input.body?digest(input.body):null;

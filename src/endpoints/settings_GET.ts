@@ -7,6 +7,7 @@ import {sql} from 'kysely';
 import { withDefaultMessageVariables } from "../helpers/messageVariables";
 import {errorResponse} from '../helpers/errorResponse';
 import {templateMaterialRefs} from '../helpers/templateMaterialService';
+import {loadSellerVerticals,sellerVerticalAllows} from '../helpers/sellerVerticals';
 import {loadUserDeleteBlockers} from '../helpers/userDeletionBlockers';
 
 type StoredInvitation={userId:number;email:string;expiresAt:string};
@@ -15,11 +16,11 @@ export async function handle(request:Request){
   try{
     const {user}=await getServerUserSession(request);
     const admin=user.role==="admin";
-    const [cities,subtypes,authorizedEmails,users,passwordRows,templates,typesRows,emailSettings,invitationSettings,templateVersions,variableSettings]=await Promise.all([
+    const [cities,subtypes,authorizedEmails,users,passwordRows,allTemplates,typesRows,emailSettings,invitationSettings,templateVersions,variableSettings,sellerVerticals]=await Promise.all([
       db.selectFrom("crmCities").select(["id","name"]).where("active","=",true).orderBy("name").execute(),
       db.selectFrom("crmSubtypes").select(["id","typeName","name"]).where("active","=",true).orderBy("name").execute(),
       admin?db.selectFrom("authorizedEmails").select(["id","email","displayName"]).where("active","=",true).orderBy("email").execute():Promise.resolve([]),
-      admin?sql<{id:number;email:string;fullName:string|null;displayName:string;phone:string|null;whatsappPhones:string[];deactivatedAt:Date|null;sex:string|null;senderEmail:string|null;role:"admin"|"user";businessCount:number;taskCount:number;sellerGroupWarnings:string[]}>`SELECT u.id,u.email,u.full_name AS "fullName",u.display_name AS "displayName",u.phone,u.whatsapp_phones AS "whatsappPhones",u.deactivated_at AS "deactivatedAt",u.sex,u.sender_email AS "senderEmail",u.role,
+      admin?sql<{id:number;email:string;fullName:string|null;displayName:string;phone:string|null;whatsappPhones:string[];salesVerticals:string[];deactivatedAt:Date|null;sex:string|null;senderEmail:string|null;role:"admin"|"user";businessCount:number;taskCount:number;sellerGroupWarnings:string[]}>`SELECT u.id,u.email,u.full_name AS "fullName",u.display_name AS "displayName",u.phone,u.whatsapp_phones AS "whatsappPhones",u.sales_verticals AS "salesVerticals",u.deactivated_at AS "deactivatedAt",u.sex,u.sender_email AS "senderEmail",u.role,
       (SELECT count(*)::int FROM crm_accounts a WHERE a.assigned_user_email=u.email AND a.deleted_at IS NULL AND a.archived_at IS NULL AND a.merged_into_id IS NULL) AS "businessCount",
       (SELECT count(*)::int FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.deleted_at IS NULL AND t.status='pending') AS "taskCount",
       COALESCE((SELECT array_agg(w.warning ORDER BY w.account_id) FROM (SELECT a.id account_id,CASE WHEN a.archived_at IS NOT NULL THEN 'H'||a.id||' está archivado y queda con '||u.display_name ELSE 'El grupo de H'||a.id||' · '||a.nombre||' tiene vendedores distintos' END warning FROM crm_account_seller_group_members m JOIN crm_account_seller_group_members peer ON peer.group_id=m.group_id JOIN crm_accounts a ON a.id=m.account_id JOIN crm_accounts p ON p.id=peer.account_id WHERE a.assigned_user_email=u.email AND ((a.archived_at IS NOT NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL) OR (a.deleted_at IS NULL AND a.archived_at IS NULL AND a.merged_into_id IS NULL AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.merged_into_id IS NULL AND (SELECT count(DISTINCT COALESCE(x.assigned_user_email,'<none>')) FROM crm_account_seller_group_members xm JOIN crm_accounts x ON x.id=xm.account_id WHERE xm.group_id=m.group_id AND x.deleted_at IS NULL AND x.archived_at IS NULL AND x.merged_into_id IS NULL AND NOT (x.referred_to_leandro AND x.referral_mode IS NOT DISTINCT FROM 'handover'))>1)) GROUP BY a.id,a.nombre,a.archived_at) w),ARRAY[]::text[]) AS "sellerGroupWarnings"
@@ -32,8 +33,11 @@ export async function handle(request:Request){
       ]).execute(),
       admin?db.selectFrom("appSettings").select(["key","value"]).where("key","like","user_invitation:%").execute():Promise.resolve([]),
       admin?sql<any>`SELECT template_id::text AS "templateId",version,snapshot,actor_email AS "actorEmail",created_at AS "createdAt" FROM crm_message_template_versions ORDER BY template_id,version DESC`.execute(db).then(r=>r.rows):Promise.resolve([]),
-      admin?db.selectFrom("appSettings").select("value").where("key","=","crm_message_variables").executeTakeFirst():Promise.resolve(undefined)
+      admin?db.selectFrom("appSettings").select("value").where("key","=","crm_message_variables").executeTakeFirst():Promise.resolve(undefined),
+      loadSellerVerticals(db,user)
     ]);
+    // A seller only gets the general models and those of the verticals an admin assigned.
+    const templates=allTemplates.filter(t=>sellerVerticalAllows({sellerVerticals,itemVerticals:[t.vertical]}));
 
     const emailConfig=Object.fromEntries(emailSettings.map(row=>[row.key,row.value]));
     const passwordUserIds=new Set(passwordRows.map(row=>row.userId));

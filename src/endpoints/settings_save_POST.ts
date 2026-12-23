@@ -15,6 +15,7 @@ import {InvitationSendError,invitationFailureMessage,type InvitationAction} from
 import {parseBody} from '../helpers/parseBody';
 import {validateTemplateMaterials} from '../helpers/templateMaterialService';
 import {findCityRow} from '../helpers/catalogCity';
+import {validateSellerVerticals} from '../helpers/sellerVerticals';
 import {normalizeWhatsappPhones} from '../helpers/userAdmin';
 import {canChangeUserRole,canDeactivateUser} from '../helpers/userAdmin';
 import {generatePasswordHash} from '../helpers/generatePasswordHash';
@@ -425,8 +426,10 @@ export async function handle(request:Request){
       if(input.whatsappPhones!==undefined&&whatsapp.error)return new Response(superjson.stringify({error:whatsapp.error}),{status:400});
       const displayName=input.displayName.trim();
 
-      const target=await db.selectFrom("users").select(["id","email","deactivatedAt"]).where("id","=",input.userId).executeTakeFirst();
+      const target=await db.selectFrom("users").select(["id","email","deactivatedAt","salesVerticals"]).where("id","=",input.userId).executeTakeFirst();
       if(!target)return new Response(superjson.stringify({error:"El usuario no existe."}),{status:404});
+      const sales=input.salesVerticals===undefined?null:await validateSellerVerticals(db,{verticals:input.salesVerticals,current:target.salesVerticals});
+      if(sales?.error)return new Response(superjson.stringify({error:sales.error}),{status:400});
 
       const collision=await db.selectFrom("users").select("id")
         .where(eb=>eb.fn("lower",["email"]),"=",email)
@@ -446,7 +449,7 @@ export async function handle(request:Request){
         await trx.insertInto("authorizedEmails").values({email,displayName,active:!locked.deactivatedAt})
           .onConflict(oc=>oc.column("email").doUpdateSet({active:!locked.deactivatedAt,displayName})).execute();
         await trx.updateTable("users").set({
-          email,fullName,displayName,phone,...(input.whatsappPhones!==undefined?{whatsappPhones:whatsapp.phones}:{}),sex,senderEmail,updatedAt:new Date()
+          email,fullName,displayName,phone,...(input.whatsappPhones!==undefined?{whatsappPhones:whatsapp.phones}:{}),...(sales?{salesVerticals:sales.verticals}:{}),sex,senderEmail,updatedAt:new Date()
         }).where("id","=",target.id).execute();
       });
 

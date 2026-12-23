@@ -30,3 +30,4 @@
 .usersSubtitle{margin-top:22px}.usersSubtitle h3{font:700 15px/1.2 var(--font-family-heading);margin:0 0 4px}.usersSubtitle p{font-size:13px;color:var(--muted-foreground);margin:0 0 8px}.userRowInactive{opacity:.7}
 /* Phones: name and actions share the first line; the other cells stack below at full width. */
 @media(max-width:700px){.userRow{grid-template-columns:minmax(0,1fr) auto;column-gap:8px}.userRow>*{grid-column:1/-1}.userRow>.userMain{grid-column:1;grid-row:1}.userRow>.userActions{grid-column:2;grid-row:1;align-self:start;justify-content:flex-end;flex-wrap:nowrap}}
+.userCell small{display:block;margin-top:2px;color:var(--muted-foreground)}

@@ -610,10 +610,11 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 **Cuándo usarlo:** Cuando necesitás administrar usuarios, catálogos o datos.
 
 1. En «Administración» están las herramientas: «Ajustes del CRM» (usuarios y catálogos), «Importar negocios», «Duplicados», «Plantillas de mensajes», «Estadísticas del equipo», «Historial del equipo», «Papelera», «Archivados» y «Mensajes sin asociar».
-2. En «Material», como admin ves «Subir material» y «Categorías». En cada tarjeta podés «Reemplazar archivo», «Editar», «Ocultar a vendedores» o «Eliminar».
-3. Los negocios importados entran como Nuevo y sin verificar. Importar no crea tareas ni contacta a nadie.
-4. En «Duplicados», si dos negocios no son el mismo, tocá «No son duplicados» (con un motivo si querés) y dejan de aparecer. Cuando aprobás el pedido de un vendedor para crear un negocio parecido a otro, el nuevo tampoco aparece como duplicado de ese.
-5. Restaurar un negocio de la «Papelera» vuelve a dejar pendientes las tareas que se cancelaron al mandarlo ahí.
+2. En «Ajustes del CRM», al editar un usuario elegís las «Verticales que vende»: solo ve los mensajes modelo y el material de esas verticales, más los generales. Vacío, ve todo.
+3. En «Material», como admin ves «Subir material» y «Categorías». En cada tarjeta podés «Reemplazar archivo», «Editar», «Ocultar a vendedores» o «Eliminar».
+4. Los negocios importados entran como Nuevo y sin verificar. Importar no crea tareas ni contacta a nadie.
+5. En «Duplicados», si dos negocios no son el mismo, tocá «No son duplicados» (con un motivo si querés) y dejan de aparecer. Cuando aprobás el pedido de un vendedor para crear un negocio parecido a otro, el nuevo tampoco aparece como duplicado de ese.
+6. Restaurar un negocio de la «Papelera» vuelve a dejar pendientes las tareas que se cancelaron al mandarlo ahí.
 
 **Qué queda al terminar:** Mantenés el CRM ordenado sin tocar el trabajo de cada vendedor.
 

@@ -6,7 +6,7 @@
 /** One reference found in a template. `attach` is true when any occurrence of that material asks for the file. */
 export type TemplateMaterialReference={materialId:string;attach:boolean};
 /** Why a referenced material is left out when a template is opened or prepared. */
-export type TemplateMaterialProblem='missing'|'internal'|'archived';
+export type TemplateMaterialProblem='missing'|'internal'|'archived'|'vertical';
 /** A reference that cannot be sent, as the seller and the template editor see it. Never carries a raw uuid as text for the user. */
 export type TemplateMaterialWarning={materialId:string;title:string|null;problem:TemplateMaterialProblem|'attach';message:string};
 /** A reference as `settings` lists it per template, so the editor shows a title instead of the uuid. */
@@ -81,7 +81,7 @@ export const neutralizeMaterialReferences=(value:string):string=>value.replace(/
 /** The seller-facing explanation of a reference left out at `prepare`. */
 export function templateMaterialMessage({title,problem}:{title:string|null;problem:TemplateMaterialProblem}):string{
  const name=title?`«${title.trim()}»`:'Un material del modelo';
- return problem==='missing'?`${name} ya no existe. No se agregó al mensaje.`:problem==='internal'?`${name} es material interno: no se manda a clientes. No se agregó al mensaje.`:`${name} ya no está disponible. No se agregó al mensaje.`;
+ return problem==='missing'?`${name} ya no existe. No se agregó al mensaje.`:problem==='internal'?`${name} es material interno: no se manda a clientes. No se agregó al mensaje.`:problem==='vertical'?`${name} es de una vertical que no tenés asignada. No se agregó al mensaje.`:`${name} ya no está disponible. No se agregó al mensaje.`;
 }
 /** Editor markup of a reference: an atomic chip with the title. The stored text is restored by {@link editorHtmlToMaterialReferences}. */
 export function materialReferencesToEditorHtml({html,titles}:{html:string;titles:Readonly<Record<string,string|null|undefined>>}):string{

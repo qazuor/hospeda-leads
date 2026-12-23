@@ -1,5 +1,6 @@
 import {db} from './db';
 import type {User} from './User';
+import {loadSellerVerticals,sellerVerticalAllows} from './sellerVerticals';
 import {assertBusinessAccess,canModifyBusiness} from './crmPermissions';
 import {assertAccountContactAllowed} from './communicationService';
 import {orderTemplatesBySpecificity,templateCompatibility} from './messageTemplatePolicy';
@@ -64,7 +65,8 @@ export async function whatsappTemplates(accountId:string,user:User):Promise<What
  const {account,people,blocked}=scope;
  if(blocked||!people)return {templates:[],contacts:[],businessPhone:null,purposes:[],defaultPurpose:null,blocked:blocked??NO_PHONE};
  const businessVerticals=(await db.selectFrom('crmAccountClassifications').select('tipo').where('accountId','=',accountId).execute()).map(row=>row.tipo);
- const all=await db.selectFrom('messageTemplates').select(['id','name','body','channel','vertical','commercialProfile','purpose']).where('active','=',true).where('channel','=','whatsapp').execute();
+ const sellerVerticals=await loadSellerVerticals(db,user);
+ const all=(await db.selectFrom('messageTemplates').select(['id','name','body','channel','vertical','commercialProfile','purpose']).where('active','=',true).where('channel','=','whatsapp').execute()).filter(t=>sellerVerticalAllows({sellerVerticals,itemVerticals:[t.vertical]}));
  const materialTitles=Object.fromEntries(Object.values(await templateMaterialRefs(db,{templates:all.map(t=>({id:String(t.id),body:t.body}))})).flat().map(r=>[r.materialId,r.title]));
  const listed=(rows:typeof all):ScriptTemplate[]=>orderTemplatesBySpecificity(rows).map((t,i)=>({id:String(t.id),name:t.name,recommended:i===0,body:labelMaterialReferences({text:htmlToWhatsApp(t.body).normalize('NFC'),titles:materialTitles,html:false})}));
  const purposes=panelPurposes({status:account.status}).map(option=>({...option,templates:listed(all.filter(t=>!templateCompatibility(t,{channel:'whatsapp',verticals:businessVerticals,commercialProfile:null,purpose:option.value})))}));
