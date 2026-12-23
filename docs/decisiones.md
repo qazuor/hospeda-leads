@@ -673,6 +673,6 @@ Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
 ## Redistribuir negocios: los nuevos ya contactados no se mueven — 23/12/2026
 
 - Problema: un mensaje enviado sin respuesta deja el negocio en Nuevo, y la redistribución trataba todo Nuevo como intacto: podía sacarle a una vendedora un negocio al que ya le había escrito y mostraba su «Trabajo fijo» en 0.
-- Un negocio en Nuevo con un mensaje enviado, un chat abierto desde el CRM o una actividad registrada (por cualquier persona) conserva su responsable y cuenta como trabajo fijo («Nuevo con contacto»). Un borrador, un mensaje fallido, rechazado, cancelado, anulado o marcado como no enviado no cuenta. «Chat abierto» no prueba el envío: se incluye porque es preferible dejar quieto un negocio de más.
+- Un negocio en Nuevo con un mensaje enviado, un chat abierto desde el CRM o una actividad registrada (por cualquier persona) conserva su responsable y cuenta como trabajo fijo («Nuevo con contacto»). Un borrador, un mensaje fallido, cancelado, anulado o marcado como no enviado no cuenta, y tampoco la actividad que el CRM anotó por ese mensaje. «Chat abierto» no prueba el envío: se incluye porque es preferible dejar quieto un negocio de más.
 - También vale para los negocios de un vendedor excluido y ancla a su grupo vinculado, como cualquier otro trabajo fijo. El contacto entra en la huella: si aparece uno después de la vista previa, la ejecución se rechaza.
 - Propietario: 23/12/2026.
