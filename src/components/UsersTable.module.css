@@ -1,0 +1,25 @@
+/* The shell sidebar narrows the content: the layout follows the table's own width, not the viewport. */
+.table{container-type:inline-size}
+.header,.row{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,1fr) 128px 188px;gap:12px}
+.header{padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted-foreground)}
+.actionsHeader{text-align:right}
+.row{padding:12px 10px;border-bottom:1px solid var(--border);align-items:start;font-size:13px}
+.row:last-child{border-bottom:0}.row:hover{background:color-mix(in srgb,var(--surface) 65%,transparent)}
+.inactive{opacity:.7}
+.user,.cell{min-width:0;overflow-wrap:anywhere}
+.user strong,.user span{display:block}.user span{margin-top:3px;color:var(--muted-foreground)}
+.line{display:flex;flex-direction:column}.line+.line{margin-top:6px}
+.label{font-size:12px;color:var(--muted-foreground)}.empty{color:var(--muted-foreground)}
+.verticals{display:block;margin-top:5px;color:var(--muted-foreground)}
+.cardTitle{display:none}
+.actions{display:flex;justify-content:flex-end;gap:3px;flex-wrap:wrap}
+@container (max-width:960px){
+  .header{display:none}
+  .row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .user{grid-column:1;grid-row:1}.actions{grid-column:2;grid-row:1}
+  .cardTitle{display:block;margin-bottom:4px;font-weight:700}
+}
+@container (max-width:520px){
+  .row{grid-template-columns:minmax(0,1fr) auto;gap:10px 8px}
+  .cell{grid-column:1/-1}.actions{max-width:180px}
+}

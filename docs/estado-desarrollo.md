@@ -1,3 +1,10 @@
+## Tabla de usuarios por grupos de datos — 23/12/2026
+
+Rama `feat/users-table-columns`, PR a `staging`. La tabla de «Ajustes del CRM» → «Usuarios» pasa a seis columnas: Usuario (nombre real y visible), Contacto real (email y WhatsApp), Contacto Hospeda (email y WhatsApp asignados), Rol (rol y verticales), Estado y Acciones. Vive en `src/components/UsersTable.tsx`; angosta, cada fila pasa a tarjeta. Sin cambios de servidor ni de datos.
+
+- «WhatsApp real» es `users.phone`, el mismo dato que la persona carga como «Teléfono» en su perfil. En «Editar usuario», «Nombre completo» y «Teléfono» se llaman ahora «Nombre real» y «WhatsApp real».
+- Validación local: typecheck, build, `UsersTable.spec.tsx` y revisión visual con datos ficticios a 1440, 1024 y 390 px. Suite completa: en CI.
+
 ## Verticales por vendedor — 23/12/2026
 
 Rama `feat/seller-verticals`, PR a `staging`. El admin asigna a cada usuario las verticales que vende y el vendedor recibe solo los mensajes modelo y el material de esas verticales, más los generales (reglas en `decisiones.md`). Migración 089 (`users.sales_verticals`, vacía por defecto: todo sigue igual hasta asignarlas).
