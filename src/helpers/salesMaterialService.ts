@@ -1,6 +1,7 @@
 import {sql,type Kysely,type Transaction} from 'kysely';import {randomUUID} from 'node:crypto';import {z} from 'zod';
 import type {DB} from './schema';import type {User} from './User';import {setWorkActor} from './workAudit';
 import {CrmForbidden,assertBusinessAccess} from './crmPermissions';import {salesMaterialRelevance} from './salesMaterialRelevance';import {displayClassification} from './accountClassification';
+import {loadSellerVerticals,sellerVerticalAllows} from './sellerVerticals';
 import {LinkPreviewError,fetchLinkPreviewImage} from './linkPreview';import {CommunicationConflict} from './communicationService';
 import {sweepMessageMediaUploads} from './messageMediaUpload';
 import {searchSql} from './searchSql';import {r2Configured,r2Storage,R2Unavailable,type R2Storage} from './r2';
@@ -43,7 +44,11 @@ export async function listSalesMaterials(db:Kysely<DB>,{user,query}:{user:User;q
  const admin=user.role==='admin';
  const categoryIds=[...new Set([...(query.categoryIds??[]),...(query.categoryId?[query.categoryId]:[])])];
  if((query.includeArchived==='1'||query.status==='archived')&&!admin)throw new CrmForbidden('Solo un administrador ve el material archivado.');
+ // A seller with assigned verticals only gets the general material and that of those verticals (filtered before the limit).
+ const sellerVerticals=await loadSellerVerticals(db,user);
+ const ownVerticals=sellerVerticals.length?(await db.selectFrom('crmVerticals').select('name').execute()).map(v=>v.name).filter(name=>sellerVerticalAllows({sellerVerticals,itemVerticals:[name]})):[];
  const found=(await sql<MaterialRow>`SELECT m.* FROM crm_sales_materials m WHERE m.deleted_at IS NULL AND (${query.status==='archived'} AND m.status='archived' OR ${query.status!=='archived'} AND (${query.includeArchived==='1'} OR m.status='active'))
+  AND (${!sellerVerticals.length} OR cardinality(m.verticals)=0 OR m.verticals && ${ownVerticals}::text[])
   AND (${query.kind??null}::text IS NULL OR m.kind=${query.kind??null})
   AND (${categoryIds.length===0} OR EXISTS(SELECT 1 FROM crm_sales_material_category_links l WHERE l.material_id=m.id AND l.category_id=ANY(${categoryIds}::bigint[])))
   AND (${searchSql('m.title',query.search)} OR ${searchSql('m.description',query.search)} OR (${admin} AND ${searchSql('m.internal_note',query.search)}))
@@ -66,7 +71,7 @@ export async function listSalesMaterials(db:Kysely<DB>,{user,query}:{user:User;q
   const {internalNote,...visible}=m;
   return {...visible,...(admin?{internalNote}:{}),verticals:m.verticals??[],hasCover:!!coverKey||!!current&&current.mimeType?.startsWith('image/')===true&&(current.byteSize??Infinity)<=SALES_MATERIAL_MAX_COVER_BYTES,coverSource:coverMode==='none'?'none':coverKey?coverMode:null,categories:links.rows.filter(l=>l.materialId===m.id).map(({materialId:_id,...c})=>c),currentVersion:current,...(admin?{versions:own}:{})};
  });
- return {materials:context.contextVerticals.length?salesMaterialRelevance({materials,contextVerticals:context.contextVerticals}):materials,contextVertical:context.contextVertical,contextVerticals:context.contextVerticals,verticals:verticals.map(v=>v.name),truncated,categories:categories.rows,limits:{maxUploadBytes:config.maxUploadBytes,maxCoverBytes:SALES_MATERIAL_MAX_COVER_BYTES,storageConfigured:r2Configured(),maxEmailAttachmentBytes:config.maxEmailAttachmentBytes}};
+ return {materials:context.contextVerticals.length?salesMaterialRelevance({materials,contextVerticals:context.contextVerticals}):materials,contextVertical:context.contextVertical,contextVerticals:context.contextVerticals,verticals:verticals.map(v=>v.name).filter(name=>sellerVerticalAllows({sellerVerticals,itemVerticals:[name]})),truncated,categories:categories.rows,limits:{maxUploadBytes:config.maxUploadBytes,maxCoverBytes:SALES_MATERIAL_MAX_COVER_BYTES,storageConfigured:r2Configured(),maxEmailAttachmentBytes:config.maxEmailAttachmentBytes}};
 }
 async function materialFor(e:E,id:string,lock=false){
  // A deleted material (spec 111 D18) is gone for every action and reader.

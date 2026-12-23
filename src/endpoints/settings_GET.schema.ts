@@ -10,6 +10,8 @@ export type SettingsUser={
   displayName:string;
   phone:string|null;
   whatsappPhones:string[];
+  /** Verticals the user sells (admin view); empty = all. */
+  salesVerticals:string[];
   deactivatedAt:Date|null;
   sex:string|null;
   senderEmail:string|null;

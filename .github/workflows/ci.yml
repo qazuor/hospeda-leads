@@ -178,6 +178,11 @@ jobs:
         run: npm run test:sales-material-verticals
         env:
           CRM_TEST_DATABASE: "1"
+      - name: Seller verticals (message models and material per seller) integration tests
+        if: steps.filter.outputs.code == 'true'
+        run: npm run test:seller-verticals
+        env:
+          CRM_TEST_DATABASE: "1"
       - name: Inbound email integration tests
         if: steps.filter.outputs.code == 'true'
         run: npm run test:inbound

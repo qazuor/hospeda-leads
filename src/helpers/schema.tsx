@@ -137,6 +137,7 @@ export interface Users {
   id: Generated<number>;
   phone: string | null;
   whatsappPhones: Generated<string[]>;
+  salesVerticals: Generated<string[]>;
   deactivatedAt: Timestamp | null;
   role: Generated<UserRole>;
   senderEmail: string | null;
