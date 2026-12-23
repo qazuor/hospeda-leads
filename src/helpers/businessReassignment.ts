@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
+import {NEW_WITH_CONTACT} from '../content/reassignment';
 
 export type ReassignmentUser={email:string;displayName:string};
-export type ReassignmentAccount={id:string;status:string;assignedUserEmail:string|null;deletedAt:unknown|null;archivedAt:unknown|null;mergedIntoId:string|null;groupId?:string|null;effectiveSellerEmail?:string|null;referredToLeandro?:boolean;referredOriginalOwnerEmail?:string|null;referralMode?:string|null};
+export type ReassignmentAccount={id:string;status:string;assignedUserEmail:string|null;deletedAt:unknown|null;archivedAt:unknown|null;mergedIntoId:string|null;groupId?:string|null;effectiveSellerEmail?:string|null;referredToLeandro?:boolean;referredOriginalOwnerEmail?:string|null;referralMode?:string|null;/** Someone already worked it: a message sent or opened from the CRM, or a registered activity. */hasContact?:boolean};
 export type ReassignmentMove={accountId:string;fromEmail:string|null;toEmail:string;groupId:string|null};
 export type ReassignmentGroup={groupId:string;accountIds:string[];toEmail:string|null;kind:'anchored'|'together'|'conflict'};
 export type ReassignmentUserSummary=ReassignmentUser&{before:number;locked:number;newBefore:number;newAfter:number;after:number;lockedDeleted:number;lockedByStatus:Record<string,number>};
@@ -10,7 +11,7 @@ export type ReassignmentPlan={fingerprint:string;eligibleCount:number;moves:Reas
 export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts:ReassignmentAccount[],activeAssignableEmails:ReadonlySet<string>=new Set(users.map(user=>user.email)),excludedEmails:ReadonlySet<string>=new Set()):ReassignmentPlan{
  // `users` are the selected recipients. Sellers the admin left out (`excludedEmails`) receive nothing and a group anchored to one of them is left untouched.
  const recipients=[...users].sort((a,b)=>a.displayName.localeCompare(b.displayName,'es')||a.email.localeCompare(b.email));
- const eligible=accounts.filter(account=>account.status==='new'&&!account.deletedAt&&!account.archivedAt&&!account.mergedIntoId&&!account.referredToLeandro).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
+ const eligible=accounts.filter(account=>account.status==='new'&&!account.hasContact&&!account.deletedAt&&!account.archivedAt&&!account.mergedIntoId&&!account.referredToLeandro).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
  const eligibleIds=new Set(eligible.map(account=>account.id));
  const counts=new Map(recipients.map(user=>[user.email,{locked:0,newBefore:0,lockedDeleted:0,lockedByStatus:{} as Record<string,number>} ]));
  let unassignedLocked=0;
@@ -18,7 +19,7 @@ export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts
   if(eligibleIds.has(account.id))continue;
   if(!account.assignedUserEmail){unassignedLocked++;continue;}
   const state=counts.get(account.assignedUserEmail);
-  if(state){state.locked++;if(account.deletedAt)state.lockedDeleted++;state.lockedByStatus[account.status]=(state.lockedByStatus[account.status]??0)+1;}
+  if(state){state.locked++;if(account.deletedAt)state.lockedDeleted++;const key=account.status==='new'&&account.hasContact?NEW_WITH_CONTACT:account.status;state.lockedByStatus[key]=(state.lockedByStatus[key]??0)+1;}
  }
  for(const account of eligible){const state=counts.get(account.assignedUserEmail??'');if(state)state.newBefore++;}
  const totals=new Map(recipients.map(user=>[user.email,counts.get(user.email)?.locked??0]));
@@ -53,6 +54,6 @@ export function createBusinessReassignmentPlan(users:ReassignmentUser[],accounts
   const state=counts.get(user.email)!;const assigned=newAfter.get(user.email)??0;
   return {...user,before:state.locked+state.newBefore,locked:state.locked,newBefore:state.newBefore,newAfter:assigned,after:state.locked+assigned,lockedDeleted:state.lockedDeleted,lockedByStatus:state.lockedByStatus};
  });
- const fingerprint=createHash('sha256').update(JSON.stringify({users:recipients,accounts:accounts.map(account=>[account.id,account.status,account.assignedUserEmail,account.deletedAt,account.archivedAt,account.mergedIntoId,account.groupId??null,account.effectiveSellerEmail??(account.referredToLeandro?account.referredOriginalOwnerEmail:account.assignedUserEmail)])})).digest('hex');
+ const fingerprint=createHash('sha256').update(JSON.stringify({users:recipients,accounts:accounts.map(account=>[account.id,account.status,account.assignedUserEmail,account.deletedAt,account.archivedAt,account.mergedIntoId,!!account.hasContact,account.groupId??null,account.effectiveSellerEmail??(account.referredToLeandro?account.referredOriginalOwnerEmail:account.assignedUserEmail)])})).digest('hex');
  return {fingerprint,eligibleCount:eligible.length,moves,users:usersSummary,unassignedLocked,groups};
 }

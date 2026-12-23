@@ -9,6 +9,17 @@ describe('createBusinessReassignmentPlan current behavior',()=>{
   const plan=createBusinessReassignmentPlan(users,[account('1'),account('2',{deletedAt:new Date()}),account('3',{archivedAt:new Date()}),account('4',{mergedIntoId:'9'}),account('5',{status:'reviewed'})]);
   expect(plan.eligibleCount).toBe(1);expect(plan.moves.map(move=>move.accountId)).toEqual(['1']);
  });
+ it('keeps a new business that was already contacted with its responsible, as fixed work',()=>{
+  const plan=createBusinessReassignmentPlan(users,[account('1',{assignedUserEmail:'bruno@example.com',hasContact:true}),account('2',{assignedUserEmail:'bruno@example.com'})]);
+  expect(plan.eligibleCount).toBe(1);expect(plan.moves.map(move=>move.accountId)).toEqual(['2']);
+  expect(plan.users.find(user=>user.email==='bruno@example.com')).toMatchObject({locked:1,newBefore:1,lockedByStatus:{new_with_contact:1}});
+ });
+ it('anchors a linked group on its contacted new member and fingerprints the contact',()=>{
+  const rows=(hasContact:boolean)=>[account('1',{groupId:'7',assignedUserEmail:'bruno@example.com',hasContact}),account('2',{groupId:'7',assignedUserEmail:'ana@example.com'})];
+  const plan=createBusinessReassignmentPlan(users,rows(true));
+  expect(plan.groups).toEqual([{groupId:'7',accountIds:['1','2'],toEmail:'bruno@example.com',kind:'anchored'}]);expect(plan.moves.map(move=>[move.accountId,move.toEmail])).toEqual([['2','bruno@example.com']]);
+  expect(createBusinessReassignmentPlan(users,rows(false)).fingerprint).not.toBe(plan.fingerprint);
+ });
  it('balances by lowest total and breaks ties by display name then email',()=>{
   const plan=createBusinessReassignmentPlan(users,[account('1'),account('2'),account('3')]);
   expect(plan.moves.map(move=>move.toEmail)).toEqual(['ana@example.com','bruno@example.com','ana@example.com']);
