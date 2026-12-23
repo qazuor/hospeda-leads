@@ -660,3 +660,12 @@ Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
 - Servidor: la vista previa (`?recipients=a,b`) y la ejecución (`recipients`) reciben los correos elegidos (lista de emails, 1 a 200). Todos tienen que ser candidatos, si no responde 400. Sin selección se reparte entre todos, como antes. La huella incluye a los receptores, así que ejecutar con una selección distinta a la de la vista previa falla por datos cambiados.
 - Los negocios en Nuevo de un excluido se reparten entre los elegidos; los de otros estados no se tocan. Un grupo vinculado anclado a un excluido queda como está (se trata como conflicto: no se mueve).
 - Propietario: 19/12/2026.
+
+## Verticales por vendedor: cada uno ve solo sus mensajes modelo y su material — 23/12/2026
+
+- Un admin elige en «Ajustes del CRM» → «Usuarios» → «Editar usuario» las «Verticales que vende» (`users.sales_verticals`, migración 089, nombres del catálogo). El vendedor recibe solo los mensajes modelo y el material de esas verticales, más los generales (sin vertical), en el CRM y en los paneles de WhatsApp e Instagram del script.
+- Sin verticales asignadas ve todo, así que nadie pierde nada al desplegar. Un administrador siempre ve todo.
+- El límite es del vendedor, no del negocio: un negocio de otra vertical se sigue viendo y trabajando, sin los mensajes ni el material de esa vertical.
+- El servidor también rechaza (403) preparar un mensaje con un modelo ajeno o agregar un material ajeno. Si un modelo general incluye un material de otra vertical, el borrador sale sin él y con un aviso.
+- No cambia lo ya enviado: historial, borradores con el material ya agregado y enlaces de clientes siguen funcionando. Por eso la vista de un material por su enlace interno no se bloquea: el límite ordena lo que se ofrece, no es confidencialidad.
+- Propietario: 23/12/2026.
