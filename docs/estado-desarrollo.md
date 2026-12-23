@@ -1,3 +1,7 @@
+## Redistribución: los nuevos ya contactados no se mueven — 23/12/2026
+
+Rama `feat/reassignment-keep-contacted`, PR a `staging`. Regla en `decisiones.md`. Sin migración. Validación local: typecheck, build, Vitest puntual y `test:business-reassignment` contra Postgres descartable. Suite completa: en CI.
+
 ## Tabla de usuarios por grupos de datos — 23/12/2026
 
 Rama `feat/users-table-columns`, PR a `staging`. La tabla de «Ajustes del CRM» → «Usuarios» pasa a seis columnas: Usuario (nombre real y visible), Contacto real (email y WhatsApp), Contacto Hospeda (email y WhatsApp asignados), Rol (rol y verticales), Estado y Acciones. Vive en `src/components/UsersTable.tsx`; angosta, cada fila pasa a tarjeta. Sin cambios de servidor ni de datos.
