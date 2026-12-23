@@ -72,7 +72,8 @@
     "test:sales-material-share": "node --env-file-if-exists=.env.test --import tsx scripts/test-sales-material-share.ts",
     "test:sales-material-composer": "node --env-file-if-exists=.env.test --import tsx scripts/test-sales-material-composer.ts",
     "test:sales-material-templates": "node --env-file-if-exists=.env.test --import tsx scripts/test-sales-material-templates.ts",
-    "test:sales-material-verticals": "node --env-file-if-exists=.env.test --import tsx scripts/test-sales-material-verticals.ts"
+    "test:sales-material-verticals": "node --env-file-if-exists=.env.test --import tsx scripts/test-sales-material-verticals.ts",
+    "test:seller-verticals": "node --env-file-if-exists=.env.test --import tsx scripts/test-seller-verticals.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

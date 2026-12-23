@@ -5,6 +5,7 @@ import {MESSAGE_BODY_MAX_LENGTH} from '../endpoints/communication.schema';
 import {CommunicationConflict,CommunicationForbidden,communicationJournal,type Executor} from './communicationService';
 import {SalesMaterialNotFound} from './salesMaterialService';
 import {MaterialNotSendable,insertSalesMaterialShare} from './salesMaterialShareService';
+import {MaterialVerticalForbidden} from './sellerVerticals';
 import {materialShareUrl} from './salesMaterialMessage';
 import {assertAttachable} from './salesMaterialDraft';
 import {dropMaterialReferences,hasMaterialReferences,materialReferenceInTag,materialReferenceReplacement,replaceMaterialReferences,templateMaterialMessage,templateMaterialReferences,type TemplateMaterialProblem,type TemplateMaterialRef,type TemplateMaterialWarning} from './templateMaterials';
@@ -67,7 +68,7 @@ export async function resolveTemplateMaterials<T extends Message&{freshDraft?:tr
   let share:Awaited<ReturnType<typeof insertSalesMaterialShare>>;
   try{share=await insertSalesMaterialShare(e,{materialId:ref.materialId,accountId:String(message.accountId),contactId:message.contactId==null?null:String(message.contactId),channel,messageId:message.id,user});}
   catch(error){
-   const late:TemplateMaterialProblem|null=error instanceof SalesMaterialNotFound?'missing':error instanceof MaterialNotSendable||error instanceof CommunicationForbidden?'internal':error instanceof CommunicationConflict?'archived':null;
+   const late:TemplateMaterialProblem|null=error instanceof SalesMaterialNotFound?'missing':error instanceof MaterialVerticalForbidden?'vertical':error instanceof MaterialNotSendable||error instanceof CommunicationForbidden?'internal':error instanceof CommunicationConflict?'archived':null;
    if(!late)throw error;
    const title=late==='missing'?null:m?.title??null;warnings.push({materialId:ref.materialId,title,problem:late,message:templateMaterialMessage({title,problem:late})});continue;
   }

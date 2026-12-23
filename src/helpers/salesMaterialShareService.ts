@@ -3,6 +3,7 @@ import type {DB} from './schema';import type {User} from './User';import {setWor
 import {CommunicationConflict,CommunicationForbidden,assertAccountContactAllowed,communicationContext,lockCommunication,messageFor,type Executor} from './communicationService';
 import {SALES_MATERIAL_MAX_COVER_BYTES,contentDisposition,externalUrlError,salesMaterialFormat,type SalesMaterialFormat} from './salesMaterialTypes';
 import {generateShortShareToken,hashShareToken,normalizeShareSlug,parseShareSegment,shareSlug,shareTokenMatches,shortSharePath} from './salesMaterialShare';
+import {MaterialVerticalForbidden,loadSellerVerticals,sellerVerticalAllows} from './sellerVerticals';
 import {SalesMaterialNotFound,readUrlSeconds} from './salesMaterialService';
 import type {R2Storage} from './r2';
 import {contactChannelOf,materialChannelOf,type MaterialChannel} from './salesMaterialMessage';
@@ -56,10 +57,11 @@ export async function createSalesMaterialShare(db:Kysely<DB>,{input:raw,user}:{i
  * the caller's transaction, and a new one is drawn, up to {@link SHARE_TOKEN_ATTEMPTS} times. `generate` is injectable for tests.
  */
 export async function insertSalesMaterialShare(e:Executor,{materialId,accountId,contactId,channel,messageId,user,generate=generateShortShareToken}:{materialId:string;accountId:string;contactId:string|null;channel:MaterialChannel;messageId:string|null;user:User;generate?:()=>{token:string;tokenHash:string}}):Promise<CreatedSalesMaterialShare&{title:string}>{
- const material=(await sql<{kind:string;status:string;currentVersion:number|null;title:string}>`SELECT kind,status,current_version,title FROM crm_sales_materials WHERE id=${materialId}::uuid AND deleted_at IS NULL FOR SHARE`.execute(e)).rows[0];
+ const material=(await sql<{kind:string;status:string;currentVersion:number|null;title:string;verticals:string[]}>`SELECT kind,status,current_version,title,verticals FROM crm_sales_materials WHERE id=${materialId}::uuid AND deleted_at IS NULL FOR SHARE`.execute(e)).rows[0];
  if(!material)throw new SalesMaterialNotFound('El material no existe.');
  if(material.kind!=='deliverable')throw new MaterialNotSendable(material.kind==='social'?`«${material.title}» es material para tus redes: se descarga, no se manda a clientes.`:`«${material.title}» es material interno: no se manda a clientes.`);
  if(material.status!=='active'||material.currentVersion==null)throw new CommunicationConflict(`«${material.title}» ya no está disponible.`);
+ if(!sellerVerticalAllows({sellerVerticals:await loadSellerVerticals(e,user),itemVerticals:material.verticals}))throw new MaterialVerticalForbidden(`«${material.title}» es de una vertical que no tenés asignada.`);
  const id=randomUUID(),slug=shareSlug({title:material.title});
  for(let attempt=0;attempt<SHARE_TOKEN_ATTEMPTS;attempt++){
   const {token,tokenHash}=generate();

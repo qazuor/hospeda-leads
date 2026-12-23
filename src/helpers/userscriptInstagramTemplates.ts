@@ -1,5 +1,6 @@
 import {db} from './db';
 import type {User} from './User';
+import {loadSellerVerticals,sellerVerticalAllows} from './sellerVerticals';
 import {assertBusinessAccess,canModifyBusiness} from './crmPermissions';
 import {INSTAGRAM_USERNAME_MISSING,assertAccountContactAllowed,instagramRecipient} from './communicationService';
 import {orderTemplatesBySpecificity,templateCompatibility} from './messageTemplatePolicy';
@@ -31,7 +32,8 @@ export async function instagramTemplates(accountId:string,user:User):Promise<Ins
  if(!blocked){try{await assertAccountContactAllowed(db,accountId,null,'social');}catch(e){blocked=e instanceof Error?e.message:'Hay una restricción activa para Instagram.';}}
  if(blocked)return {templates:[],purposes:[],defaultPurpose:null,blocked,username};
  const businessVerticals=(await db.selectFrom('crmAccountClassifications').select('tipo').where('accountId','=',accountId).execute()).map(row=>row.tipo);
- const templates=await db.selectFrom('messageTemplates').select(['id','name','body','channel','vertical','commercialProfile','purpose']).where('active','=',true).where('channel','=','social').execute() as TemplateRow[];
+ const sellerVerticals=await loadSellerVerticals(db,user);
+ const templates=(await db.selectFrom('messageTemplates').select(['id','name','body','channel','vertical','commercialProfile','purpose']).where('active','=',true).where('channel','=','social').execute() as TemplateRow[]).filter(t=>sellerVerticalAllows({sellerVerticals,itemVerticals:[t.vertical]}));
  const purposes=panelPurposes({status:account.status}).map(option=>({...option,templates:listed(templates.filter(t=>!templateCompatibility(t,{channel:'social',verticals:businessVerticals,commercialProfile:null,purpose:option.value})))}));
  const preferred=defaultContactPurpose(account.status),defaultPurpose=purposes.some(p=>p.value===preferred)?preferred:purposes[0]?.value??null;
  return {templates:purposes.find(p=>p.value===defaultPurpose)?.templates??[],purposes,defaultPurpose,blocked:null,username};

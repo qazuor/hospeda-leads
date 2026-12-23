@@ -1,3 +1,10 @@
+## Verticales por vendedor — 23/12/2026
+
+Rama `feat/seller-verticals`, PR a `staging`. El admin asigna a cada usuario las verticales que vende y el vendedor recibe solo los mensajes modelo y el material de esas verticales, más los generales (reglas en `decisiones.md`). Migración 089 (`users.sales_verticals`, vacía por defecto: todo sigue igual hasta asignarlas).
+
+- Validación local: typecheck, build, Vitest puntual y, contra Postgres descartable, `test:seller-verticals` (nuevo, en CI), `test:user-admin`, `test:sales-material` y sus variantes, `test:communication`, `test:instagram`, `test:inbound`, `test:permissions` y `test:mcp`. Suite completa y navegador: en CI.
+- Siguiente: tras el deploy, asignar las verticales de cada vendedor y revisar que no quede material ni modelos específicos cargados sin vertical, porque los ven todos.
+
 ## Vendedores ven todos los negocios, script 2.2.x, tarea con nota y mensajes en cualquier estado — 19/12/2026
 
 Pedidos del propietario del 18–19/12. Todo en `staging` con CI verde; promoción a `main` pedida por el propietario (sin smoke en staging).

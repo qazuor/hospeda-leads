@@ -29,6 +29,7 @@ export const schema=z.discriminatedUnion("action",[
     displayName:z.string().min(1),
     phone:z.string().nullable().optional(),
     whatsappPhones:z.array(z.string()).max(5).optional(),
+    salesVerticals:z.array(z.string().max(200)).max(20).optional(),
     sex:z.preprocess(value=>value===undefined?undefined:normalizeUserSex(value),z.union([sex,z.null()]).optional()),
     senderEmail:nullableSender
   }),
