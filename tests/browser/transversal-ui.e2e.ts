@@ -26,7 +26,7 @@ const rubros=['Alojamientos','Gastronomía','Experiencias','Turismo rural','Part
 // Spec 111: the advanced list (where these badges live) is desktop-only; phones always get the basic list.
 for(const width of [1280,1024])for(const dark of [false,true])test(`badges and placeholders reach 4.5:1 in ${dark?'dark':'light'} theme at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});
- const statuses=['new','contacted','interested','sold_pending','client','not_interested'];await useAdvancedList({page});
+ const statuses=['new','contacted','in_conversation','interested','sold_pending','client','not_interested'];await useAdvancedList({page});
  await page.addInitScript(({preferences,dark})=>{localStorage.setItem('hospeda-live-mode','off');localStorage.setItem('hospeda-theme-mode',dark?'dark':'light');localStorage.setItem('hospeda-business-list-v1-user-3',JSON.stringify({preferences,context:{page:1,scrollY:0,scrollX:0}}));},{dark,preferences:{...basePreferences(width<600),columns:['nombre','ciudad','tipo','businessStatus']}});
  await page.route('**/_api/**',async route=>{
   const url=new URL(route.request().url());let data:unknown=shellStub({pathname:url.pathname})??{};

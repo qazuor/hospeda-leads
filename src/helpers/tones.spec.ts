@@ -7,8 +7,8 @@ describe('tones',()=>{
   expect(actual).toEqual([217,91]);
  });
  it('maps business status labels to the approved tones',()=>{
-  const actual=['Nuevo','Contactado','Interesado','Vendido · por confirmar','Cliente','No le interesa','Archivado'].map(toneOfStatus);
-  expect(actual).toEqual(['slate','sky','blue','violet','green','orange','slate']);
+  const actual=['Nuevo','Contactado','En conversación','Interesado','Aceptó','Cliente','No le interesa','Archivado'].map(toneOfStatus);
+  expect(actual).toEqual(['slate','sky','pink','blue','violet','green','orange','slate']);
  });
  it('maps priority values semantically',()=>{
   const actual=[toneOfValue('priority','alta'),toneOfValue('priority','media'),toneOfValue('priority','baja')];

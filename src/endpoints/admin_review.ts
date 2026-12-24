@@ -77,7 +77,7 @@ export async function post(request:Request):Promise<Response> {
    switch(input.action){
     case 'confirm_sale':await decideSale(trx,{saleId:input.saleId,action:'confirm',actor:user});return null;
     case 'reject_sale':await decideSale(trx,{saleId:input.saleId,action:'reject',reason:input.reason,retakeOn:input.retakeOn,actor:user});return null;
-    case 'cancel_sale_tasks':{const {cancelled}=await cancelSaleReviewTasks(trx,{saleId:input.saleId});return cancelled.length?`Se ${cancelled.length===1?'canceló':'cancelaron'} ${plural(cancelled.length,'tarea','tareas')}. La venta sigue por confirmar.`:'No había tareas pendientes. La venta sigue por confirmar.';}
+    case 'cancel_sale_tasks':{const {cancelled}=await cancelSaleReviewTasks(trx,{saleId:input.saleId});return cancelled.length?`Se ${cancelled.length===1?'canceló':'cancelaron'} ${plural(cancelled.length,'tarea','tareas')}. El negocio sigue en Aceptó.`:'No había tareas pendientes. El negocio sigue en Aceptó.';}
     case 'referral_end':case 'referral_mode':{
      await lockAccounts(trx,[input.accountId]);
      const business=await trx.selectFrom('crmAccounts').selectAll().where('id','=',input.accountId).executeTakeFirst();

@@ -22,9 +22,9 @@ try{
  assert(!('pipelineOpen' in data)&&!('lossReasons' in data),'No stages or loss reasons');
  assert.equal(data.total,2,'Archived businesses are not counted');assert.equal(data.unverified,1);assert.equal(data.doNotContact,1);assert.equal(data.withPhone,1);
  assert.deepEqual(data.byStatus.filter(b=>b.count>0),[{status:'interested',count:1},{status:'sold_pending',count:1}]);
- assert.deepEqual(data.byStatus.map(b=>b.status),['new','contacted','interested','sold_pending','trial','client','not_interested']);
+ assert.deepEqual(data.byStatus.map(b=>b.status),['new','contacted','in_conversation','interested','sold_pending','trial','client','not_interested']);
  const mine=data.sellers.find(s=>s.email===seller.email)!;
- assert.deepEqual({...mine,email:undefined},{email:undefined,name:'Ana Analytics',businesses:2,contacts:1,salesConfirmed:0,salesPending:1,tasksDone:1,tasksOverdue:1});
+ assert.deepEqual({...mine,email:undefined},{email:undefined,name:'Ana Analytics',businesses:2,contacts:1,salesConfirmed:0,salesPending:1,salesTrial:0,tasksDone:1,tasksOverdue:1});
  const filtered=expectStatus(await call<OutputType&ApiError>(handle,{user:admin,query:{responsible:seller.email}}),200,'responsible');
  assert.deepEqual(filtered.sellers.map(s=>s.email),[seller.email]);assert.equal(filtered.sales.pending,1);assert.equal(filtered.contacts,1);
  console.log('Analytics: status snapshot, per-seller contacts, sales and tasks, filters and admin-only access passed');

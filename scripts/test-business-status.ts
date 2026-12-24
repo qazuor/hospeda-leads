@@ -7,7 +7,7 @@ import {handle as verification} from '../src/endpoints/business_verification_POS
 import {handle as notes} from '../src/endpoints/business_notes_POST';
 import {localDay} from '../src/helpers/workDates';
 import {registerUserscriptBatch} from '../src/helpers/userscriptRegister';
-import {revertContactedOnVoid} from '../src/helpers/inboundContacted';
+import {revertInConversationOnVoid} from '../src/helpers/inboundContacted';
 import {addDaysTo,dayText,SALE_REJECTED_TASK_RESULT} from '../src/helpers/businessWorkflow';
 import {call,db,expectStatus,finish,makeAccount,makeUser,randomUUID,type ApiError,type TestUser} from './spec111TestKit';
 
@@ -38,7 +38,7 @@ try{
  assert.equal((await db.selectFrom('crmTasks').select('kind').where('id','=',lost.createdTask!.id).executeTakeFirstOrThrow()).kind,'retake');
  expectStatus(await status(seller,{accountId:account,status:'interested',expectedStatus:'not_interested'}),200,'back to interested');
 
- // To Vendido by hand: pending sale + follow-up; the seller is then locked out of the status chip.
+ // To Aceptó by hand: pending sale + follow-up; the seller is then locked out of the status chip.
  const sold=expectStatus(await status(seller,{accountId:account,status:'sold_pending',expectedStatus:'interested'}),200,'sold by hand');
  assert.ok(sold.saleId);assert.equal(sold.createdTask?.title,'Preguntarle cómo le va');
  expectStatus(await status(seller,{accountId:account,status:'interested',expectedStatus:'sold_pending'}),403,'seller locked from sold_pending');
@@ -58,10 +58,10 @@ try{
  assert.match((await noticesOf(seller.email,'sale_decided')).at(-1)?.body??'',/No pagó la seña/);
  const moved=await db.selectFrom('crmTasks').select(['dueDate','description','status']).where('id','=',callTask.id).executeTakeFirstOrThrow();
  assert.deepEqual([dayText(moved.dueDate),moved.status],[retakeDay,'pending']);assert.match(moved.description??'',/Motivo del admin: No pagó la seña\./);
- assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',account).where('title','=','Retomar: el admin rechazó la venta').execute()).length,0,'no second task');
+ assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',account).where('title','=','Retomar: el admin indicó que no aceptó').execute()).length,0,'no second task');
  // Review of ac1001ca: the original day is kept as a postponement (what «Tarea creada» reads).
  const kept=await db.selectFrom('crmTaskPostponements').select(['fromDate','toDate','reasonCode','reasonText']).where('taskId','=',String(callTask.id)).executeTakeFirstOrThrow();
- assert.deepEqual([dayText(kept.fromDate),dayText(kept.toDate),kept.reasonCode],[localDay(),retakeDay,'other']);assert.match(kept.reasonText??'',/^Se rechazó la venta\. Motivo del admin: No pagó la seña\./);
+ assert.deepEqual([dayText(kept.fromDate),dayText(kept.toDate),kept.reasonCode],[localDay(),retakeDay,'other']);assert.match(kept.reasonText??'',/^El admin indicó que no aceptó\. Motivo del admin: No pagó la seña\./);
  await db.updateTable('crmTasks').set({status:'cancelled'}).where('id','=',callTask.id).execute();
  assert.equal(expectStatus(await sale(admin,{action:'confirm',saleId:sold.saleId}),409,'already decided').code,'SALE_ALREADY_DECIDED');
  const again=expectStatus(await status(seller,{accountId:account,status:'sold_pending',expectedStatus:'interested'}),200,'sold again');
@@ -81,7 +81,7 @@ try{
  // M-B: leaving it by hand is the same rejection as «Para revisar»: reason and retake day required, «Retomar» task and notice.
  expectStatus(await status(admin,{accountId:pendingAccount,status:'contacted',expectedStatus:'sold_pending',reason:'Se cargó por error'}),400,'retake day required by hand');
  const exited=expectStatus(await status(admin,{accountId:pendingAccount,status:'contacted',expectedStatus:'sold_pending',reason:'Se cargó por error',retakeOn:localDay()}),200,'admin exits sold_pending');
- assert.equal(exited.status,'contacted');assert.equal(exited.createdTask?.title,'Retomar: el admin rechazó la venta');
+ assert.equal(exited.status,'contacted');assert.equal(exited.createdTask?.title,'Retomar: el admin indicó que no aceptó');
  assert.equal((await db.selectFrom('crmAccounts').select('status').where('id','=',pendingAccount).executeTakeFirstOrThrow()).status,'contacted');
  assert.match((await noticesOf(seller.email,'sale_decided')).at(-1)?.body??'',/Se cargó por error\. Volvió a Contactado\. Te dejamos la tarea/);
  assert.equal((await db.selectFrom('crmAccountSales').select('status').where('id','=',pending.saleId!).executeTakeFirstOrThrow()).status,'rejected');
@@ -114,32 +114,53 @@ try{
  expectStatus(await note(other,{action:'delete',noteId:created.id}),403,'only author or admin deletes');
  expectStatus(await note(seller,{action:'delete',noteId:created.id}),200,'author deletes');
  assert.ok((await db.selectFrom('crmAccountNotes').select('deletedAt').where('id','=',created.id).executeTakeFirstOrThrow()).deletedAt);
- // --- Owner decision 2026-12-19 (B): a real reply moves Nuevo to Contactado; an outbound alone never does ---
+ // --- Owner decision 2026-12-24: a confirmed send moves Nuevo to Contactado; a real reply (2026-12-19 B) moves either to En conversación ---
  {
   const register=(accountId:string,messages:{externalId:string;direction:'in'|'out';text:string}[])=>db.transaction().execute(trx=>registerUserscriptBatch(trx,{accountId,chat:{title:'Chat de prueba',phone:null},messages:messages.map(m=>({...m,sentAt:null,author:'Contacto'}))},seller as never));
   const statusOf=async(id:string)=>(await db.selectFrom('crmAccounts').select('status').where('id','=',id).executeTakeFirstOrThrow()).status;
   const outboundOnly=await makeAccount({assignedUserEmail:seller.email});
   await register(outboundOnly,[{externalId:`true_${randomUUID()}`,direction:'out',text:'Hola, te escribo por Hospeda'}]);
-  assert.equal(await statusOf(outboundOnly),'new','an outbound message alone keeps Nuevo');
+  assert.equal(await statusOf(outboundOnly),'contacted','a confirmed send alone reaches Contactado');
+  const sent=await lastJournal(outboundOnly);assert.equal(sent?.origin,'communication');assert.match(sent?.cause??'',/^message:/);
+  await register(outboundOnly,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola, ¿de qué se trata?'}]);
+  assert.equal(await statusOf(outboundOnly),'in_conversation','a reply moves Contactado to En conversación');
+  // Opening a channel is not a send; confirming it is; undoing the only send returns to Nuevo, unless another attempt remains.
+  const message=async(accountId:string,messageStatus:string)=>{const id=randomUUID();await sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,owner_email,status) VALUES(${id}::uuid,${accountId},${accountId},'whatsapp','5493442000009',${seller.email},${messageStatus})`.execute(db);return id;};
+  const setMessage=(id:string,messageStatus:string)=>sql`UPDATE crm_messages SET status=${messageStatus} WHERE id=${id}::uuid`.execute(db);
+  const written=await makeAccount({assignedUserEmail:seller.email}),opened=await message(written,'whatsapp_opened');
+  assert.equal(await statusOf(written),'new','an opened chat keeps Nuevo');
+  await setMessage(opened,'manual_sent');assert.equal(await statusOf(written),'contacted');
+  const secondSend=await message(written,'accepted');await setMessage(opened,'voided');
+  assert.equal(await statusOf(written),'contacted','another send keeps Contactado');
+  await setMessage(secondSend,'failed');assert.equal(await statusOf(written),'new','undoing the last send returns to Nuevo');
+  // A status set by hand is never undone by a message, and a later status never goes back.
+  const byHand=await makeAccount({assignedUserEmail:seller.email});expectStatus(await status(seller,{accountId:byHand,status:'contacted',expectedStatus:'new'}),200,'by hand');
+  const handSend=await message(byHand,'manual_sent');await setMessage(handSend,'voided');assert.equal(await statusOf(byHand),'contacted','a manual Contactado stays');
+  const ahead=await makeAccount({assignedUserEmail:seller.email,status:'interested'});await message(ahead,'manual_sent');assert.equal(await statusOf(ahead),'interested','a send never moves a business back');
+  // Voiding the only reply of a business we had written to returns to Contactado, not to Nuevo.
+  const wrote=await makeAccount({assignedUserEmail:seller.email});await message(wrote,'manual_sent');
+  const [answer]=await register(wrote,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola'}]);assert.equal(await statusOf(wrote),'in_conversation');
+  await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${answer.id}::uuid`.execute(db);
+  assert.equal(await db.transaction().execute(trx=>revertInConversationOnVoid(trx,{inboundId:answer.id!,accountId:wrote})),null);assert.equal(await statusOf(wrote),'contacted');
   const replied=await makeAccount({assignedUserEmail:seller.email});
   const inboundId=`false_${randomUUID()}`;
   const [result]=await register(replied,[{externalId:inboundId,direction:'in',text:'Hola, contame más'}]);
-  assert.equal(result.status,'created');assert.equal(await statusOf(replied),'contacted','an inbound reply moves Nuevo to Contactado');
+  assert.equal(result.status,'created');assert.equal(await statusOf(replied),'in_conversation','an inbound reply moves Nuevo to En conversación');
   const moved=await lastJournal(replied);assert.equal(moved?.action,'business_status_changed');assert.equal(moved?.origin,'communication');assert.equal(moved?.cause,`inbound:${result.id}`);
   // Owner decision 2026-12-19 (revised): whoever registers the reply moves the business, also one assigned to another seller.
   const foreign=await makeAccount({assignedUserEmail:seller.email});
   await db.transaction().execute(trx=>registerUserscriptBatch(trx,{accountId:foreign,chat:{title:'Chat ajeno',phone:null},messages:[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola',sentAt:null,author:'Contacto'}]},other as never));
-  assert.equal(await statusOf(foreign),'contacted','another seller registering a reply moves the business too');
-  // Voiding one reply keeps Contactado while another live reply from the business remains.
+  assert.equal(await statusOf(foreign),'in_conversation','another seller registering a reply moves the business too');
+  // Voiding one reply keeps En conversación while another live reply from the business remains.
   const twice=await makeAccount({assignedUserEmail:seller.email});
   const [first]=await register(twice,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Hola'}]);
   await register(twice,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Sigo interesado'}]);
   await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${first.id}::uuid`.execute(db);
-  const kept=await db.transaction().execute(trx=>revertContactedOnVoid(trx,{inboundId:first.id!,accountId:twice}));
-  assert.ok(kept,'the revert explains why the status stays');assert.equal(await statusOf(twice),'contacted','another live reply keeps Contactado');
+  const kept=await db.transaction().execute(trx=>revertInConversationOnVoid(trx,{inboundId:first.id!,accountId:twice}));
+  assert.ok(kept,'the revert explains why the status stays');assert.equal(await statusOf(twice),'in_conversation','another live reply keeps En conversación');
   // With its only reply voided, the business goes back to Nuevo.
   await sql`UPDATE crm_inbound_messages SET status='voided',external_id=NULL WHERE id=${result.id}::uuid`.execute(db);
-  assert.equal(await db.transaction().execute(trx=>revertContactedOnVoid(trx,{inboundId:result.id!,accountId:replied})),null);assert.equal(await statusOf(replied),'new','voiding the only reply undoes the automatic Contactado');
+  assert.equal(await db.transaction().execute(trx=>revertInConversationOnVoid(trx,{inboundId:result.id!,accountId:replied})),null);assert.equal(await statusOf(replied),'new','voiding the only reply undoes the automatic En conversación');
   const already=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
   await register(already,[{externalId:`false_${randomUUID()}`,direction:'in',text:'Gracias'}]);
   assert.equal(await statusOf(already),'interested','only Nuevo moves on an inbound');

@@ -102,16 +102,16 @@ describe('statusMenuOptions',()=>{
  it('never offers Cliente to a seller and disables the current status',()=>{
   const {options,locked}=statusMenuOptions({status:'contacted',admin:false});
   expect(locked).toBe(false);
-  expect(options.map(o=>o.status)).toEqual(['new','contacted','interested','sold_pending','not_interested']);
+  expect(options.map(o=>o.status)).toEqual(['new','contacted','in_conversation','interested','sold_pending','not_interested']);
   expect(options.find(o=>o.status==='contacted')?.disabled).toBe(true);
  });
- it('locks a seller out of Vendido·pc and Cliente',()=>{
+ it('locks a seller out of Aceptó and Cliente',()=>{
   expect(statusMenuOptions({status:'sold_pending',admin:false}).options.every(o=>o.disabled)).toBe(true);
   expect(statusMenuOptions({status:'client',admin:false}).locked).toBe(true);
  });
- it('never offers Vendido to an admin on En prueba (a sale cannot start there)',()=>{
+ it('never offers Aceptó to an admin on En prueba (a sale cannot start there)',()=>{
   const {options}=statusMenuOptions({status:'trial',admin:true});
-  expect(options.map(o=>o.status)).toEqual(['new','contacted','interested','trial','client','not_interested']);
+  expect(options.map(o=>o.status)).toEqual(['new','contacted','in_conversation','interested','trial','client','not_interested']);
   expect(options.find(o=>o.status==='trial')?.disabled).toBe(true);
   expect(statusMenuOptions({status:'trial',admin:false}).locked).toBe(true);
  });
@@ -122,7 +122,7 @@ describe('statusMenuOptions',()=>{
   expect(options.map(o=>o.status)).not.toContain('trial');
  });
  it('offers En prueba to an admin only (spec 113)',()=>{
-  expect(statusMenuOptions({status:'interested',admin:true}).options.map(o=>o.status)).toEqual(['new','contacted','interested','sold_pending','trial','client','not_interested']);
+  expect(statusMenuOptions({status:'interested',admin:true}).options.map(o=>o.status)).toEqual(['new','contacted','in_conversation','interested','sold_pending','trial','client','not_interested']);
   expect(statusMenuOptions({status:'interested',admin:false}).options.map(o=>o.status)).not.toContain('trial');
  });
 });
@@ -150,7 +150,7 @@ describe('actor-aware copy (smoke 3 m1)',()=>{
   const admin=soldPendingBanner({soldAt:now,previousStatus:'interested',now,mine:false,sellerName:'Vendedora Test'});
   expect(admin.title).not.toMatch(/tus ganancias|Marcaste/);
   expect(admin.title).toMatch(/Vendedora Test/);
-  expect(soldPendingBanner({soldAt:now,previousStatus:'interested',now,mine:true,markedByMe:false}).title).toMatch(/^El admin marcó este negocio como vendido hoy\. .*tus ganancias/);
+  expect(soldPendingBanner({soldAt:now,previousStatus:'interested',now,mine:true,markedByMe:false}).title).toMatch(/^El admin marcó que este negocio aceptó hoy\./);
   expect(soldPendingBanner({soldAt:now,previousStatus:'interested',now}).title).toMatch(/^Marcaste/);
  });
 });

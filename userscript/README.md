@@ -4,7 +4,7 @@
 
 - Chat sin negocio: un bloque bien visible («Este chat no está en el CRM») con «Crear negocio», que abre «Agregar negocio» en el CRM con el nombre y el teléfono del chat (el CRM revisa duplicados y parecidos como siempre), y «Buscar en el CRM». Al volver a WhatsApp, el panel reconoce el negocio.
 - Registro automático apagado: aviso rojo «Registro automático APAGADO» con un botón grande «Prender» (si lo apagó un admin, sin botón).
-- El registro automático ya no se frena cuando el negocio es de otro vendedor: se registran igual. Una respuesta registrada pasa el negocio de Nuevo a Contactado aunque no sea tuyo. Desaparece el aviso «sin permiso».
+- El registro automático ya no se frena cuando el negocio es de otro vendedor: se registran igual. Una respuesta registrada pasa el negocio de Nuevo o Contactado a En conversación aunque no sea tuyo. Desaparece el aviso «sin permiso».
 - El CRM sigue aceptando 2.0.0.
 
 ## Novedades 2.2.1

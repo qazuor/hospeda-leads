@@ -34,7 +34,7 @@ describe('task context',()=>{
   expect(taskContext({kind:'next_contact',noAnswerStreak:2,createdDay:'2026-12-01'})).toBe('no atendió 2 veces');
   expect(taskContext({kind:'next_contact',noAnswerStreak:1,createdDay:'2026-12-01'})).toBe('no atendió');
   expect(taskContext({kind:'next_contact',noAnswerStreak:0,createdDay:'2026-12-01'})).toBeNull();
-  expect(taskContext({kind:'sold_followup',noAnswerStreak:0,createdDay:'2026-12-01'})).toBe('se creó sola al marcarlo vendido');
+  expect(taskContext({kind:'sold_followup',noAnswerStreak:0,createdDay:'2026-12-01'})).toBe('se creó sola al marcar que aceptó');
   expect(taskContext({kind:'retake',noAnswerStreak:0,createdDay:'2026-03-10'})).toBe('no le interesaba en marzo');
   expect(taskContext({kind:'manual',noAnswerStreak:3,createdDay:'2026-03-10'})).toBeNull();
  });

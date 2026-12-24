@@ -227,7 +227,7 @@ export interface CrmAccounts {
   commercialStatus: Generated<"prospect" | "client">;
   clientSince: Timestamp | null;
   /** Spec 111 (migration 068): the only source of truth; is_client/commercial_status/client_since follow it by trigger. */
-  status: Generated<"new" | "contacted" | "interested" | "sold_pending" | "trial" | "client" | "not_interested">;
+  status: Generated<"new" | "contacted" | "in_conversation" | "interested" | "sold_pending" | "trial" | "client" | "not_interested">;
   isClient: Generated<boolean>;
   referredToLeandro: Generated<boolean>;
   referredOriginalOwnerEmail: string | null;
@@ -316,7 +316,7 @@ export interface CrmAccountClassifications {
 /** Spec 111 (migration 070): a sale marked by a seller, pending admin confirmation (one pending per business). */
 export interface CrmAccountSales {
  id:Generated<Int8>; accountId:Int8; sellerEmail:string|null; soldAt:Generated<Timestamp>;
- previousStatus:"new"|"contacted"|"interested"|"not_interested"; status:Generated<"pending"|"confirmed"|"rejected">;
+ previousStatus:"new"|"contacted"|"in_conversation"|"interested"|"not_interested"; status:Generated<"pending"|"confirmed"|"rejected">;
  decidedByEmail:string|null; decidedAt:Timestamp|null; rejectReason:string|null; activityId:Int8|null;
 }
 export interface CrmAccountNotes {

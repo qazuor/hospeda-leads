@@ -42,7 +42,7 @@ function BusinessActivity({ account }: { account: AccountPanel }) {
     <dl className={styles.grid}>
       <div><dt>Responsable</dt><dd>{account.responsible?.name ?? 'Sin responsable'}</dd></div>
       <div><dt>Cargado</dt><dd>{formatDay(account.createdAt)}{account.city ? ` · ${account.city}` : ''}</dd></div>
-      <div><dt>Venta por confirmar</dt><dd>{account.pendingSale ? `${account.pendingSale.sellerName ?? 'Un vendedor'} lo marcó vendido el ${formatDay(account.pendingSale.soldAt)}` : 'No tiene'}</dd></div>
+      <div><dt>Aceptó</dt><dd>{account.pendingSale ? `${account.pendingSale.sellerName ?? 'Un vendedor'} marcó que aceptó el ${formatDay(account.pendingSale.soldAt)}` : 'No tiene'}</dd></div>
       {account.links.length > 0 && <div><dt>Otros vínculos con Hospeda</dt><dd>{account.links.map(l => `${hospedaVerticalLabel({ vertical: l.vertical })} (${l.status === 'confirmed' ? 'vinculado' : l.status === 'dismissed' ? 'descartado' : 'sugerido'})`).join(', ')}</dd></div>}
     </dl>
     <div><h3>Últimas comunicaciones</h3>{communications.length ? <ul className={styles.history}>{communications.map(line)}</ul> : <p className={styles.meta}>No hay comunicaciones registradas.</p>}</div>
@@ -135,7 +135,7 @@ export function HospedaLinkPanel({ linkId }: { linkId: string }) {
       {form.business?.kind === 'existing' && (account && account.id === form.business.accountId ? <BusinessActivity account={account}/> : <p className={styles.meta} role="status">Cargando la actividad del negocio…</p>)}
     </div>}
     {link.status !== 'dismissed' && <form className={styles.form} onSubmit={event => { event.preventDefault(); if (!blocker && !busy) mutation.mutate(confirmBody({ link, form })); }}>
-      <h3>¿La venta cuenta para un vendedor?</h3>
+      <h3>¿Lo consiguió un vendedor?</h3>
       <div className={styles.inline} role="radiogroup" aria-label="Atribución">
         <label><input type="radio" name={`attr-${link.id}`} checked={form.attribution === 'seller'} disabled={busy} onChange={() => update({ attribution: 'seller' })}/>Sí, para un vendedor</label>
         <label><input type="radio" name={`attr-${link.id}`} checked={form.attribution === 'none'} disabled={busy} onChange={() => update({ attribution: 'none' })}/>No es venta de un vendedor (entró solo)</label>

@@ -14,7 +14,7 @@ export const HELP_HINTS:Record<HelpHintKey,string>={
  tasks:'Tus tareas vencidas, de hoy y próximas. Tocá «Hecha» cuando la termines o «Posponer» con un motivo si no llegás.',
  inbox:'Una fila por negocio, lo más nuevo arriba. Abrir una conversación la marca como leída; responder o abrir un canal no cambia el estado del negocio.',
  myStats:'Tus contactos reales, tareas y ventas del período elegido. Lo marcado «ahora» muestra la situación actual y no compara tus números con los de otras personas.',
- analytics:'Contactos, ventas y tareas por vendedor en el período. Los negocios por estado son una foto de hoy y una venta cuenta cuando un admin la confirma.',
+ analytics:'Contactos, ventas y tareas por vendedor en el período. Los negocios por estado son una foto de hoy y una venta cuenta cuando el negocio llega a Cliente.',
  history:'Cambios registrados por el equipo sobre negocios, personas, tareas y documentos, con la persona que los hizo y la fecha.',
  archived:'Negocios válidos que salieron de la lista activa. Conservan sus personas, tareas e historia. Solo un admin puede desarchivarlos.',
  trash:'Negocios inválidos o cargados por error. Un negocio en la Papelera no se puede usar ni contactar hasta que un admin lo recupere. Es distinto de archivar.',

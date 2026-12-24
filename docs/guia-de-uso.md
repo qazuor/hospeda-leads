@@ -12,7 +12,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 
 1. Negocio: el comercio o establecimiento (un alojamiento, un restaurante, una excursión). Cada uno tiene un código, por ejemplo H1042, y un responsable.
 2. Persona: alguien del negocio con quien hablás, con su nombre y su rol (dueño, encargado…). Un negocio puede tener varias.
-3. Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».
+3. Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, En conversación, Interesado, Aceptó, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando le escribís, cuando te contesta o cuando usás «Registrar comunicación».
 4. Verificado: alguien del equipo confirmó que el negocio existe y que sus datos están bien. No es un estado; los que todavía no lo están muestran «Sin verificar».
 5. No contactar: el negocio pidió que no lo contactemos más. Es una marca aparte del estado y solo un admin la quita.
 6. Tarea: algo que tenés que hacer en un día, con o sin negocio. La mayoría las crea el CRM sola cuando registrás una comunicación.
@@ -26,7 +26,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 
 **Tené en cuenta:**
 
-- El estado nunca vuelve atrás solo. Si quedó mal, se corrige a mano desde la ficha.
+- El estado no vuelve atrás solo, salvo que se anule el mensaje que lo había cambiado. Si quedó mal, se corrige a mano desde la ficha.
 
 ### Dónde encuentro cada cosa
 
@@ -92,7 +92,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 **Cuándo usarlo:** Cuando querés ver cómo viene tu trabajo en un período.
 
 1. Abrí «Mis estadísticas» desde el menú (en el celular, desde «Más»). Elegí «Hoy», «Esta semana», «Este mes» o «Rango».
-2. Ves tus contactos reales, tus tareas completadas y tus ventas: «Ventas confirmadas», «Por confirmar» y «Rechazadas».
+2. Ves tus contactos reales, tus tareas completadas y en «Mis ventas» los negocios que aceptaron: «Aceptaron», «En prueba», «Ventas» y «No se concretaron».
 3. Lo marcado como foto actual muestra la situación de hoy, sin importar el período: tus negocios por estado y tus tareas vencidas.
 4. «Evolución» dibuja tus contactos por día o por semana.
 
@@ -100,7 +100,7 @@ Las palabras del CRM, dónde está cada cosa y cómo arrancar el día.
 
 **Tené en cuenta:**
 
-- Una venta cuenta como confirmada cuando un admin la confirma y el negocio pasa a Cliente.
+- Una venta cuenta cuando el negocio se suscribe, paga y pasa a Cliente. Mientras está en prueba todavía no es una venta.
 - Abrir WhatsApp o guardar un borrador no cuenta como contacto real.
 
 **Dónde ir:** Abrir Mis estadísticas (/my-stats)
@@ -114,7 +114,7 @@ Encontrá tus negocios, agregá uno nuevo sin duplicarlo y trabajá desde su fic
 **Cuándo usarlo:** Cuando querés ver tus negocios y elegir a quién contactar.
 
 1. Abrí «Mis negocios». Empezás viendo tus negocios. Para ver los de todos, tocá el filtro rápido «Todos» (en el modo básico cambia solo «Responsable» a «Todos»; si tocás cualquier otro filtro rápido, vuelve a «Mis negocios»). Para ver los que no tienen responsable, cambiá «Responsable». En el modo avanzado elegí la vista «Todos» o «Sin responsable».
-2. Arriba están los filtros rápidos: «Mis negocios», «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Ya contactados», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.
+2. Arriba están los filtros rápidos: «Mis negocios», «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Contactados», «En conversación», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.
 3. Buscá por nombre, código, teléfono o calle. También podés elegir «Ciudad» y «Rubro».
 4. Con «Ordenar por» elegís el orden. «Lo urgente primero» pone arriba a los que te respondieron, después las tareas vencidas y las de hoy.
 5. Cada fila muestra el estado, el «Último contacto» y el «Próximo paso». Con los íconos de «Contactar» le escribís o lo llamás, y con «Nota» guardás algo para recordar.
@@ -261,7 +261,7 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 
 1. En la ficha tocá «Registrar comunicación». También está en la «Bandeja» y en el panel del script de WhatsApp.
 2. «¿Cómo fue?»: elegí «En persona», «Llamada», «WhatsApp», «Instagram» u «Otro». Si el negocio no tiene teléfono pero sí Instagram, «Instagram» ya viene elegido.
-3. «¿Qué pasó?»: elegí «No atendió», «Hablamos», «Le interesa», «No le interesa» o «Vendido».
+3. «¿Qué pasó?»: elegí «No atendió», «Hablamos», «Le interesa», «No le interesa» o «Aceptó».
 4. Según lo que pasó, el CRM te pregunta cuándo seguir: por ejemplo «¿Cuándo volvés a intentar?» con «Hoy más tarde», «Mañana» o «En 2 días», o «¿Cuándo lo volvés a contactar?» con «En 3 días», «En 1 semana» o «En 2 semanas». Con «Elegir…» marcás otro día.
 5. Si querés, escribí una «Nota (opcional)» y tocá «Guardar».
 
@@ -273,8 +273,8 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 
 **Tené en cuenta:**
 
-- «No atendió» no cambia el estado. «Hablamos» pasa un negocio Nuevo a Contactado. «No le interesa» lo pasa a No le interesa. «Vendido» lo deja Vendido · por confirmar hasta que un admin lo confirme.
-- Si un negocio Nuevo responde y el mensaje queda registrado (por vos o por quien lo registre), pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.
+- «No atendió» pasa un negocio Nuevo a Contactado. «Hablamos» pasa un Nuevo o Contactado a En conversación. «No le interesa» lo pasa a No le interesa. «Aceptó» lo deja en Aceptó hasta que empiece en Hospeda.
+- Si un negocio Nuevo o Contactado responde y el mensaje queda registrado (por vos o por quien lo registre), pasa solo a En conversación. Un mensaje tuyo con el envío confirmado pasa un Nuevo a Contactado; abrir WhatsApp sin confirmar el envío no cambia nada.
 - Antes de guardar ves una línea con cómo va a quedar. Si algo falla, el diálogo queda abierto con lo que elegiste y podés tocar «Reintentar».
 - Si registrás desde una tarea, esa tarea se marca hecha sola.
 
@@ -282,27 +282,28 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 
 **Cuándo usarlo:** Cuando querés entender qué significa el estado de un negocio.
 
-1. Nuevo: todavía no hablamos.
-2. Contactado: ya hablamos.
-3. Interesado: quiere saber más.
-4. Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.
-5. En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.
-6. Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.
-7. No le interesa: dijo que no. Puede tener fecha para retomar.
-8. Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa».
+1. Nuevo: todavía no le escribimos.
+2. Contactado: le escribimos o lo llamamos y todavía no contestó.
+3. En conversación: contestó o hablamos, pero todavía no hay una definición.
+4. Interesado: quiere saber más.
+5. Aceptó: dijo que sí. Falta que empiece en Hospeda y que un admin lo vincule. Todavía no es una venta.
+6. En prueba: el negocio ya usa Hospeda con la prueba gratis y todavía no paga. Si no se suscribe, vuelve a Interesado con una tarea para vos. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.
+7. Cliente: se suscribió y pagó. Recién acá es una venta. Solo un admin puede pasar un negocio a Cliente.
+8. No le interesa: dijo que no. Puede tener fecha para retomar.
+9. Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «En conversación», «Interesado», «Aceptó» o «No le interesa».
 
 **Qué queda al terminar:** Sabés en qué punto está cada negocio y cómo corregirlo si hace falta.
 
 **Tené en cuenta:**
 
-- Con Vendido · por confirmar, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.
+- Con Aceptó, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.
 - No contactar y Verificado no son estados: son marcas aparte.
 
 ### Verificado y avisar que no existe
 
 **Cuándo usarlo:** Cuando confirmás que un negocio existe, o descubrís que ya no existe.
 
-1. Un negocio queda Verificado solo cuando registrás «Hablamos», «Le interesa», «No le interesa» o «Vendido».
+1. Un negocio queda Verificado solo cuando registrás «Hablamos», «Le interesa», «No le interesa» o «Aceptó».
 2. Si lo confirmaste de otra forma, abrí «Más acciones» en la ficha y tocá «Marcar como verificado».
 3. Si el negocio cerró o los datos son de otro lugar, tocá «Avisar que no existe», contá qué viste y tocá «Avisar». Un admin lo revisa.
 4. En «Mis negocios», el filtro «Sin verificar» te muestra los que faltan.
@@ -313,21 +314,21 @@ Cómo registrar cada contacto y qué significa cada estado del negocio.
 
 - Avisar que no existe no borra nada: el admin decide si lo archiva, lo manda a la papelera o descarta el aviso.
 
-### Vendido y la confirmación del admin
+### Aceptó: del sí a la venta
 
 **Cuándo usarlo:** Cuando un negocio te dice que sí.
 
-1. Tocá «Registrar comunicación» y en «¿Qué pasó?» elegí «Vendido».
-2. El negocio queda Vendido · por confirmar y el CRM te agenda la tarea «Preguntarle cómo le va» para dentro de una semana. Tus otras tareas del negocio siguen pendientes mientras el admin revisa la venta.
-3. Un admin revisa la venta. Si la confirma, el negocio pasa a Cliente, se cancelan las tareas de contacto pendientes y te llega un aviso.
-4. Si la rechaza, el negocio vuelve al estado anterior y te deja la tarea «Retomar: el admin rechazó la venta» para el día que eligió, con su motivo. El aviso te dice por qué y para cuándo es la tarea.
+1. Tocá «Registrar comunicación» y en «¿Qué pasó?» elegí «Aceptó».
+2. El negocio queda en Aceptó y el CRM te agenda la tarea «Preguntarle cómo le va» para dentro de una semana. Tus otras tareas del negocio siguen pendientes mientras el admin lo revisa.
+3. Cuando el negocio se da de alta en Hospeda, un admin lo vincula: pasa a En prueba, queda a tu nombre y te llega un aviso. Cuando se suscribe y paga, pasa a Cliente y ahí cuenta como venta.
+4. Si el admin indica que no aceptó, el negocio vuelve al estado anterior y te deja la tarea «Retomar: el admin indicó que no aceptó» para el día que eligió, con su motivo. El aviso te dice por qué y para cuándo es la tarea.
 
-**Qué queda al terminar:** La venta queda registrada y, cuando el admin la confirma, cuenta para tus números y tus ganancias.
+**Qué queda al terminar:** Queda registrado que lo conseguiste vos y, cuando el negocio paga, cuenta como venta en tus números. Las ganancias salen de los pagos reales en Hospeda.
 
 **Tené en cuenta:**
 
-- Mientras la venta espera confirmación, la ficha muestra un aviso con el día en que la marcaste.
-- El admin puede cancelar tus tareas del negocio mientras revisa la venta, sin confirmarla ni rechazarla todavía.
+- Mientras está en Aceptó, la ficha muestra un aviso con el día en que lo marcaste.
+- El admin puede cancelar tus tareas del negocio mientras lo revisa, sin decidir todavía.
 - Un admin también puede pasar un negocio a Cliente desde el estado de la ficha. Si la venta la hizo un vendedor, la puede registrar a su nombre y cuenta en sus ganancias.
 
 ### No le interesa y retomar
@@ -555,7 +556,7 @@ Material para mandar y para tus redes, cuánto ganás y tus preferencias.
 **Cuándo usarlo:** Para entender los avisos que ves en Inicio.
 
 1. Los avisos aparecen arriba de «Inicio», en «Avisos», solo cuando tenés alguno sin leer.
-2. Te avisamos cuando un negocio te responde, cuando un admin te asigna una tarea, cuando tenés tareas para hoy o vencidas, cuando un admin confirma o rechaza una venta, cuando deciden un pedido de negocio y cuando te asignan un negocio nuevo.
+2. Te avisamos cuando un negocio te responde, cuando un admin te asigna una tarea, cuando tenés tareas para hoy o vencidas, cuando un negocio que aceptó empieza la prueba, paga o el admin indica que no aceptó, cuando deciden un pedido de negocio y cuando te asignan un negocio nuevo.
 3. Marcalos como leídos cuando los veas. Si alguno no te sirve, apagalo en «Configuración».
 
 **Qué queda al terminar:** Te enterás de lo importante sin tener que buscarlo.
@@ -568,12 +569,12 @@ Material para mandar y para tus redes, cuánto ganás y tus preferencias.
 
 Solo para admins: lo que hay para revisar y las herramientas del equipo.
 
-### Para revisar: ventas, pedidos, avisos y derivaciones
+### Para revisar: negocios que aceptaron, pedidos, avisos y derivaciones
 
 **Cuándo usarlo:** Todos los días, para que el equipo no quede esperando.
 
 1. Abrí «Administración». Arriba está lo que hay para revisar, lo más viejo primero.
-2. «Venta por confirmar»: revisá la venta y tocá «Confirmar venta». El negocio pasa a Cliente y se cancelan sus tareas de contacto pendientes. Si querés cancelar esas tareas antes de decidir, tocá «Cancelar sus tareas»: la venta sigue por confirmar. Si la venta no corresponde, tocá «Rechazar», escribí el motivo, elegí «¿Cuándo retomar?» (viene con el próximo día hábil) y confirmá con «Rechazar venta»: el negocio vuelve al estado anterior y el vendedor recibe la tarea «Retomar: el admin rechazó la venta» con tu motivo.
+2. «Aceptó»: lo normal es esperar a que se dé de alta y vincularlo en «Clientes de Hospeda». Si ya se suscribió y pagó, tocá «Ya pagó: pasar a Cliente»: se cancelan sus tareas de contacto pendientes. Si querés cancelar esas tareas antes de decidir, tocá «Cancelar sus tareas»: el negocio sigue en Aceptó. Si en realidad no aceptó, tocá «Rechazar», escribí el motivo, elegí «¿Cuándo retomar?» (viene con el próximo día hábil) y confirmá con «Indicar que no aceptó»: el negocio vuelve al estado anterior y el vendedor recibe la tarea «Retomar: el admin indicó que no aceptó» con tu motivo.
 3. «Pedido de negocio»: alguien pide un negocio que tiene otra persona o que no tiene responsable. Aprobalo con el botón que dice a quién se lo pasás, o tocá «Rechazar». Los negocios vinculados se mueven juntos.
 4. «Pedido de alta»: un vendedor dice que el negocio que lo bloqueó es otro y te manda los datos. Si es otro, crealo con el botón que dice para quién; si es el mismo, tocá «Es el mismo» y no se crea nada.
 5. «Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.
@@ -584,7 +585,7 @@ Solo para admins: lo que hay para revisar y las herramientas del equipo.
 **Tené en cuenta:**
 
 - Lo que decidís acá se ve en la historia del negocio como cambio del admin, sin tu nombre.
-- Para pasar un negocio a Cliente sin una venta por confirmar, tocá su estado en la ficha y elegí «Cliente». Si lo vendió alguien del equipo, marcá «Registrar la venta» y elegí quién: queda confirmada y cuenta en Ganancias. Si no, pasa a Cliente sin venta.
+- Para pasar a Cliente un negocio que no está en Aceptó, tocá su estado en la ficha y elegí «Cliente». Si lo vendió alguien del equipo, marcá «Registrar la venta» y elegí quién: queda confirmada y cuenta en Ganancias. Si no, pasa a Cliente sin venta.
 
 **Dónde ir:** Abrir Administración (/admin)
 
@@ -653,8 +654,8 @@ Un caso ficticio desde que cargás un negocio hasta que es cliente.
 1. Lunes: conocés Cabañas del Sol. Tocás «Agregar negocio», buscás el nombre, no hay parecidos, tocás «Crear negocio nuevo» y lo creás. Queda Nuevo, a tu nombre.
 2. Lunes: le escribís por «WhatsApp» desde la ficha. No contesta. Tocás «Registrar comunicación», elegís «WhatsApp», «No atendió» y «Mañana».
 3. Martes: la tarea aparece en «Para hoy y mañana». Llamás, hablás con la dueña y le interesa. Registrás «Llamada», «Le interesa», «En 3 días». El negocio queda Interesado.
-4. Viernes: le mandás una presentación desde «Material». Te dice que sí. Registrás «Vendido». El negocio queda Vendido · por confirmar.
-5. Un admin confirma la venta en «Administración». El negocio pasa a Cliente y te llega el aviso.
+4. Viernes: le mandás una presentación desde «Material». Te dice que sí. Registrás «Aceptó». El negocio queda en Aceptó.
+5. El negocio se da de alta en Hospeda y un admin lo vincula: pasa a En prueba y te llega el aviso. Cuando se suscribe y paga, pasa a Cliente y es una venta tuya.
 6. Una semana después aparece la tarea «Preguntarle cómo le va». La hacés y la marcás «Hecha».
 
 **Qué queda al terminar:** Recorriste todo el camino: el CRM agendó cada paso y la historia del negocio cuenta lo que pasó.
@@ -681,7 +682,7 @@ Qué hacer cuando algo no te deja avanzar.
 
 1. Solo el responsable del negocio o un admin pueden registrar comunicaciones, notas o cambios. Los negocios de otra persona o sin responsable los podés abrir, pero en modo solo lectura: arriba dice «A cargo de otro vendedor» o «Sin responsable». Si lo necesitás, tocá «Reclamar este negocio»: un admin decide y te avisa en «Inicio».
 2. Si el negocio está «Archivado», solo un admin puede registrar o editar.
-3. Si está Vendido · por confirmar o Cliente, el estado lo cambia un admin.
+3. Si está en Aceptó, En prueba o Cliente, el estado lo cambia un admin.
 
 **Qué queda al terminar:** Sabés por qué no podés cambiarlo y a quién pedírselo.
 

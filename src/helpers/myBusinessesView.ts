@@ -8,7 +8,7 @@ import type { MyBusinessChip, MyBusinessRow, MyBusinessSort } from './myBusiness
 /** Chips in screen order with their label. */
 export const CHIP_OPTIONS: readonly { value: MyBusinessChip; label: string }[] = [
   { value: 'all', label: 'Todos' }, { value: 'replied', label: 'Te respondieron' }, { value: 'today', label: 'Para contactar hoy' },
-  { value: 'never', label: 'Nunca contactados' }, { value: 'contacted', label: 'Ya contactados' }, { value: 'interested', label: 'Interesados' },
+  { value: 'never', label: 'Nunca contactados' }, { value: 'contacted', label: 'Contactados' }, { value: 'in_conversation', label: 'En conversación' }, { value: 'interested', label: 'Interesados' },
   { value: 'retake', label: 'Para retomar' }, { value: 'clients', label: 'Clientes' }, { value: 'not_interested', label: 'No les interesa' },
   { value: 'unverified', label: 'Sin verificar' },
 ];
@@ -85,7 +85,7 @@ export function chipCount({ counts, chip, responsible, admin }: { counts: Readon
 /** Empty-state text of each chip (spec §Casos borde: «No tenés negocios para contactar hoy»). */
 export const CHIP_EMPTY_TEXT: Readonly<Record<BasicChip, string>> = {
   mine: 'Todavía no tenés negocios a tu nombre.', all: 'No hay negocios para mostrar.', replied: 'Nadie te respondió todavía. Cuando un negocio te escriba, aparece acá.',
-  today: 'No tenés negocios para contactar hoy.', never: 'Ya contactaste a todos tus negocios.', contacted: 'No tenés negocios en Contactado.',
+  today: 'No tenés negocios para contactar hoy.', never: 'Ya contactaste a todos tus negocios.', contacted: 'No tenés negocios esperando que te contesten.', in_conversation: 'No tenés negocios en conversación.',
   interested: 'No tenés negocios interesados por ahora.', retake: 'No tenés negocios para retomar hoy.', clients: 'Todavía no tenés clientes.',
   not_interested: 'Ningún negocio te dijo que no.', unverified: 'Todos tus negocios están verificados.',
 };

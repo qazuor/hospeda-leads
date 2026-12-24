@@ -15,7 +15,7 @@ vi.mock('../../helpers/useDebounce', () => ({ useDebounce: <T,>(value: T) => val
 vi.mock('../../helpers/crmFeedback', () => ({ crmSuccess: vi.fn() }));
 import { MyBusinessesBasic } from './MyBusinessesBasic';
 
-const counts = { all: 2, replied: 1, today: 0, never: 1, contacted: 1, interested: 0, retake: 0, clients: 0, not_interested: 0, unverified: 0 };
+const counts = { all: 2, replied: 1, today: 0, never: 1, contacted: 1, in_conversation: 0, interested: 0, retake: 0, clients: 0, not_interested: 0, unverified: 0 };
 const base: MyBusinessRow = { id: '12', code: 'H12', name: 'Hostería Río', city: 'Colón', rubro: 'Alojamiento', status: 'contacted', verified: true, doNotContact: false, unreadCount: 1, lastContact: { kind: 'inbound', at: '2026-12-01T12:00:00Z', channel: 'whatsapp', how: null, outcome: null, text: { line: 'Te respondió · WhatsApp · ayer', detail: null } }, noAnswerStreak: 0, nextTask: { id: '5', title: 'Mandar propuesta', dueDate: '2026-11-20', overdue: true }, channels: { whatsapp: '343', phone: '343', instagram: null, email: null } } as MyBusinessRow;
 const never: MyBusinessRow = { ...base, id: '13', code: 'H13', name: 'Cabañas Sol', status: 'new', unreadCount: 0, lastContact: null, nextTask: null, doNotContact: true, channels: { whatsapp: null, phone: null, instagram: '@sol', email: null } } as MyBusinessRow;
 

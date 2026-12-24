@@ -62,7 +62,7 @@ export default function HomePage() {
       <div className={styles.stats}>
         <Stat label="Contactaste esta semana" value={data?.stats.contactedThisWeek} hint={data ? `${data.stats.contactedLastWeek} la semana pasada` : null}/>
         <Stat label="Interesados" value={data?.stats.interested} hint="esperando tu próximo paso" desktopOnly/>
-        <Stat label="Clientes hoy" value={data?.stats.clients} hint={data?.stats.clientsPending ? `+${data.stats.clientsPending} pendiente${data.stats.clientsPending === 1 ? '' : 's'} de confirmar` : 'tus negocios que hoy son Cliente'} desktopOnly/>
+        <Stat label="Clientes hoy" value={data?.stats.clients} hint={data?.stats.clientsPending ? `+${data.stats.clientsPending} que ${data.stats.clientsPending === 1 ? 'aceptó' : 'aceptaron'}` : 'tus negocios que hoy son Cliente'} desktopOnly/>
         <Stat label="Tareas para hoy" value={data?.stats.tasksToday} hint={data?.stats.tasksOverdue ? plural(data.stats.tasksOverdue, 'vencida', 'vencidas') : null} late={!!data?.stats.tasksOverdue}/>
       </div>
     </section>

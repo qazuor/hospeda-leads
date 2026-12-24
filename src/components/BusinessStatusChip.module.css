@@ -2,6 +2,7 @@
 .status::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
 .new{background:var(--tone-slate-soft);color:var(--tone-slate-ink)}
 .contacted{background:var(--tone-blue-soft);color:var(--tone-blue-ink)}
+.conversation{background:var(--tone-violet-soft);color:var(--tone-violet-ink)}
 .interested{background:var(--tone-orange-soft);color:var(--tone-orange-ink)}
 .pending{background:var(--tone-orange-soft);color:var(--tone-orange-ink);border-style:dashed;border-color:var(--tone-orange)}
 .trial{background:var(--tone-green-soft);color:var(--tone-green-ink);border-style:dashed;border-color:var(--tone-green)}

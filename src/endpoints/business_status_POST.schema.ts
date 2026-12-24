@@ -13,7 +13,7 @@ export const schema=z.object({
  retake:z.union([z.object({kind:z.literal('date'),date:day}).strict(),z.object({kind:z.literal('preset'),choice:z.enum(['in_3_months','in_6_months'])}).strict(),z.literal('never')]).optional(),
  reason:z.string().trim().max(500).optional(),
  /** Owner decision N7: optional «Registrar la venta» when the admin sets Cliente; a confirmed sale for that seller. */
- /** Leaving Vendido · por confirmar to a status other than Cliente rejects the sale (M-B): the day of the seller's «Retomar» step. */
+ /** Leaving Aceptó to a status other than Cliente rejects the sale (M-B): the day of the seller's «Retomar» step. */
  retakeOn:day.optional(),
  sale:z.object({sellerEmail:z.string().trim().email('Elegí quién hizo la venta.')}).strict().optional(),
 }).strict().superRefine((value,ctx)=>{

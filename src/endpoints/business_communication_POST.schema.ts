@@ -26,7 +26,7 @@ export const schema=z.object({
  if(next.kind==='preset'&&!options.presets.includes(next.choice))fail('Esa opción no corresponde a lo que pasó.');
  if(next.kind==='never'&&value.outcome!=='not_interested')fail('«Nunca» solo corresponde a No le interesa.');
  if(next.kind==='none'&&value.outcome!=='sold')fail('Elegí cuándo seguís.');
- if(value.outcome==='sold'&&next.kind!=='none')fail('Vendido no lleva fecha: la tarea de seguimiento se agenda sola.');
+ if(value.outcome==='sold'&&next.kind!=='none')fail('Aceptó no lleva fecha: la tarea de seguimiento se agenda sola.');
  if(next.kind==='date'&&!options.pick)fail('Esa opción no corresponde a lo que pasó.');
 });
 /** Validated input. */

@@ -74,20 +74,20 @@ describe('resolveNextStep',()=>{
   expect(resolveNextStep({outcome:'talked',next:{kind:'date',date:'2026-12-01'},today})).toEqual({ok:false,error:{code:'PAST_DATE',message:PAST_DATE_MESSAGE}});
   expect(resolveNextStep({outcome:'talked',next:{kind:'date',date:'2026-02-30'},today})).toMatchObject({ok:false,error:{code:'INVALID_NEXT'}});
  });
- it('schedules the Vendido follow-up at +7 days and No le interesa + Nunca without a task',()=>{
+ it('schedules the Aceptó follow-up at +7 days and No le interesa + Nunca without a task',()=>{
   expect(resolveNextStep({outcome:'sold',next:{kind:'none'},today})).toEqual({ok:true,dueDate:'2026-12-09'});
   expect(resolveNextStep({outcome:'not_interested',next:{kind:'never'},today})).toEqual({ok:true,dueDate:null});
  });
 });
 
 describe('planCommunication (HU-01 to HU-04)',()=>{
- it('HU-01: Llamada + No atendió + Mañana keeps Nuevo, streak 1, «Volver a llamar» tomorrow, not verified',()=>{
+ it('HU-01: Llamada + No atendió + Mañana moves Nuevo → Contactado, streak 1, «Volver a llamar» tomorrow, not verified',()=>{
   const result=planCommunication({status:'new',outcome:'no_answer',how:'call',next:{kind:'preset',choice:'tomorrow'},verified:false,noAnswerStreak:0,today});
-  expect(result).toEqual({ok:true,plan:{previousStatus:'new',status:'new',statusChanged:false,verify:false,noAnswerStreak:1,task:{title:'Volver a llamar',kind:'next_contact',dueDate:'2026-12-03'},createSale:false,closeKinds:['next_contact','retake','trial_ended']}});
+  expect(result).toEqual({ok:true,plan:{previousStatus:'new',status:'contacted',statusChanged:true,verify:false,noAnswerStreak:1,task:{title:'Volver a llamar',kind:'next_contact',dueDate:'2026-12-03'},createSale:false,closeKinds:['next_contact','retake','trial_ended']}});
  });
- it('HU-02: Hablamos on Nuevo → Contactado, verified, streak 0, «Volver a contactar» at +7; on Interesado the status stays',()=>{
+ it('HU-02: Hablamos on Nuevo → En conversación, verified, streak 0, «Volver a contactar» at +7; on Interesado the status stays',()=>{
   const result=planCommunication({status:'new',outcome:'talked',how:'whatsapp',next:{kind:'preset',choice:'in_1_week'},verified:false,noAnswerStreak:2,today});
-  expect(result.ok&&result.plan).toMatchObject({status:'contacted',statusChanged:true,verify:true,noAnswerStreak:0,task:{title:'Volver a contactar',dueDate:'2026-12-09'}});
+  expect(result.ok&&result.plan).toMatchObject({status:'in_conversation',statusChanged:true,verify:true,noAnswerStreak:0,task:{title:'Volver a contactar',dueDate:'2026-12-09'}});
   const interested=planCommunication({status:'interested',outcome:'talked',how:'call',next:{kind:'preset',choice:'in_3_days'},verified:true,noAnswerStreak:0,today});
   expect(interested.ok&&interested.plan).toMatchObject({status:'interested',statusChanged:false,verify:false});
  });
@@ -99,10 +99,10 @@ describe('planCommunication (HU-01 to HU-04)',()=>{
   const never=planCommunication({status:'interested',outcome:'not_interested',how:'call',next:{kind:'never'},verified:true,noAnswerStreak:0,today});
   expect(never.ok&&never.plan.task).toBeNull();
  });
- it('HU-04: Vendido → Vendido · por confirmar with a pending sale and «Preguntarle cómo le va» at +7',()=>{
+ it('HU-04: Aceptó → Aceptó with a pending sale and «Preguntarle cómo le va» at +7',()=>{
   const result=planCommunication({status:'interested',outcome:'sold',how:'in_person',next:{kind:'none'},verified:true,noAnswerStreak:0,today});
   expect(result.ok&&result.plan).toMatchObject({previousStatus:'interested',status:'sold_pending',createSale:true,task:{title:'Preguntarle cómo le va',kind:'sold_followup',dueDate:'2026-12-09'}});
-  expect(result.ok&&result.plan.closeKinds).toEqual([]);// Owner decision N6: «Vendido» keeps the pending tasks until the admin confirms.
+  expect(result.ok&&result.plan.closeKinds).toEqual([]);// Owner decision N6: «Aceptó» keeps the pending tasks until the admin confirms.
  });
  it('rejects outcomes not offered for sold_pending/client (409) and past dates (400)',()=>{
   expect(planCommunication({status:'sold_pending',outcome:'sold',how:'call',next:{kind:'none'},verified:true,noAnswerStreak:0,today})).toMatchObject({ok:false,error:{code:'OUTCOME_NOT_ALLOWED'}});
@@ -120,18 +120,18 @@ describe('texts',()=>{
   const changed=planCommunication({status:'new',outcome:'talked',how:'call',next:{kind:'preset',choice:'in_1_week'},verified:false,noAnswerStreak:0,today});
   const same=planCommunication({status:'new',outcome:'no_answer',how:'whatsapp',next:{kind:'preset',choice:'tomorrow'},verified:false,noAnswerStreak:0,today});
   const never=planCommunication({status:'interested',outcome:'not_interested',how:'call',next:{kind:'never'},verified:true,noAnswerStreak:0,today});
-  expect(changed.ok&&communicationSummary({plan:changed.plan})).toBe('Va a quedar Contactado y te agendamos “Volver a contactar” para el mié 9/12.');
-  expect(same.ok&&communicationSummary({plan:same.plan})).toBe('No cambia el estado y te agendamos “Volver a escribir” para el jue 3/12.');
+  expect(changed.ok&&communicationSummary({plan:changed.plan})).toBe('Va a quedar En conversación y te agendamos “Volver a contactar” para el mié 9/12.');
+  expect(same.ok&&communicationSummary({plan:same.plan})).toBe('Va a quedar Contactado y te agendamos “Volver a escribir” para el jue 3/12.');
   expect(never.ok&&communicationSummary({plan:never.plan})).toBe('Va a quedar No le interesa.');
  });
- it('explains the Vendido step',()=>{
+ it('explains the Aceptó step',()=>{
   // Smoke 2: the follow-up task is said once, by the summary; the step-3 info does not repeat it.
-  expect(soldInfo()).toBe('Queda como Cliente cuando un admin lo confirme.');
+  expect(soldInfo()).toBe('Falta que empiece en Hospeda. La venta cuenta cuando se suscriba y pague.');
   const sold=planCommunication({status:'interested',outcome:'sold',how:'call',next:{kind:'none'},verified:true,noAnswerStreak:0,today});
   expect(sold.ok&&communicationSummary({plan:sold.plan})).toContain('“Preguntarle cómo le va”');
  });
  it('describes both outcomes of a sale rejection (moved «Volver a contactar» or a new «Retomar» task)',()=>{
   expect(SALE_REJECTED_RETAKE_HINT).toContain('«Volver a contactar» pendiente');
-  expect(SALE_REJECTED_RETAKE_HINT).toContain('«Retomar: el admin rechazó la venta»');
+  expect(SALE_REJECTED_RETAKE_HINT).toContain('«Retomar: el admin indicó que no aceptó»');
  });
 });
