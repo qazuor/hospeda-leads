@@ -18,7 +18,7 @@ try{
  // «No atendió» on an unverified new business: no status change, streak 1, not verified, «Volver a llamar» tomorrow.
  const fresh=await makeAccount({assignedUserEmail:seller.email,verified:false});
  const first=expectStatus(await register(seller,{accountId:fresh,how:'call',outcome:'no_answer',next:{kind:'preset',choice:'tomorrow'}}),200,'no answer');
- assert.equal(first.status,'new');assert.equal(first.noAnswerStreak,1);assert.equal(first.verified,false);
+ assert.equal(first.status,'contacted');assert.equal(first.noAnswerStreak,1);assert.equal(first.verified,false);
  assert.equal(first.createdTask?.title,'Volver a llamar');assert.equal(first.createdTask?.dueDate,addDaysTo(today,1));
  const second=expectStatus(await register(seller,{accountId:fresh,how:'call',outcome:'no_answer',next:{kind:'preset',choice:'in_2_days'}}),200,'second no answer');
  assert.equal(second.noAnswerStreak,2);assert.deepEqual(second.closedTaskIds,[first.createdTask!.id],'the previous next_contact task is resolved');
@@ -35,9 +35,9 @@ try{
    assert.equal((await read(seller)).recentActivities?.length,0,'outside recentContactHours they no longer count');
    await sql`UPDATE crm_activities SET occurred_at=now() WHERE account_id=${fresh}`.execute(db); }
 
- // «Hablamos» moves Nuevo → Contactado, verifies, resets the streak and records the origin in the journal.
+ // «Hablamos» moves Contactado (the unanswered calls) → En conversación, verifies, resets the streak and records the origin in the journal.
  const talked=expectStatus(await register(seller,{accountId:fresh,how:'whatsapp',outcome:'talked',next:{kind:'preset',choice:'in_1_week'},note:'Le pasé precios'}),200,'talked');
- assert.equal(talked.status,'contacted');assert.equal(talked.previousStatus,'new');assert.equal(talked.verified,true);assert.equal(talked.noAnswerStreak,0);
+ assert.equal(talked.status,'in_conversation');assert.equal(talked.previousStatus,'contacted');assert.equal(talked.verified,true);assert.equal(talked.noAnswerStreak,0);
  assert.equal(talked.createdTask?.title,'Volver a contactar');
  const journal=(await sql<{origin:string;cause:string}>`SELECT metadata->>'origin' AS origin,metadata->>'cause' AS cause FROM crm_commercial_journal WHERE account_id=${fresh} AND action='business_status_changed' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
  assert.equal(journal?.origin,'communication');assert.match(journal?.cause??'',/^communication:\d+$/);
@@ -48,7 +48,7 @@ try{
  // every other Instagram activity (review: one channel value).
  const igAccount=await makeAccount({assignedUserEmail:seller.email,verified:false});
  const ig=expectStatus(await register(seller,{accountId:igAccount,how:'instagram',outcome:'no_answer',next:{kind:'preset',choice:'tomorrow'}}),200,'instagram');
- assert.equal(ig.status,'new');assert.equal(ig.verified,false,'«No atendió» by Instagram is not evidence of contact');assert.equal(ig.createdTask?.title,'Volver a escribir por Instagram');
+ assert.equal(ig.status,'contacted');assert.equal(ig.verified,false,'«No atendió» by Instagram does not verify the business');assert.equal(ig.createdTask?.title,'Volver a escribir por Instagram');
  const igActivity=await db.selectFrom('crmActivities').select(['how','channel','typeId','title']).where('accountId','=',igAccount).orderBy('id','desc').executeTakeFirstOrThrow();
  assert.deepEqual([igActivity.how,igActivity.channel,igActivity.typeId,igActivity.title],['instagram','social','message','Instagram · No atendió']);
  expectStatus(await register(seller,{accountId:igAccount,how:'telegram',outcome:'talked',next:{kind:'preset',choice:'in_1_week'}}),400,'unknown how');
@@ -66,12 +66,12 @@ try{
  assert.equal(expectStatus(await register(seller,{accountId:fresh,expectedStatus:'new',how:'call',outcome:'talked',next:{kind:'preset',choice:'in_3_days'}}),409,'stale').code,'STATUS_CHANGED');
  assert.equal(expectStatus(await register(seller,{accountId:fresh,how:'call',outcome:'talked',next:{kind:'date',date:addDaysTo(today,-1)}}),400,'past').code,'PAST_DATE');
 
- // Vendido: sold_pending, pending sale and «Preguntarle cómo le va» at +7; a second Vendido is not allowed from sold_pending.
- // Owner decision N6: «Vendido» keeps the business's pending contact tasks while the sale waits for the admin.
+ // Aceptó: sold_pending, pending sale and «Preguntarle cómo le va» at +7; a second Aceptó is not allowed from sold_pending.
+ // Owner decision N6: «Aceptó» keeps the business's pending contact tasks while the sale waits for the admin.
  const contactTasks=async()=>(await db.selectFrom('crmTasks').select('id').where('accountId','=',fresh).where('status','=','pending').where('kind','in',['next_contact','retake']).orderBy('id').execute()).map(t=>String(t.id));
- const beforeSold=await contactTasks();assert.ok(beforeSold.length>0,'the business has a pending contact task before Vendido');
+ const beforeSold=await contactTasks();assert.ok(beforeSold.length>0,'the business has a pending contact task before Aceptó');
  const sold=expectStatus(await register(seller,{accountId:fresh,how:'in_person',outcome:'sold',next:{kind:'none'}}),200,'sold');
- assert.deepEqual(await contactTasks(),beforeSold,'Vendido keeps the pending tasks');
+ assert.deepEqual(await contactTasks(),beforeSold,'Aceptó keeps the pending tasks');
  assert.equal(sold.status,'sold_pending');assert.ok(sold.saleId);assert.equal(sold.createdTask?.title,'Preguntarle cómo le va');assert.equal(sold.createdTask?.dueDate,addDaysTo(today,7));
  const sale=await db.selectFrom('crmAccountSales').select(['status','previousStatus','sellerEmail']).where('id','=',sold.saleId!).executeTakeFirstOrThrow();
  assert.deepEqual([sale.status,sale.previousStatus,sale.sellerEmail],['pending','interested',seller.email]);

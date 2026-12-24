@@ -12,11 +12,15 @@ import {parseBody} from '../helpers/parseBody';
 import {reassignPendingTasks} from '../helpers/businessWorkflow';
 import {postSchema,recipientsSchema} from './business_reassignment.schema';
 
+/** Messages that never reached the business. The activity the CRM logged for one of them is not contact either; a registered communication (`how`) always is. */
+const NOT_SENT_STATUSES=['draft','failed','cancelled','voided','manual_not_done'] as const;
+
 /** Builds the plan for the selected recipients (default every candidate). Throws a 400-class error when a selected email is not a candidate. */
 async function loadPlan(executor:Kysely<DB>|Transaction<DB>,lock=false,selected?:readonly string[]){
  if(lock){await sql`SELECT id FROM crm_accounts WHERE merged_into_id IS NULL ORDER BY id FOR UPDATE`.execute(executor);await sql`SELECT account_id FROM crm_account_seller_group_members ORDER BY account_id FOR SHARE`.execute(executor);}
  const [accounts,users]=await Promise.all([
-  sql<{id:string;status:string;assignedUserEmail:string|null;deletedAt:Date|null;archivedAt:Date|null;mergedIntoId:string|null;groupId:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;referralMode:string|null}>`SELECT a.id::text AS "id",a.status,a.assigned_user_email AS "assignedUserEmail",a.deleted_at AS "deletedAt",a.archived_at AS "archivedAt",a.merged_into_id::text AS "mergedIntoId",m.group_id::text AS "groupId",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.referral_mode AS "referralMode" FROM crm_accounts a LEFT JOIN crm_account_seller_group_members m ON m.account_id=a.id WHERE a.merged_into_id IS NULL ORDER BY a.id`.execute(executor),
+  sql<{id:string;status:string;assignedUserEmail:string|null;deletedAt:Date|null;archivedAt:Date|null;mergedIntoId:string|null;groupId:string|null;referredToLeandro:boolean;referredOriginalOwnerEmail:string|null;referralMode:string|null;hasContact:boolean}>`SELECT a.id::text AS "id",a.status,a.assigned_user_email AS "assignedUserEmail",a.deleted_at AS "deletedAt",a.archived_at AS "archivedAt",a.merged_into_id::text AS "mergedIntoId",m.group_id::text AS "groupId",a.referred_to_leandro AS "referredToLeandro",a.referred_original_owner_email AS "referredOriginalOwnerEmail",a.referral_mode AS "referralMode",
+   (EXISTS(SELECT 1 FROM crm_messages c WHERE c.account_id=a.id AND c.status<>ALL(${[...NOT_SENT_STATUSES]}::text[])) OR EXISTS(SELECT 1 FROM crm_activities x WHERE x.account_id=a.id AND x.deleted_at IS NULL AND (x.how IS NOT NULL OR NOT EXISTS(SELECT 1 FROM crm_messages n WHERE n.activity_id=x.id AND n.status=ANY(${[...NOT_SENT_STATUSES]}::text[]))))) AS "hasContact" FROM crm_accounts a LEFT JOIN crm_account_seller_group_members m ON m.account_id=a.id WHERE a.merged_into_id IS NULL ORDER BY a.id`.execute(executor),
   executor.selectFrom('users').select(['email','displayName']).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').orderBy('email').execute()
  ]);
  const picked=selected?new Set(selected):null;

@@ -56,10 +56,10 @@ try{
  expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId,reason:'Canceló',retakeOn:addDaysTo(localDay(),-1)}),400,'past retake day');
  expectStatus(await act(admin,{action:'reject_sale',saleId:second.saleId,reason:'Canceló.',retakeOn}),200,'reject');
  assert.equal((await accountOf(soldAgain)).status,'interested');
- const retake=await db.selectFrom('crmTasks').select(['title','description','dueDate','assignedUserEmail','origin','status']).where('accountId','=',soldAgain).where('title','=','Retomar: el admin rechazó la venta').executeTakeFirstOrThrow();
+ const retake=await db.selectFrom('crmTasks').select(['title','description','dueDate','assignedUserEmail','origin','status']).where('accountId','=',soldAgain).where('title','=','Retomar: el admin indicó que no aceptó').executeTakeFirstOrThrow();
  assert.deepEqual([retake.description,dayText(retake.dueDate),retake.assignedUserEmail,retake.origin,retake.status],['Motivo del admin: Canceló.',retakeOn,seller.email,'admin','pending']);
  const notice=await db.selectFrom('crmNotices').select('body').where('userEmail','=',seller.email).where('kind','=','sale_decided').orderBy('id','desc').executeTakeFirstOrThrow();
- assert.match(notice.body,/Retomar: el admin rechazó la venta» para el /);
+ assert.match(notice.body,/Retomar: el admin indicó que no aceptó» para el /);
 
  // Owner decision N7: the admin sets Cliente from the status menu; «Registrar la venta» is optional.
  const salesOf=async(accountId:string)=>db.selectFrom('crmAccountSales').select(['status','sellerEmail','decidedByEmail','previousStatus']).where('accountId','=',accountId).execute();

@@ -9,10 +9,10 @@ export function contactPurposeOptions(_businessStatus?:string|null):{value:Conta
 export function contactPurposeLabel(purpose:string):string|null{return options.find(([value])=>value===purpose)?.[1]??null;}
 /**
  * First purpose offered for an outgoing contact (spec 111 §Integraciones): Nuevo starts with a first contact, Contactado,
- * Interesado and No le interesa resume the conversation, Vendido · por confirmar, En prueba and Cliente keep the relationship. Unknown: first contact.
+ * En conversación, Interesado and No le interesa resume the conversation, Aceptó, En prueba and Cliente keep the relationship. Unknown: first contact.
  */
 export function defaultContactPurpose(businessStatus:string|null|undefined):ContactPurpose{
- if(businessStatus==='contacted'||businessStatus==='interested'||businessStatus==='not_interested')return 'resume';
+ if(businessStatus==='contacted'||businessStatus==='in_conversation'||businessStatus==='interested'||businessStatus==='not_interested')return 'resume';
  if(businessStatus==='sold_pending'||businessStatus==='trial'||businessStatus==='client')return 'relationship';
  return 'first_contact';
 }

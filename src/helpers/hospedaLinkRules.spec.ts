@@ -59,7 +59,7 @@ describe('liveTransition',()=>{
   expect(liveTransition({signal:{type:'payment.credited',firstPrincipalPayment:true},client:client(),accountStatus:'client'})).toBeNull();
   expect(liveTransition({signal:{type:'payment.credited',firstPrincipalPayment:false},client:client(),accountStatus:'trial'})).toBeNull();
  });
- it('trial expired without payment → Interesado + task, only from En prueba or «Vendido · por confirmar»',()=>{
+ it('trial expired without payment → Interesado + task, only from En prueba or «Aceptó»',()=>{
   const expired={type:'trial.ended',outcome:'expired'} as const;
   expect(liveTransition({signal:expired,client:client({trialStatus:'expired'}),accountStatus:'trial'})).toEqual({status:'interested',cause:HOSPEDA_CAUSES.trialEnded,trialEnded:true});
   expect(liveTransition({signal:expired,client:client({trialStatus:'expired'}),accountStatus:'sold_pending'})?.status).toBe('interested');

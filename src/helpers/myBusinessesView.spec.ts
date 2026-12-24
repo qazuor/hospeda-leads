@@ -81,7 +81,7 @@ describe('myBusinessesView seller «Mis negocios» chip', () => {
 describe('myBusinessesView labels', () => {
   it('keeps chips and sorts as separate option lists with the spec labels', () => {
     expect(CHIP_OPTIONS.map(option => option.label)).toContain('No les interesa');
-    expect(CHIP_OPTIONS).toHaveLength(10);
+    expect(CHIP_OPTIONS).toHaveLength(11);
     expect(SORT_OPTIONS[0]).toEqual({ value: 'urgent', label: 'Lo urgente primero' });
   });
   it('words the subtitle as a plain count', () => {

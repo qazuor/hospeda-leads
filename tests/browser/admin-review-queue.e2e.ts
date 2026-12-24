@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {test,expect} from '@playwright/test';
 import {createBusiness,login,post} from './support/spec111';
 
-// Spec 111: a sale registered by the seller waits as «Vendido · por confirmar» until the admin confirms it in «Para revisar».
+// Spec 111: a sale registered by the seller waits as «Aceptó» until the admin confirms it in «Para revisar».
 test('admin confirms a pending sale and the business becomes a client',async({page})=>{
  await login({page});
  const nombre='Venta 111 '+Date.now(),accountId=await createBusiness({page,nombre});
@@ -11,7 +11,7 @@ test('admin confirms a pending sale and the business becomes a client',async({pa
  const queue=page.getByRole('region',{name:/Para revisar/});
  const item=queue.locator('li,article').filter({hasText:nombre}).first();
  await expect(item).toBeVisible();
- await item.getByRole('button',{name:'Confirmar venta',exact:true}).click();
+ await item.getByRole('button',{name:'Ya pagó: pasar a Cliente',exact:true}).click();
  await expect(item).toBeHidden();
  await page.goto('/accounts/'+accountId);
  await expect(page.getByText('Cliente',{exact:true}).first()).toBeVisible();

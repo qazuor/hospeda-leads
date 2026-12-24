@@ -111,7 +111,7 @@ export type AppliedHospedaState={status:BusinessStatus;changed:boolean;task:Crea
 /**
  * Applies the status Hospeda implies (or none) to a locked business of a confirmed link. An archived business is left alone (no status,
  * no sale, no task). Otherwise it resolves the pending sale (`resolveSaleFromHospedaLink`), sets the status with origin `hospeda` and its
- * cause (a sale rejected while Hospeda sets nothing returns the business to its pre-sale status; it never leaves «Vendido · por confirmar»
+ * cause (a sale rejected while Hospeda sets nothing returns the business to its pre-sale status; it never leaves «Aceptó»
  * without resolving the sale, and never goes down from Cliente), cancels the contact tasks when it becomes Cliente and creates the
  * `trial_ended` task (due today) when the trial ended unpaid and none is pending. The task goes to the attributed seller when active,
  * else the active responsible, else nobody; never to a No contactar business. Both cases are written in the journal cause.

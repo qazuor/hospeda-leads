@@ -39,12 +39,12 @@ const monthNames=['enero','febrero','marzo','abril','mayo','junio','julio','agos
 /**
  * Context line of a task (§Mis tareas): why an automatic task exists. Never names an admin. Manual tasks have no context.
  * - `next_contact` with a no-answer streak: «no atendió N veces» (or «no atendió» once).
- * - `sold_followup`: «se creó sola al marcarlo vendido».
+ * - `sold_followup`: «se creó sola al marcar que aceptó».
  * - `retake`: «no le interesaba en {mes}», the month the task was created (Argentina).
  * - `trial_ended` (spec 113): «se le terminó la prueba sin pagar».
  */
 export function taskContext({kind,noAnswerStreak,createdDay}:{kind:'manual'|'next_contact'|'retake'|'sold_followup'|'trial_ended';noAnswerStreak:number;createdDay:string}):string|null {
- if(kind==='sold_followup')return 'se creó sola al marcarlo vendido';
+ if(kind==='sold_followup')return 'se creó sola al marcar que aceptó';
  if(kind==='trial_ended')return 'se le terminó la prueba sin pagar';
  if(kind==='retake')return `no le interesaba en ${monthNames[Number(createdDay.slice(5,7))-1]??''}`.trim();
  if(kind==='next_contact'&&noAnswerStreak>0)return noAnswerStreak===1?'no atendió':`no atendió ${noAnswerStreak} veces`;

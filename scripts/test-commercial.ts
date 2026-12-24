@@ -183,7 +183,7 @@ try{
  const sellWith=async(user:TestUser,accountId:string)=>{expectStatus(await call(communicate,{user,body:{accountId,requestKey:randomUUID(),how:'in_person',outcome:'sold',next:{kind:'none'}}}),200,'sold');
   return (await db.selectFrom('crmAccountSales').select('sellerEmail').where('accountId','=',accountId).where('status','=','pending').executeTakeFirstOrThrow()).sellerEmail;};
  // Owner decision 2026-12-02: on a normal (not referred) business the sale is the responsible seller's even when the admin registers
- // «Vendido»; the admin's decision is told to that seller. A responsible who is no longer active does not get it: the actor does.
+ // «Aceptó»; the admin's decision is told to that seller. A responsible who is no longer active does not get it: the actor does.
  const plainSale=await makeAccount({assignedUserEmail:seller.email,status:'interested'});
  assert.equal(await sellWith(admin,plainSale),seller.email,'an admin-registered sale on a seller business is the seller\'s');
  { const pending=await db.selectFrom('crmAccountSales').select('id').where('accountId','=',plainSale).where('status','=','pending').executeTakeFirstOrThrow();

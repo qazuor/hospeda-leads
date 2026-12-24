@@ -123,13 +123,13 @@ async function confirmLink(trx:Trx,{link,input,actor}:{link:LinkRow;input:Confir
  if(previousId){
   previous=await trx.selectFrom('crmAccounts').selectAll().where('id','=',previousId).executeTakeFirstOrThrow();
   // A pending sale on the business the link leaves is rejected as «atribuida a otro / sin vendedor» (no retake task) and the business
-  // returns to its pre-sale status, before any status the admin chose for it. A status is never set straight from «Vendido · por confirmar».
+  // returns to its pre-sale status, before any status the admin chose for it. A status is never set straight from «Aceptó».
   if(previous.status==='sold_pending'){
    await applyHospedaState(trx,{account:previous,link:{attribution:'none',sellerEmail:null},change:null,actorEmail:actor.email});
    previous=await trx.selectFrom('crmAccounts').selectAll().where('id','=',previousId).executeTakeFirstOrThrow();
   }
   if(input.previousAccountStatus&&input.previousAccountStatus!==previous.status){
-   if(previous.status==='sold_pending')throw new WorkflowError(`${businessCode(previousId)} sigue en «Vendido · por confirmar»: decidí su venta antes de cambiarle el estado.`,409,'PREVIOUS_SOLD_PENDING');
+   if(previous.status==='sold_pending')throw new WorkflowError(`${businessCode(previousId)} sigue en «Aceptó»: decidilo desde «Para revisar» antes de cambiarle el estado.`,409,'PREVIOUS_SOLD_PENDING');
    await setStateChangeOrigin(trx,{origin:'manual',cause:`El vínculo con Hospeda pasó a ${businessCode(account.id)}`});
    previous=await trx.updateTable('crmAccounts').set({status:input.previousAccountStatus,updatedAt:sql`now()`}).where('id','=',previousId).returningAll().executeTakeFirstOrThrow();
   }
@@ -142,10 +142,10 @@ async function confirmLink(trx:Trx,{link,input,actor}:{link:LinkRow;input:Confir
  if(seller&&(linkedNow||sellerChanged)){
   const status:BusinessStatus=applied?.status??account.status;
   await createNotice(trx,{userEmail:seller.email,kind:'hospeda_link_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
-   title:`Te atribuimos la venta de ${account.nombre}`,body:`${businessCode(account.id)} quedó vinculado con su cuenta de Hospeda. Estado: ${businessStatusLabels[status]}.`});
+   title:`${account.nombre} quedó a tu nombre`,body:`${businessCode(account.id)} quedó vinculado con su cuenta de Hospeda. Estado: ${businessStatusLabels[status]}.`});
  }
  if(wasConfirmed&&link.sellerEmail&&sellerChanged)await createNotice(trx,{userEmail:link.sellerEmail,kind:'hospeda_link_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
-  title:`Ya no tenés atribuida la venta de ${account.nombre}`,body:`Un admin corrigió el vínculo de ${businessCode(account.id)} con Hospeda: ${seller?`la venta quedó a nombre de ${seller.displayName}`:'no es venta de un vendedor'}.`});
+  title:`${account.nombre} ya no está a tu nombre`,body:`Un admin corrigió el vínculo de ${businessCode(account.id)} con Hospeda: ${seller?`quedó a nombre de ${seller.displayName}`:'no es venta de un vendedor'}.`});
  const finalAccount=await trx.selectFrom('crmAccounts').select(['id','nombre','status']).where('id','=',String(account.id)).executeTakeFirstOrThrow();
  return {link:{id:String(updated.id),version:updated.version,status:updated.status,accountId:String(account.id)},account:ref(finalAccount),previousAccount:previous?ref(previous):null,created,
   task:applied?.task?{id:applied.task.id,title:applied.task.title,dueDate:applied.task.dueDate}:null,sale:applied?.sale?{outcome:applied.sale.outcome}:null};

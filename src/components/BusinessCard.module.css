@@ -20,7 +20,7 @@
 .metadata dd :global(.mantine-Badge-root){max-width:100%}
 .metadata dd :global(.mantine-Badge-label){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wide{grid-column:1/-1}
-/* The status chip («Vendido · por confirmar» is long) gets its own row so it never runs into the city. */
+/* The status chip gets its own row so it never runs into the city. */
 .field[data-card-field="businessStatus"]{grid-column:1/-1}
 .next{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:9px 10px;gap:4px}
 .next dt{color:var(--primary);font-weight:600}

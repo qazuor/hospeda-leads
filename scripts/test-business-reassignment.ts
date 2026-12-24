@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import superjson from 'superjson';
+import {sql} from 'kysely';
 import {db} from '../src/helpers/db';
 import {setServerSession} from '../src/helpers/getSetServerSession';
 import {get,post} from '../src/endpoints/business_reassignment';
@@ -58,9 +59,26 @@ try{
  assert.equal((await postPlan(adminCookie,selectedPlan.fingerprint)).status,400,'POST without a selection does not match a selected preview');
  assert.equal((await postPlan(adminCookie,selectedPlan.fingerprint,selection)).status,200,'POST with the previewed selection executes');
  assert.equal((await db.selectFrom('crmAccounts').select('assignedUserEmail').where('id','=',String(owned.id)).executeTakeFirstOrThrow()).assignedUserEmail,secondEmail,'Excluded seller business went to the included seller');
+ // Owner decision 2026-12-23: a business in Nuevo that someone already contacted never changes hands; a draft or a cancelled message is not contact.
+ const fresh=async(name:string)=>{const row=await db.insertInto('crmAccounts').values({nombre:`Rebalance ${name} ${suffix}`,status:'new',assignedUserEmail:sellerEmail}).returning('id').executeTakeFirstOrThrow();accounts.push(String(row.id));return String(row.id);};
+ const message=(accountId:string,status:string)=>sql`INSERT INTO crm_messages(id,account_id,original_account_id,channel,recipient,body,owner_email,last_actor_email,status,purpose) VALUES(${randomUUID()}::uuid,${accountId}::bigint,${accountId}::bigint,'whatsapp','5491100000000','Hola',${sellerEmail},${sellerEmail},${status},'first_contact')`.execute(db);
+ const sent=await fresh('sent'),opened=await fresh('opened'),active=await fresh('activity'),draft=await fresh('draft'),cancelled=await fresh('cancelled'),notSent=await fresh('not-sent'),declined=await fresh('declined');
+ const beforeContact=superjson.parse(await(await previewFor(adminCookie,selection)).text()) as Awaited<ReturnType<typeof readPlan>>;
+ await message(sent,'manual_sent');await message(opened,'whatsapp_opened');await message(draft,'draft');await message(cancelled,'cancelled');await message(notSent,'manual_not_done');await message(declined,'rejected');
+ // Opening a chat logs an activity that stays after «No lo voy a enviar»: it must not freeze the business.
+ const opening=await db.insertInto('crmActivities').values({accountId:notSent,title:'WhatsApp abierto',typeId:'other',channel:'whatsapp',occurredAt:new Date(),actorEmail:sellerEmail}).returning('id').executeTakeFirstOrThrow();
+ await db.updateTable('crmMessages').set({activityId:opening.id}).where('accountId','=',notSent).execute();
+ await db.insertInto('crmActivities').values({accountId:active,title:'Contacto',typeId:'call',occurredAt:new Date(),actorEmail:sellerEmail}).execute();
+ assert.equal((await postPlan(adminCookie,beforeContact.fingerprint,selection)).status,400,'A contact registered after the preview invalidates it');
+ const contactPlan=superjson.parse(await(await previewFor(adminCookie,selection)).text()) as Awaited<ReturnType<typeof readPlan>>;const moving=new Set(contactPlan.moves.map(move=>move.accountId));
+ assert.deepEqual([sent,opened,active,declined,draft,cancelled,notSent].map(id=>moving.has(id)),[false,false,false,false,true,true,true],'Contacted new businesses stay; messages that never went out do not count, nor does their activity');
+ assert.equal((await postPlan(adminCookie,contactPlan.fingerprint,selection)).status,200);
+ const owners=new Map((await db.selectFrom('crmAccounts').select(['id','assignedUserEmail']).where('id','in',[sent,opened,active,draft]).execute()).map(row=>[String(row.id),row.assignedUserEmail]));
+ assert.deepEqual([sent,opened,active,draft].map(id=>owners.get(id)),[sellerEmail,sellerEmail,sellerEmail,secondEmail],'Only the untouched business changed hands');
  console.log('Business reassignment integration test passed');
 }finally{
  if(taskIds.length)await db.deleteFrom('crmTasks').where('id','in',taskIds).execute();
+ if(accounts.length){await db.deleteFrom('crmMessages').where('accountId','in',accounts).execute();await db.deleteFrom('crmActivities').where('accountId','in',accounts).execute();await db.deleteFrom('crmCommunicationJournal').where('accountId','in',accounts).execute().catch(()=>undefined);}
  if(accounts.length)await db.deleteFrom('crmWorkJournal').where('accountId','in',accounts).execute();
  if(accounts.length){await db.deleteFrom('crmCommercialJournal').where('accountId','in',accounts).execute();}
  await db.deleteFrom('crmCommercialJournal').where('actorEmail','=',adminEmail).execute();

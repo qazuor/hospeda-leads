@@ -38,7 +38,12 @@ try{
  // Sales by sold_at: A has one of each in January and a confirmed one in February.
  const s1=await makeAccount({assignedUserEmail:a.email,status:'client'}),s2=await makeAccount({assignedUserEmail:a.email,status:'sold_pending'}),s3=await makeAccount({assignedUserEmail:a.email,status:'interested'}),s4=await makeAccount({assignedUserEmail:a.email,status:'client'});
  await sale(s1,a.email,'confirmed','2026-01-15T15:00:00Z');await sale(s2,a.email,'pending','2026-01-16T15:00:00Z');await sale(s3,a.email,'rejected','2026-01-17T15:00:00Z');await sale(s4,a.email,'confirmed','2026-02-02T15:00:00Z');
- await sale(bBiz,b.email,'confirmed','2026-01-18T15:00:00Z');
+ await sale(bBiz,b.email,'confirmed','2026-01-18T15:00:00Z');// Credited, but the business never became Cliente: not a sale.
+ // Owner decision 2026-12-24: during the trial it is counted apart; a client that left later is still a sale.
+ const onTrial=await makeAccount({assignedUserEmail:b.email,status:'trial'}),left=await makeAccount({assignedUserEmail:b.email,status:'interested'});
+ await sale(onTrial,b.email,'confirmed','2026-01-18T15:00:00Z');await sale(left,b.email,'confirmed','2026-01-18T15:00:00Z');await journal(left,b.email,'client','2026-01-25T15:00:00Z');
+ // Accepted twice (the first trial ended without paying) and paid once: one sale.
+ const again=await makeAccount({assignedUserEmail:b.email,status:'client'});await sale(again,b.email,'confirmed','2026-01-08T15:00:00Z');await sale(again,b.email,'confirmed','2026-01-20T15:00:00Z');await journal(again,b.email,'client','2026-01-28T15:00:00Z');
  // «No le interesa» changes made by A in January (B's change and a change to another status do not count).
  await journal(second,a.email,'not_interested','2026-01-19T15:00:00Z');await journal(second,a.email,'interested','2026-01-20T15:00:00Z');await journal(bBiz,b.email,'not_interested','2026-01-19T15:00:00Z');
  // Tasks: one completed in the period, one overdue general task, one completed outside.
@@ -59,7 +64,7 @@ try{
  assert(!ar.text.includes(b.email)&&!br.text.includes(a.email),'Each seller sees only her numbers');
  const aBody=ar.data,bBody=br.data;
  assert(!('managements' in aBody),'No management metrics');
- assert.deepEqual(aBody.sales,{pending:1,confirmed:1,rejected:1});
+ assert.deepEqual(aBody.sales,{pending:1,trial:0,confirmed:1,rejected:1});
  assert.equal(aBody.notInterested,1);
  // A: 2 communications + 1 on B's fresh business + 2 sent messages + 1 inbound = 6 events over 3 businesses.
  assert.deepEqual(aBody.contacts,{events:6,businesses:3,firstContactAverageDays:null,firstContactSamples:0});
@@ -68,7 +73,7 @@ try{
  assert.equal(aBody.series.points.find(p=>p.period==='2026-01-15')?.won,1);assert.equal(aBody.series.points.reduce((n,p)=>n+p.won,0),1,'Only confirmed sales of the period');
  assert.equal(aBody.businesses.total,7,'Live, non-archived businesses (2 + 4 with sales + 1 in «Pedir ayuda»; the handed-over one is the admin\'s)');assert.equal(aBody.businesses.byStatus.find(r=>r.status==='client')?.count,3,'The referred Cliente counts like on Inicio');assert.equal(aBody.businesses.doNotContact,1);
  assert.deepEqual(aBody.work.completed,1);assert(aBody.work.overdue>=1,'General tasks count');
- assert.deepEqual(bBody.sales,{pending:0,confirmed:1,rejected:0});assert.equal(bBody.notInterested,1);
+ assert.deepEqual(bBody.sales,{pending:0,trial:1,confirmed:2,rejected:2});assert.equal(bBody.notInterested,1);
  assert.deepEqual(bBody.contacts,{events:1,businesses:1,firstContactAverageDays:2,firstContactSamples:1});
  // Admin view of another user equals that user's own view; sellers cannot ask for someone else; unknown or inactive users are refused.
  for(const [seller,own] of [[a,ar],[b,br]] as const){const viewed=await read(admin,{...period,user:String(seller.id)});assert.equal(viewed.status,200);assert.equal(viewed.text,own.text);}

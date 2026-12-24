@@ -11,7 +11,7 @@
         "steps": [
           "Negocio: el comercio o establecimiento (un alojamiento, un restaurante, una excursión). Cada uno tiene un código, por ejemplo H1042, y un responsable.",
           "Persona: alguien del negocio con quien hablás, con su nombre y su rol (dueño, encargado…). Un negocio puede tener varias.",
-          "Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, Interesado, Vendido · por confirmar, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando usás «Registrar comunicación».",
+          "Estado: en qué punto está el negocio. Puede ser Nuevo, Contactado, En conversación, Interesado, Aceptó, En prueba, Cliente o No le interesa. Lo normal es que cambie solo cuando le escribís, cuando te contesta o cuando usás «Registrar comunicación».",
           "Verificado: alguien del equipo confirmó que el negocio existe y que sus datos están bien. No es un estado; los que todavía no lo están muestran «Sin verificar».",
           "No contactar: el negocio pidió que no lo contactemos más. Es una marca aparte del estado y solo un admin la quita.",
           "Tarea: algo que tenés que hacer en un día, con o sin negocio. La mayoría las crea el CRM sola cuando registrás una comunicación.",
@@ -22,7 +22,7 @@
           "Cabañas Camino Claro (H1042) es el negocio. Ana, la dueña, es una persona. Le escribiste por WhatsApp y te dijo que le interesa: registrás la comunicación, el negocio queda Interesado y el CRM te agenda la tarea para volver a hablarle."
         ],
         "notes": [
-          "El estado nunca vuelve atrás solo. Si quedó mal, se corrige a mano desde la ficha."
+          "El estado no vuelve atrás solo, salvo que se anule el mensaje que lo había cambiado. Si quedó mal, se corrige a mano desde la ficha."
         ],
         "url": "",
         "linkLabel": "",
@@ -156,14 +156,14 @@
         "when": "Cuando querés ver cómo viene tu trabajo en un período.",
         "steps": [
           "Abrí «Mis estadísticas» desde el menú (en el celular, desde «Más»). Elegí «Hoy», «Esta semana», «Este mes» o «Rango».",
-          "Ves tus contactos reales, tus tareas completadas y tus ventas: «Ventas confirmadas», «Por confirmar» y «Rechazadas».",
+          "Ves tus contactos reales, tus tareas completadas y en «Mis ventas» los negocios que aceptaron: «Aceptaron», «En prueba», «Ventas» y «No se concretaron».",
           "Lo marcado como foto actual muestra la situación de hoy, sin importar el período: tus negocios por estado y tus tareas vencidas.",
           "«Evolución» dibuja tus contactos por día o por semana."
         ],
         "result": "Ves solo tus propios números, sin comparación con otras personas.",
         "example": [],
         "notes": [
-          "Una venta cuenta como confirmada cuando un admin la confirma y el negocio pasa a Cliente.",
+          "Una venta cuenta cuando el negocio se suscribe, paga y pasa a Cliente. Mientras está en prueba todavía no es una venta.",
           "Abrir WhatsApp o guardar un borrador no cuenta como contacto real."
         ],
         "url": "/my-stats",
@@ -175,10 +175,12 @@
           "Esta semana",
           "Este mes",
           "Rango",
-          "Ventas confirmadas",
-          "Por confirmar",
-          "Rechazadas",
-          "Evolución"
+          "No se concretaron",
+          "Evolución",
+          "Mis ventas",
+          "Aceptaron",
+          "En prueba",
+          "Ventas"
         ]
       }
     ]
@@ -194,7 +196,7 @@
         "when": "Cuando querés ver tus negocios y elegir a quién contactar.",
         "steps": [
           "Abrí «Mis negocios». Empezás viendo tus negocios. Para ver los de todos, tocá el filtro rápido «Todos» (en el modo básico cambia solo «Responsable» a «Todos»; si tocás cualquier otro filtro rápido, vuelve a «Mis negocios»). Para ver los que no tienen responsable, cambiá «Responsable». En el modo avanzado elegí la vista «Todos» o «Sin responsable».",
-          "Arriba están los filtros rápidos: «Mis negocios», «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Ya contactados», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.",
+          "Arriba están los filtros rápidos: «Mis negocios», «Todos», «Te respondieron», «Para contactar hoy», «Nunca contactados», «Contactados», «En conversación», «Interesados», «Para retomar», «Clientes», «No les interesa» y «Sin verificar». Cada uno muestra cuántos hay.",
           "Buscá por nombre, código, teléfono o calle. También podés elegir «Ciudad» y «Rubro».",
           "Con «Ordenar por» elegís el orden. «Lo urgente primero» pone arriba a los que te respondieron, después las tareas vencidas y las de hoy.",
           "Cada fila muestra el estado, el «Último contacto» y el «Próximo paso». Con los íconos de «Contactar» le escribís o lo llamás, y con «Nota» guardás algo para recordar.",
@@ -216,7 +218,7 @@
           "Te respondieron",
           "Para contactar hoy",
           "Nunca contactados",
-          "Ya contactados",
+          "Contactados",
           "Interesados",
           "Para retomar",
           "Clientes",
@@ -231,7 +233,8 @@
           "Contactar",
           "Nota",
           "Filtros",
-          "Limpiar"
+          "Limpiar",
+          "En conversación"
         ]
       },
       {
@@ -459,7 +462,7 @@
         "steps": [
           "En la ficha tocá «Registrar comunicación». También está en la «Bandeja» y en el panel del script de WhatsApp.",
           "«¿Cómo fue?»: elegí «En persona», «Llamada», «WhatsApp», «Instagram» u «Otro». Si el negocio no tiene teléfono pero sí Instagram, «Instagram» ya viene elegido.",
-          "«¿Qué pasó?»: elegí «No atendió», «Hablamos», «Le interesa», «No le interesa» o «Vendido».",
+          "«¿Qué pasó?»: elegí «No atendió», «Hablamos», «Le interesa», «No le interesa» o «Aceptó».",
           "Según lo que pasó, el CRM te pregunta cuándo seguir: por ejemplo «¿Cuándo volvés a intentar?» con «Hoy más tarde», «Mañana» o «En 2 días», o «¿Cuándo lo volvés a contactar?» con «En 3 días», «En 1 semana» o «En 2 semanas». Con «Elegir…» marcás otro día.",
           "Si querés, escribí una «Nota (opcional)» y tocá «Guardar»."
         ],
@@ -468,8 +471,8 @@
           "Llamaste a Ana y te dijo que quiere ver precios. Elegís «Llamada», «Le interesa» y «En 3 días». El negocio queda Interesado y te aparece la tarea «Seguir con la propuesta» para dentro de tres días."
         ],
         "notes": [
-          "«No atendió» no cambia el estado. «Hablamos» pasa un negocio Nuevo a Contactado. «No le interesa» lo pasa a No le interesa. «Vendido» lo deja Vendido · por confirmar hasta que un admin lo confirme.",
-          "Si un negocio Nuevo responde y el mensaje queda registrado (por vos o por quien lo registre), pasa solo a Contactado. Un mensaje tuyo sin respuesta no cambia el estado.",
+          "«No atendió» pasa un negocio Nuevo a Contactado. «Hablamos» pasa un Nuevo o Contactado a En conversación. «No le interesa» lo pasa a No le interesa. «Aceptó» lo deja en Aceptó hasta que empiece en Hospeda.",
+          "Si un negocio Nuevo o Contactado responde y el mensaje queda registrado (por vos o por quien lo registre), pasa solo a En conversación. Un mensaje tuyo con el envío confirmado pasa un Nuevo a Contactado; abrir WhatsApp sin confirmar el envío no cambia nada.",
           "Antes de guardar ves una línea con cómo va a quedar. Si algo falla, el diálogo queda abierto con lo que elegiste y podés tocar «Reintentar».",
           "Si registrás desde una tarea, esa tarea se marca hecha sola."
         ],
@@ -489,7 +492,7 @@
           "Hablamos",
           "Le interesa",
           "No le interesa",
-          "Vendido",
+          "Aceptó",
           "¿Cuándo volvés a intentar?",
           "Hoy más tarde",
           "Mañana",
@@ -510,19 +513,20 @@
         "title": "Los estados del negocio",
         "when": "Cuando querés entender qué significa el estado de un negocio.",
         "steps": [
-          "Nuevo: todavía no hablamos.",
-          "Contactado: ya hablamos.",
+          "Nuevo: todavía no le escribimos.",
+          "Contactado: le escribimos o lo llamamos y todavía no contestó.",
+          "En conversación: contestó o hablamos, pero todavía no hay una definición.",
           "Interesado: quiere saber más.",
-          "Vendido · por confirmar: registraste una venta y un admin la tiene que confirmar.",
-          "En prueba: el negocio ya usa Hospeda con la prueba gratis. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.",
-          "Cliente: la venta está confirmada por un admin. Solo un admin puede pasar un negocio a Cliente.",
+          "Aceptó: dijo que sí. Falta que empiece en Hospeda y que un admin lo vincule. Todavía no es una venta.",
+          "En prueba: el negocio ya usa Hospeda con la prueba gratis y todavía no paga. Si no se suscribe, vuelve a Interesado con una tarea para vos. Ese estado lo pone el CRM cuando el admin vincula el cliente de Hospeda. A mano, solo un admin lo puede poner o sacar.",
+          "Cliente: se suscribió y pagó. Recién acá es una venta. Solo un admin puede pasar un negocio a Cliente.",
           "No le interesa: dijo que no. Puede tener fecha para retomar.",
-          "Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «Interesado», «Vendido» o «No le interesa»."
+          "Lo normal es que el estado cambie solo al usar «Registrar comunicación». Si quedó mal, tocá el estado en la ficha y elegí «Nuevo», «Contactado», «En conversación», «Interesado», «Aceptó» o «No le interesa»."
         ],
         "result": "Sabés en qué punto está cada negocio y cómo corregirlo si hace falta.",
         "example": [],
         "notes": [
-          "Con Vendido · por confirmar, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.",
+          "Con Aceptó, En prueba o Cliente, el vendedor ya no puede cambiar el estado: lo cambia un admin.",
           "No contactar y Verificado no son estados: son marcas aparte."
         ],
         "url": "",
@@ -532,8 +536,9 @@
           "Nuevo",
           "Contactado",
           "Interesado",
-          "Vendido",
-          "No le interesa"
+          "Aceptó",
+          "No le interesa",
+          "En conversación"
         ]
       },
       {
@@ -541,7 +546,7 @@
         "title": "Verificado y avisar que no existe",
         "when": "Cuando confirmás que un negocio existe, o descubrís que ya no existe.",
         "steps": [
-          "Un negocio queda Verificado solo cuando registrás «Hablamos», «Le interesa», «No le interesa» o «Vendido».",
+          "Un negocio queda Verificado solo cuando registrás «Hablamos», «Le interesa», «No le interesa» o «Aceptó».",
           "Si lo confirmaste de otra forma, abrí «Más acciones» en la ficha y tocá «Marcar como verificado».",
           "Si el negocio cerró o los datos son de otro lugar, tocá «Avisar que no existe», contá qué viste y tocá «Avisar». Un admin lo revisa.",
           "En «Mis negocios», el filtro «Sin verificar» te muestra los que faltan."
@@ -557,7 +562,7 @@
           "Hablamos",
           "Le interesa",
           "No le interesa",
-          "Vendido",
+          "Aceptó",
           "Más acciones",
           "Marcar como verificado",
           "Avisar que no existe",
@@ -569,19 +574,19 @@
       },
       {
         "id": "sold",
-        "title": "Vendido y la confirmación del admin",
+        "title": "Aceptó: del sí a la venta",
         "when": "Cuando un negocio te dice que sí.",
         "steps": [
-          "Tocá «Registrar comunicación» y en «¿Qué pasó?» elegí «Vendido».",
-          "El negocio queda Vendido · por confirmar y el CRM te agenda la tarea «Preguntarle cómo le va» para dentro de una semana. Tus otras tareas del negocio siguen pendientes mientras el admin revisa la venta.",
-          "Un admin revisa la venta. Si la confirma, el negocio pasa a Cliente, se cancelan las tareas de contacto pendientes y te llega un aviso.",
-          "Si la rechaza, el negocio vuelve al estado anterior y te deja la tarea «Retomar: el admin rechazó la venta» para el día que eligió, con su motivo. El aviso te dice por qué y para cuándo es la tarea."
+          "Tocá «Registrar comunicación» y en «¿Qué pasó?» elegí «Aceptó».",
+          "El negocio queda en Aceptó y el CRM te agenda la tarea «Preguntarle cómo le va» para dentro de una semana. Tus otras tareas del negocio siguen pendientes mientras el admin lo revisa.",
+          "Cuando el negocio se da de alta en Hospeda, un admin lo vincula: pasa a En prueba, queda a tu nombre y te llega un aviso. Cuando se suscribe y paga, pasa a Cliente y ahí cuenta como venta.",
+          "Si el admin indica que no aceptó, el negocio vuelve al estado anterior y te deja la tarea «Retomar: el admin indicó que no aceptó» para el día que eligió, con su motivo. El aviso te dice por qué y para cuándo es la tarea."
         ],
-        "result": "La venta queda registrada y, cuando el admin la confirma, cuenta para tus números y tus ganancias.",
+        "result": "Queda registrado que lo conseguiste vos y, cuando el negocio paga, cuenta como venta en tus números. Las ganancias salen de los pagos reales en Hospeda.",
         "example": [],
         "notes": [
-          "Mientras la venta espera confirmación, la ficha muestra un aviso con el día en que la marcaste.",
-          "El admin puede cancelar tus tareas del negocio mientras revisa la venta, sin confirmarla ni rechazarla todavía.",
+          "Mientras está en Aceptó, la ficha muestra un aviso con el día en que lo marcaste.",
+          "El admin puede cancelar tus tareas del negocio mientras lo revisa, sin decidir todavía.",
           "Un admin también puede pasar un negocio a Cliente desde el estado de la ficha. Si la venta la hizo un vendedor, la puede registrar a su nombre y cuenta en sus ganancias."
         ],
         "url": "",
@@ -589,9 +594,9 @@
         "uiLabels": [
           "Registrar comunicación",
           "¿Qué pasó?",
-          "Vendido",
+          "Aceptó",
           "Preguntarle cómo le va",
-          "Retomar: el admin rechazó la venta"
+          "Retomar: el admin indicó que no aceptó"
         ]
       },
       {
@@ -998,7 +1003,7 @@
         "when": "Para entender los avisos que ves en Inicio.",
         "steps": [
           "Los avisos aparecen arriba de «Inicio», en «Avisos», solo cuando tenés alguno sin leer.",
-          "Te avisamos cuando un negocio te responde, cuando un admin te asigna una tarea, cuando tenés tareas para hoy o vencidas, cuando un admin confirma o rechaza una venta, cuando deciden un pedido de negocio y cuando te asignan un negocio nuevo.",
+          "Te avisamos cuando un negocio te responde, cuando un admin te asigna una tarea, cuando tenés tareas para hoy o vencidas, cuando un negocio que aceptó empieza la prueba, paga o el admin indica que no aceptó, cuando deciden un pedido de negocio y cuando te asignan un negocio nuevo.",
           "Marcalos como leídos cuando los veas. Si alguno no te sirve, apagalo en «Configuración»."
         ],
         "result": "Te enterás de lo importante sin tener que buscarlo.",
@@ -1023,11 +1028,11 @@
     "articles": [
       {
         "id": "admin-review",
-        "title": "Para revisar: ventas, pedidos, avisos y derivaciones",
+        "title": "Para revisar: negocios que aceptaron, pedidos, avisos y derivaciones",
         "when": "Todos los días, para que el equipo no quede esperando.",
         "steps": [
           "Abrí «Administración». Arriba está lo que hay para revisar, lo más viejo primero.",
-          "«Venta por confirmar»: revisá la venta y tocá «Confirmar venta». El negocio pasa a Cliente y se cancelan sus tareas de contacto pendientes. Si querés cancelar esas tareas antes de decidir, tocá «Cancelar sus tareas»: la venta sigue por confirmar. Si la venta no corresponde, tocá «Rechazar», escribí el motivo, elegí «¿Cuándo retomar?» (viene con el próximo día hábil) y confirmá con «Rechazar venta»: el negocio vuelve al estado anterior y el vendedor recibe la tarea «Retomar: el admin rechazó la venta» con tu motivo.",
+          "«Aceptó»: lo normal es esperar a que se dé de alta y vincularlo en «Clientes de Hospeda». Si ya se suscribió y pagó, tocá «Ya pagó: pasar a Cliente»: se cancelan sus tareas de contacto pendientes. Si querés cancelar esas tareas antes de decidir, tocá «Cancelar sus tareas»: el negocio sigue en Aceptó. Si en realidad no aceptó, tocá «Rechazar», escribí el motivo, elegí «¿Cuándo retomar?» (viene con el próximo día hábil) y confirmá con «Indicar que no aceptó»: el negocio vuelve al estado anterior y el vendedor recibe la tarea «Retomar: el admin indicó que no aceptó» con tu motivo.",
           "«Pedido de negocio»: alguien pide un negocio que tiene otra persona o que no tiene responsable. Aprobalo con el botón que dice a quién se lo pasás, o tocá «Rechazar». Los negocios vinculados se mueven juntos.",
           "«Pedido de alta»: un vendedor dice que el negocio que lo bloqueó es otro y te manda los datos. Si es otro, crealo con el botón que dice para quién; si es el mismo, tocá «Es el mismo» y no se crea nada.",
           "«Avisan que no existe»: tocá «Sí existe» para descartar el aviso, «Archivar» para sacarlo de la lista o «Papelera» si era un error.",
@@ -1037,19 +1042,19 @@
         "example": [],
         "notes": [
           "Lo que decidís acá se ve en la historia del negocio como cambio del admin, sin tu nombre.",
-          "Para pasar un negocio a Cliente sin una venta por confirmar, tocá su estado en la ficha y elegí «Cliente». Si lo vendió alguien del equipo, marcá «Registrar la venta» y elegí quién: queda confirmada y cuenta en Ganancias. Si no, pasa a Cliente sin venta."
+          "Para pasar a Cliente un negocio que no está en Aceptó, tocá su estado en la ficha y elegí «Cliente». Si lo vendió alguien del equipo, marcá «Registrar la venta» y elegí quién: queda confirmada y cuenta en Ganancias. Si no, pasa a Cliente sin venta."
         ],
         "url": "/admin",
         "linkLabel": "Abrir Administración",
         "uiLabels": [
           "Administración",
-          "Venta por confirmar",
-          "Confirmar venta",
+          "Aceptó",
+          "Ya pagó: pasar a Cliente",
           "Rechazar",
-          "Rechazar venta",
+          "Indicar que no aceptó",
           "Cancelar sus tareas",
           "¿Cuándo retomar?",
-          "Retomar: el admin rechazó la venta",
+          "Retomar: el admin indicó que no aceptó",
           "Registrar la venta",
           "Cliente",
           "Pedido de negocio",
@@ -1065,7 +1070,8 @@
           "Cambiar a ayuda",
           "Pide ayuda al admin",
           "Pasado al admin",
-          "Más acciones"
+          "Más acciones",
+          "Clientes de Hospeda"
         ]
       },
       {
@@ -1186,8 +1192,8 @@
           "Lunes: conocés Cabañas del Sol. Tocás «Agregar negocio», buscás el nombre, no hay parecidos, tocás «Crear negocio nuevo» y lo creás. Queda Nuevo, a tu nombre.",
           "Lunes: le escribís por «WhatsApp» desde la ficha. No contesta. Tocás «Registrar comunicación», elegís «WhatsApp», «No atendió» y «Mañana».",
           "Martes: la tarea aparece en «Para hoy y mañana». Llamás, hablás con la dueña y le interesa. Registrás «Llamada», «Le interesa», «En 3 días». El negocio queda Interesado.",
-          "Viernes: le mandás una presentación desde «Material». Te dice que sí. Registrás «Vendido». El negocio queda Vendido · por confirmar.",
-          "Un admin confirma la venta en «Administración». El negocio pasa a Cliente y te llega el aviso.",
+          "Viernes: le mandás una presentación desde «Material». Te dice que sí. Registrás «Aceptó». El negocio queda en Aceptó.",
+          "El negocio se da de alta en Hospeda y un admin lo vincula: pasa a En prueba y te llega el aviso. Cuando se suscribe y paga, pasa a Cliente y es una venta tuya.",
           "Una semana después aparece la tarea «Preguntarle cómo le va». La hacés y la marcás «Hecha»."
         ],
         "result": "Recorriste todo el camino: el CRM agendó cada paso y la historia del negocio cuenta lo que pasó.",
@@ -1206,8 +1212,7 @@
           "Le interesa",
           "En 3 días",
           "Material",
-          "Vendido",
-          "Administración",
+          "Aceptó",
           "Preguntarle cómo le va",
           "Hecha",
           "Para hoy y mañana"
@@ -1252,7 +1257,7 @@
         "steps": [
           "Solo el responsable del negocio o un admin pueden registrar comunicaciones, notas o cambios. Los negocios de otra persona o sin responsable los podés abrir, pero en modo solo lectura: arriba dice «A cargo de otro vendedor» o «Sin responsable». Si lo necesitás, tocá «Reclamar este negocio»: un admin decide y te avisa en «Inicio».",
           "Si el negocio está «Archivado», solo un admin puede registrar o editar.",
-          "Si está Vendido · por confirmar o Cliente, el estado lo cambia un admin."
+          "Si está en Aceptó, En prueba o Cliente, el estado lo cambia un admin."
         ],
         "result": "Sabés por qué no podés cambiarlo y a quién pedírselo.",
         "example": [],

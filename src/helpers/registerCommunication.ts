@@ -3,7 +3,7 @@ import type {DB} from './schema';
 import {assertAccountWritable,lockAccounts} from './crmPermissions';
 import {setWorkActor} from './workAudit';
 import {localDay} from './workDates';
-import {communicationHowLabels,communicationOutcomeLabels,type BusinessStatus,type CommunicationHow,type CommunicationOutcome} from './businessStatus';
+import {communicationHowLabels,communicationOutcomeLabels,isExpectedStatus,type BusinessStatus,type CommunicationHow,type CommunicationOutcome} from './businessStatus';
 import {planCommunication,RESOLVED_ON_REGISTER,type NextStep} from './communicationOutcome';
 import {completeTasksOfKinds,createAutomaticTask,createPendingSale,dayText,saleOwnerFor,setStateChangeOrigin,taskOwnerFor,type CreatedTask} from './businessWorkflow';
 import {STATUS_CHANGED_MESSAGE,WorkflowError} from './workflowHttp';
@@ -13,7 +13,7 @@ import {STATUS_CHANGED_MESSAGE,WorkflowError} from './workflowHttp';
  * checks permissions (`canModifyBusiness` through `assertAccountWritable`: owner or admin; No contactar, archived for sellers, trash and
  * merged rejected), inserts the activity, applies `planCommunication` (status with origin `communication`, streak, verified mark), closes
  * the pending automatic `next_contact` / `retake` tasks of the responsible and the task it was opened from, creates the next task and,
- * for Vendido, the pending sale. A retry with the same `requestKey` returns the original result without writing again.
+ * for Aceptó, the pending sale. A retry with the same `requestKey` returns the original result without writing again.
  */
 
 /** Input of the service (already validated by the endpoint schema). */
@@ -56,7 +56,7 @@ export async function registerCommunication(database:Kysely<DB>,{actor,input,tod
   const account=await trx.selectFrom('crmAccounts').selectAll().where('id','=',input.accountId).executeTakeFirst();
   if(!account)throw new WorkflowError('No encontramos ese negocio.',404);
   assertAccountWritable(actor,account);
-  if(input.expectedStatus&&input.expectedStatus!==account.status)throw new WorkflowError(STATUS_CHANGED_MESSAGE,409,'STATUS_CHANGED');
+  if(input.expectedStatus&&!isExpectedStatus({expected:input.expectedStatus,current:account.status}))throw new WorkflowError(STATUS_CHANGED_MESSAGE,409,'STATUS_CHANGED');
   const planned=planCommunication({status:account.status,outcome:input.outcome,how:input.how,next:input.next,verified:!!account.verifiedAt,noAnswerStreak:account.noAnswerStreak,today});
   if(!planned.ok)throw new WorkflowError(planned.error.message,planned.error.code==='OUTCOME_NOT_ALLOWED'?409:400,planned.error.code);
   const plan=planned.plan;

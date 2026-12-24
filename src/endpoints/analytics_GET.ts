@@ -9,6 +9,9 @@ import {businessStatuses,type BusinessStatus} from '../helpers/businessStatus';
 import {assertAdmin,errorJson,jsonResponse,queryParams} from '../helpers/workflowHttp';
 import { schema, type OutputType } from "./analytics_GET.schema";
 import {acceptedInvitation} from '../helpers/operationalUsersSql';
+import {SALE_STAGE_SQL} from '../helpers/saleStage';
+
+const saleStage=sql.raw(SALE_STAGE_SQL);
 
 /** GET /_api/analytics: admins only. */
 export async function handle(request:Request){
@@ -33,16 +36,17 @@ export async function handle(request:Request){
       sql<{name:string;count:number}>`SELECT a.ciudad name,count(*)::int count FROM crm_accounts a WHERE ${scope} AND nullif(btrim(a.ciudad),'') IS NOT NULL GROUP BY a.ciudad ORDER BY count(*) DESC,a.ciudad LIMIT 15`.execute(db),
       sql<{name:string;count:number}>`SELECT v.name,count(DISTINCT ac.account_id)::int count FROM crm_verticals v LEFT JOIN crm_account_classifications ac ON ac.tipo=v.name AND ac.account_id IN (SELECT a.id FROM crm_accounts a WHERE ${scope}) WHERE v.active GROUP BY v.name,v.sort_order ORDER BY v.sort_order`.execute(db),
       sql<{name:string;count:number}>`SELECT coalesce(u.display_name,a.assigned_user_email,'Sin responsable') name,count(*)::int count FROM crm_accounts a LEFT JOIN users u ON u.email=a.assigned_user_email WHERE ${scope} GROUP BY 1 ORDER BY count(*) DESC,1 LIMIT 15`.execute(db),
-      sql<{pending:number;confirmed:number;rejected:number}>`SELECT count(*) FILTER (WHERE s.status='pending')::int pending,count(*) FILTER (WHERE s.status='confirmed')::int confirmed,count(*) FILTER (WHERE s.status='rejected')::int rejected
+      sql<{pending:number;trial:number;confirmed:number;rejected:number}>`SELECT count(*) FILTER (WHERE ${saleStage}='pending')::int pending,count(*) FILTER (WHERE ${saleStage}='trial')::int trial,count(*) FILTER (WHERE ${saleStage}='confirmed')::int confirmed,count(*) FILTER (WHERE ${saleStage}='rejected')::int rejected
         FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.sold_at>=${start} AND s.sold_at<${end} AND a.deleted_at IS NULL ${input.responsible?sql`AND s.seller_email=${input.responsible}`:sql``}`.execute(db),
       sql<{count:number}>`SELECT count(*)::int count FROM (${contactEvents({start,end})}) e ${input.responsible?sql`WHERE e.actor=${input.responsible}`:sql``}`.execute(db),
-      sql<{email:string;name:string;businesses:number;contacts:number;salesConfirmed:number;salesPending:number;tasksDone:number;tasksOverdue:number}>`
+      sql<{email:string;name:string;businesses:number;contacts:number;salesConfirmed:number;salesPending:number;salesTrial:number;tasksDone:number;tasksOverdue:number}>`
         WITH ev AS (${contactEvents({start,end})})
         SELECT u.email,u.display_name name,
           (SELECT count(*)::int FROM crm_accounts a WHERE a.assigned_user_email=u.email AND ${scope}) businesses,
           (SELECT count(*)::int FROM ev WHERE ev.actor=u.email) contacts,
-          (SELECT count(*)::int FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.seller_email=u.email AND s.status='confirmed' AND s.sold_at>=${start} AND s.sold_at<${end} AND a.deleted_at IS NULL) "salesConfirmed",
+          (SELECT count(*)::int FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.seller_email=u.email AND ${saleStage}='confirmed' AND s.sold_at>=${start} AND s.sold_at<${end} AND a.deleted_at IS NULL) "salesConfirmed",
           (SELECT count(*)::int FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.seller_email=u.email AND s.status='pending' AND s.sold_at>=${start} AND s.sold_at<${end} AND a.deleted_at IS NULL) "salesPending",
+          (SELECT count(*)::int FROM crm_account_sales s JOIN crm_accounts a ON a.id=s.account_id WHERE s.seller_email=u.email AND ${saleStage}='trial' AND s.sold_at>=${start} AND s.sold_at<${end} AND a.deleted_at IS NULL) "salesTrial",
           (SELECT count(*)::int FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.deleted_at IS NULL AND t.status='completed' AND t.completed_at>=${start} AND t.completed_at<${end}) "tasksDone",
           (SELECT count(*)::int FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.deleted_at IS NULL AND t.status='pending' AND t.due_date<${today}::date) "tasksOverdue"
         FROM users u WHERE u.deactivated_at IS NULL AND u.role='user' AND ${acceptedInvitation('u')} ${sellerFilter} ORDER BY u.display_name,u.email`.execute(db),
@@ -51,7 +55,7 @@ export async function handle(request:Request){
     const s=summary.rows[0]!,statusCounts=new Map(byStatus.rows.map(row=>[row.status,row.count]));
     const out:OutputType={period:{from,to},total:s.total,unverified:s.unverified,doNotContact:s.dnc,withPhone:s.phone,withEmail:s.email,withWebsite:s.web,new7:s.new7,
       byStatus:businessStatuses.map(status=>({status,count:statusCounts.get(status)??0})),byCity:byCity.rows,byType:byType.rows,byResponsible:byResponsible.rows,
-      sales:sales.rows[0]??{pending:0,confirmed:0,rejected:0},contacts:contacts.rows[0]?.count??0,sellers:sellers.rows,createdByDay:created.rows};
+      sales:sales.rows[0]??{pending:0,trial:0,confirmed:0,rejected:0},contacts:contacts.rows[0]?.count??0,sellers:sellers.rows,createdByDay:created.rows};
     return jsonResponse(out);
   }catch(error){
     return errorJson(error);

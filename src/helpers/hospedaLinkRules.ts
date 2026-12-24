@@ -19,13 +19,13 @@ export const hospedaVerticalLabel=({vertical}:{vertical:string}):string=>hospeda
 export type LinkCandidateReason=DuplicateReason|'sold_pending'|'vertical';
 /** Screen text of each candidate reason. */
 export const linkCandidateReasonLabels:Readonly<Record<LinkCandidateReason,string>>={
- name:'Nombre parecido',phone:'Mismo teléfono',whatsapp:'Mismo WhatsApp',email:'Mismo email',instagram:'Mismo Instagram',sold_pending:'Vendido · por confirmar',vertical:'Mismo rubro',
+ name:'Nombre parecido',phone:'Mismo teléfono',whatsapp:'Mismo WhatsApp',email:'Mismo email',instagram:'Mismo Instagram',sold_pending:'Aceptó',vertical:'Mismo rubro',
 };
 /** A suggested business, as stored in `hospeda_links.candidates` (a snapshot). */
 export type LinkCandidate={accountId:string;code:string;name:string;city:string|null;score:number;reasons:LinkCandidateReason[]};
 /** Candidates stored per link (spec: up to 5). */
 export const LINK_CANDIDATE_LIMIT=5;
-/** Bonus of a business in «Vendido · por confirmar»: the seller says she sold it and we wait for Hospeda (I4). */
+/** Bonus of a business in «Aceptó»: the seller says she sold it and we wait for Hospeda (I4). */
 export const SOLD_PENDING_BONUS=15;
 /** Bonus of a business classified in the rubro of the client's vertical. */
 export const VERTICAL_BONUS=10;
@@ -39,7 +39,7 @@ export type CandidateFacts={status:BusinessStatus;rubros:readonly string[]};
 
 /**
  * Merges the hits per business and ranks them: the best match score, +5 per extra distinct reason (max +10), +15 when the business is
- * «Vendido · por confirmar» and +10 when it has the rubro of the vertical. Highest score first (ties by id), at most 5. Hits without
+ * «Aceptó» and +10 when it has the rubro of the vertical. Highest score first (ties by id), at most 5. Hits without
  * facts (a business that vanished) are dropped. Pure.
  */
 export function rankLinkCandidates({hits,facts,vertical}:{hits:readonly CandidateHit[];facts:ReadonlyMap<string,CandidateFacts>;vertical:string}):LinkCandidate[] {
@@ -144,8 +144,8 @@ export type LiveHospedaSignal=
  * projection (`client`) so a stale event recovered by pull never moves a business. `others`: the strongest status of the business's
  * other confirmed links. First PRINCIPAL payment → Cliente. A trial that started (and is still active, unpaid) → En prueba, unless the
  * business is already En prueba or Cliente, or another link is paid. Trial expired without payment, or a converted trial whose PRINCIPAL
- * subscription is now abandoned, cancelled or declined without payment → Interesado + task, only from En prueba or «Vendido · por
- * confirmar» (the sale is rejected) and only when no other link is paid or in trial. A business never goes down from Cliente. Pure.
+ * subscription is now abandoned, cancelled or declined without payment → Interesado + task, only from En prueba or «Aceptó»
+ * (the sale is rejected) and only when no other link is paid or in trial. A business never goes down from Cliente. Pure.
  */
 export function liveTransition({signal,client,accountStatus,others=null}:{signal:LiveHospedaSignal;client:HospedaClientState|null;accountStatus:BusinessStatus;others?:HospedaStatusChange|null}):HospedaStatusChange|null {
  if(!client)return null;

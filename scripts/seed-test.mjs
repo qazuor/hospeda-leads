@@ -66,7 +66,7 @@ await sql.begin(async tx=>{
   // A registered communication explains the sold_pending business; its sale is pending admin confirmation.
   const [activity]=await tx`
     INSERT INTO crm_activities(account_id,type_id,title,occurred_at,how,outcome,actor_email)
-    VALUES(${ids['Kayak Uruguay']},'call','Llamada · Vendido',now(),'call','sold',${SELLER}) RETURNING id
+    VALUES(${ids['Kayak Uruguay']},'call','Llamada · Aceptó',now(),'call','sold',${SELLER}) RETURNING id
   `;
   await tx`INSERT INTO crm_account_sales(account_id,seller_email,previous_status,activity_id) VALUES(${ids['Kayak Uruguay']},${SELLER},'interested',${activity.id})`;
   await tx`UPDATE crm_accounts SET no_answer_streak=2 WHERE id=${ids['Parrilla La Costa']}`;
