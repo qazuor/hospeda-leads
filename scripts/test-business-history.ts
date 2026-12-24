@@ -22,7 +22,7 @@ try{
 
  await post(seller,communicate,{accountId:account,requestKey:randomUUID(),how:'call',outcome:'talked',next:{kind:'preset',choice:'in_1_week'},note:'Atendió el dueño'},'communication');
  await post(seller,notes,{accountId:account,body:'Tiene 6 cabañas',requestKey:randomUUID()},'note');
- await post(seller,changeStatus,{accountId:account,status:'interested',expectedStatus:'contacted',reason:'Pidió precios'},'seller manual');
+ await post(seller,changeStatus,{accountId:account,status:'interested',expectedStatus:'in_conversation',reason:'Pidió precios'},'seller manual');
  const sold=await post<{saleId:string}>(seller,changeStatus,{accountId:account,status:'sold_pending',expectedStatus:'interested'},'sold');
  await post(admin,decide,{action:'reject',saleId:sold.saleId,reason:'Falta el pago',retakeOn:localDay()},'reject');
  await post(admin,changeStatus,{accountId:account,status:'contacted',expectedStatus:'interested',reason:'Corrección del admin'},'admin manual');

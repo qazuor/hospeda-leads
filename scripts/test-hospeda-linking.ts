@@ -288,9 +288,9 @@ try{
  assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',ma).execute()).length,tasksA,'no retake task on A');
  const aJournal=(await sql<{before:string;after:string;origin:string}>`SELECT metadata->'before'->>'status' AS before,metadata->'after'->>'status' AS after,metadata->>'origin' AS origin FROM crm_commercial_journal
   WHERE account_id=${ma} AND metadata->'after' ? 'status' AND action<>'hospeda_link_decided' ORDER BY id DESC LIMIT 2`.execute(db)).rows;
- assert.deepEqual(aJournal.map(r=>[r.before,r.after,r.origin]),[['contacted','not_interested','manual'],['sold_pending','contacted','hospeda']],'never straight from Vendido');
+ assert.deepEqual(aJournal.map(r=>[r.before,r.after,r.origin]),[['contacted','not_interested','manual'],['sold_pending','contacted','hospeda']],'never straight from Aceptó');
 
- // --- Kept sales: a live trial start confirms it; an expiry rejects it even from Vendido; a correction of the seller re-resolves it ---
+ // --- Kept sales: a live trial start confirms it; an expiry rejects it even from Aceptó; a correction of the seller re-resolves it ---
  const k1=await makeAccount({nombre:`Kept 1 ${stamp}`,assignedUserEmail:ana.email,status:'sold_pending'}),sale1=await pendingSale(k1,ana.email);
  const uk1=uid('u-k1');
  await deliver(userEvent(uk1),subscriptionCreated(uk1));
@@ -305,7 +305,7 @@ try{
  await deliver(userEvent(uk2),subscriptionCreated(uk2));
  expectStatus(await confirm(uk2,{business:{kind:'existing',accountId:k2},attribution:'seller'},admin),200,'confirm k2');
  await deliver(trialStarted(uk2,{historical:true}),trialEnded(uk2,'expired'));
- assert.equal((await account(k2)).status,'interested','an expiry moves a Vendido business too');
+ assert.equal((await account(k2)).status,'interested','an expiry moves a Aceptó business too');
  assert.deepEqual([(await sale(sale2.id)).status,(await sale(sale2.id)).rejectReason],['rejected',HOSPEDA_SALE_REJECTED_TRIAL]);
  const k2Task=(await pendingTasks(k2,'trial_ended'))[0];
  assert.deepEqual([k2Task?.assignedUserEmail,k2Task?.createdByEmail],[ana.email,null],'task to the attributed seller, created by the system');
@@ -317,8 +317,8 @@ try{
  const reattributed=expectStatus(await confirm(uk3,{attribution:'seller',sellerEmail:bea.email},admin),200,'correct the seller');
  assert.deepEqual([reattributed.account?.status,reattributed.sale?.outcome,(await sale(sale3.id)).rejectReason],['interested','rejected',HOSPEDA_SALE_REJECTED_OTHER]);
  const anaTitles=(await db.selectFrom('crmNotices').select('title').where('userEmail','=',ana.email).orderBy('id','desc').limit((await noticeCount(ana.email))-anaBefore).execute()).map(n=>n.title);
- assert.ok(anaTitles.some(t=>t.startsWith('Ya no tenés atribuida la venta')),'the previous seller hears she lost it');
- assert.ok(anaTitles.some(t=>t.includes('no se confirmó')),'and that her sale was rejected');
+ assert.ok(anaTitles.some(t=>t.includes('ya no está a tu nombre')),'the previous seller hears she lost it');
+ assert.ok(anaTitles.some(t=>t.includes('no quedó a tu nombre')),'and that her sale was rejected');
 
  // --- No contactar keeps the status change but never gets the task; archived and trashed get nothing, with a note on the event ---
  const dnc=await makeAccount({nombre:`DNC ${stamp}`,assignedUserEmail:ana.email,status:'interested',doNotContact:true});
@@ -385,7 +385,7 @@ try{
  const oldSold=await makeAccount({nombre:`Vieja venta ${stamp}`,assignedUserEmail:ana.email,status:'sold_pending'}),oldSale=await pendingSale(oldSold,ana.email,'contacted'),uo2=uid('u-o2');
  await deliver(userEvent(uo2),...oldExpiredTrial(uo2));
  const oldTasks=(await db.selectFrom('crmTasks').select('id').where('accountId','=',oldSold).execute()).length;
- const oldSoldConfirm=expectStatus(await confirm(uo2,{business:{kind:'existing',accountId:oldSold},attribution:'seller'},admin),200,'confirm an old expiry on Vendido');
+ const oldSoldConfirm=expectStatus(await confirm(uo2,{business:{kind:'existing',accountId:oldSold},attribution:'seller'},admin),200,'confirm an old expiry on Aceptó');
  assert.deepEqual([oldSoldConfirm.sale?.outcome,(await sale(oldSale.id)).rejectReason,oldSoldConfirm.account?.status],['rejected',HOSPEDA_SALE_REJECTED_TRIAL,'contacted'],'the sale does not stay pending');
  assert.equal((await db.selectFrom('crmTasks').select('id').where('accountId','=',oldSold).where('kind','in',['retake','trial_ended']).where('status','=','pending').execute()).length,0,'no retake and no trial_ended task');
  assert.ok((await db.selectFrom('crmTasks').select('id').where('accountId','=',oldSold).execute()).length<=oldTasks,'no task created');
@@ -402,7 +402,7 @@ try{
  const sellersOnly=expectStatus(await call<DetailOutput&ApiError>(detailGET,{user:admin,path:`/_api/admin/hospeda/links/${(await link(ua)).id}`}),200,'detail sellers');
  assert.ok(!sellersOnly.sellers.some(s=>s.email===admin.email)&&sellersOnly.sellers.every(s=>s.role==='user'),'the picker lists only sellers');
 
- // --- «En prueba» by hand: never a seller; an admin yes (not from Vendido) ---
+ // --- «En prueba» by hand: never a seller; an admin yes (not from Aceptó) ---
  const own=await makeAccount({assignedUserEmail:ana.email,status:'interested'});
  const setStatus=(user:TestUser,accountId:string,from:string,to:string)=>call<ApiError>(changeStatus,{user,path:'/_api/business/status',body:{accountId,expectedStatus:from,status:to}});
  expectStatus(await setStatus(ana,own,'interested','trial'),403,'a seller cannot set En prueba');
@@ -410,7 +410,7 @@ try{
  assert.equal((await account(own)).status,'trial');
  expectStatus(await setStatus(admin,own,'trial','contacted'),200,'and take it out');
  const sold=await makeAccount({assignedUserEmail:ana.email,status:'sold_pending'});
- expectStatus(await setStatus(admin,sold,'sold_pending','trial'),403,'not from Vendido · por confirmar');
+ expectStatus(await setStatus(admin,sold,'sold_pending','trial'),403,'not from Aceptó');
 
  console.log('hospeda linking tests passed');
 }finally{
