@@ -1,3 +1,11 @@
+## Diálogo de contacto: modelos primero — 24/12/2026
+
+Rama `feat/contact-dialog-templates-first`, PR a `staging`. Los vendedores no veían los mensajes modelo: «Escribir un mensaje nuevo» quedaba antes de la lista. Sin cambios de servidor ni de datos.
+
+- `ContactTemplateList.tsx`: el primer modelo se destaca como «Sugerido para este negocio» (`suggestedTemplateId`: el primero de la lista, salvo que sea de otro propósito) y los demás van debajo en filas compactas. El buscador aparece desde 7 modelos.
+- «Escribir desde cero» pasa al pie, siempre visible. «Otra redacción» pasa al borrador y solo aparece si el modelo tiene frases con alternativas; arma un borrador nuevo, igual que cambiar de modelo.
+- Validación local: typecheck, build, Vitest puntual y `message-template-policy.e2e.ts` a 1280 y 390 px. Suite completa: en CI.
+
 ## Estados Contactado, En conversación y Aceptó — 24/12/2026
 
 - Migración 090: estado `in_conversation`, conversión de datos y trigger que pasa Nuevo a Contactado con un envío confirmado.

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {templateCompatibility,businessComposerTemplates,composerDraftPurpose,composerScopeLine} from './messageTemplatePolicy';
+import {templateCompatibility,businessComposerTemplates,composerDraftPurpose,composerScopeLine,suggestedTemplateId} from './messageTemplatePolicy';
 
 describe('template vertical compatibility',()=>{
   const template={channel:'email',vertical:'Alojamiento'};
@@ -45,4 +45,15 @@ describe('composer scope line (smoke 2)',()=>{
     expect(composerScopeLine({verticals:[],excluded:0})).toBe('El negocio no tiene vertical: se muestran los modelos de todas las verticales que corresponden a su estado.');
     expect(composerScopeLine({verticals:['Alojamiento'],excluded:3})).not.toMatch(/Perfil/);
   });
+});
+
+describe('suggestedTemplateId',()=>{
+ it('highlights the first template when it fits the purpose or has none',()=>{
+  expect(suggestedTemplateId({templates:[{id:'1',purpose:'resume'},{id:'2'}],purpose:'resume'})).toBe('1');
+  expect(suggestedTemplateId({templates:[{id:'2',purpose:null}],purpose:'resume'})).toBe('2');
+ });
+ it('highlights nothing when the first one is for another purpose or the list is empty',()=>{
+  expect(suggestedTemplateId({templates:[{id:'1',purpose:'first_contact'}],purpose:'resume'})).toBeNull();
+  expect(suggestedTemplateId({templates:[],purpose:'resume'})).toBeNull();
+ });
 });

@@ -466,7 +466,7 @@ Las conversaciones con tus negocios y cómo responder desde el CRM.
 **Cuándo usarlo:** Cuando querés escribirle a un negocio por WhatsApp, email o Instagram.
 
 1. En la ficha tocá el canal: «WhatsApp», «Email» o «Instagram». También podés responder desde la «Bandeja».
-2. Elegí un modelo de mensaje o escribí el tuyo. Revisá el texto antes de mandarlo.
+2. Usá el mensaje sugerido, elegí otro de la lista o tocá «Escribir desde cero». Revisá el texto antes de mandarlo. Si el modelo tiene frases alternativas, «Otra redacción» te arma otra versión.
 3. Si querés sumar material, agregalo desde el mensaje: cada material lleva su propio enlace.
 4. En WhatsApp e Instagram, el CRM abre la conversación con el texto listo y vos lo enviás. En email, el CRM lo manda.
 
