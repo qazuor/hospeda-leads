@@ -1,9 +1,9 @@
 ## Estados Contactado, En conversación y Aceptó — 24/12/2026
 
-- Rama `feat/business-status-path`. Migración 090: estado `in_conversation`, conversión de datos y trigger que pasa Nuevo a Contactado con un envío confirmado.
+- Migración 090: estado `in_conversation`, conversión de datos y trigger que pasa Nuevo a Contactado con un envío confirmado.
 - «Vendido» pasa a «Aceptó»; las estadísticas cuentan como venta solo lo que llegó a Cliente (`saleStage.ts`).
 - Reglas y motivos en `decisiones.md`. Test nuevo de la migración: `npm run test:business-status-path-migration` (dentro de `test:spec111`).
-- Pendiente: promover a `main` cuando el propietario lo pida, junto con #474.
+- En producción desde el 24/12/2026 (#475 y #474, promovidos en #476). La migración 090 convirtió 12 negocios: 6 Contactado pasaron a En conversación y 6 Nuevo a Contactado.
 
 ## Redistribución: los nuevos ya contactados no se mueven — 23/12/2026
 
