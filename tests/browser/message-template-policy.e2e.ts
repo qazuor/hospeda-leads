@@ -51,7 +51,9 @@ test('the record WhatsApp offers the models of the business vertical and the gen
  const models=[
   {id:'1',name:'Institucional por WhatsApp',channel:'whatsapp',vertical:'Gastronomía',commercialProfile:null,subject:null,body:'<p>Hola {{name}}</p>'},
   {id:'2',name:'Modelo general',channel:'whatsapp',vertical:null,commercialProfile:null,subject:null,body:'<p>Hola</p>'},
-  {id:'3',name:'Modelo de otra vertical',channel:'whatsapp',vertical:'Alojamiento',commercialProfile:null,subject:null,body:'<p>Hola</p>'}
+  {id:'3',name:'Modelo de otra vertical',channel:'whatsapp',vertical:'Alojamiento',commercialProfile:null,subject:null,body:'<p>Hola</p>'},
+  // The search only shows for long lists.
+  ...Array.from({length:6},(_,i)=>({id:String(10+i),name:`Extra ${i+1}`,channel:'whatsapp',vertical:null,commercialProfile:null,subject:null,body:'<p>Hola, te escribo de Hospeda</p>'}))
  ];
  const writes:any[]=[];
  await page.route('**/_api/**',async route=>{
@@ -73,6 +75,15 @@ test('the record WhatsApp offers the models of the business vertical and the gen
  const dialog=page.getByRole('dialog');
  await expect(dialog.getByRole('button',{name:/Institucional por WhatsApp/})).toBeEnabled();
  await expect(dialog.getByRole('button',{name:/Modelo general/})).toBeVisible();
+ // The suggested template and the free message are both in view on opening, without scrolling.
+ await expect(dialog.getByRole('button',{name:/Sugerido para este negocio.*Institucional por WhatsApp/})).toBeInViewport({ratio:1});
+ await expect(dialog.getByRole('button',{name:'Escribir desde cero'})).toBeInViewport({ratio:1});
+ await page.screenshot({path:'test-results/contact-dialog-1280.png',animations:'disabled'});
+ await page.setViewportSize({width:390,height:844});
+ await expect(dialog.getByRole('button',{name:/Sugerido para este negocio.*Institucional por WhatsApp/})).toBeInViewport({ratio:1});
+ await expect(dialog.getByRole('button',{name:'Escribir desde cero'})).toBeInViewport({ratio:1});
+ await page.screenshot({path:'test-results/contact-dialog-390.png',animations:'disabled'});
+ await page.setViewportSize({width:1280,height:900});
  await expect(dialog.getByRole('button',{name:/Modelo de otra vertical/})).toHaveCount(0);
  await dialog.getByLabel('Buscar mensaje modelo').fill('gastronomia');await expect(dialog.getByRole('button',{name:/Institucional por WhatsApp/})).toBeVisible();await expect(dialog.getByRole('button',{name:/Modelo general/})).toHaveCount(0);await dialog.getByLabel('Buscar mensaje modelo').fill('');
  await dialog.getByRole('button',{name:/Institucional por WhatsApp/}).click();

@@ -33,6 +33,15 @@ export function businessComposerTemplates<T extends {channel:string;vertical?:st
 }
 
 /**
+ * The template to highlight as «Sugerido»: the first of an already ordered list ({@link businessComposerTemplates}), unless it was written
+ * for a purpose other than the one the business status asks for. Null means no highlight.
+ */
+export function suggestedTemplateId({templates,purpose}:{templates:readonly {id:string;purpose?:string|null}[];purpose:string|null}):string|null{
+ const first=templates[0];
+ return first&&(!first.purpose||!purpose||first.purpose===purpose)?String(first.id):null;
+}
+
+/**
  * The scope line of the business composer (smoke 2): what the list is filtered by (the business's verticals and its status) and how many
  * templates of the channel are left out. The commercial profile does not filter it, so it is not mentioned.
  */

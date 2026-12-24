@@ -81,4 +81,29 @@ describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
   expect(await screen.findByRole('heading',{name:'Revisá el contenido final'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Anotar cómo salió'})).toBeNull();
  });
+ it('keeps «Escribir desde cero» in the footer, away from the templates, and it prepares a free draft',async()=>{
+  vi.mocked(postCommunication).mockReturnValue(new Promise(()=>{}));
+  show({initialContactId:'21'});
+  const free=await screen.findByRole('button',{name:'Escribir desde cero'});
+  await waitFor(()=>expect((free as HTMLButtonElement).disabled).toBe(false));
+  const template=screen.getByRole('button',{name:/Sugerido para este negocio.*Presentación/});
+  expect(template.compareDocumentPosition(free)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(free.parentElement?.closest('[class*="footer"]')).toBeTruthy();
+  fireEvent.click(free);
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[0]?.[0]).toMatchObject({action:'prepare_general',templateId:null,variation:0}));
+ });
+ it('offers «Otra redacción» on a draft whose template has alternatives, asking for the next one',async()=>{
+  const draft=(snapshot:Record<string,unknown>)=>({id:'m'+String(snapshot.variation),accountId:'5',leadId:null,contactId:'21',channel:'whatsapp',recipient:'+5493442000002',recipientName:'Ana',subject:'',body:'Hola Ana',htmlBody:null,textBody:'Hola Ana',templateSnapshot:snapshot,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:0,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date(),updatedAt:new Date()}) as never;
+  const phrase=(texts:string[])=>({body:'{{cierre}}',subject:null,context:{__seed:'s'},variantPicks:{cierre:'0'},variables:[{key:'cierre',label:'Cierre',description:'',source:{kind:'text',key:''},active:true,alternatives:texts.map((text,i)=>({id:String(i),text,conditions:{}}))}]});
+  vi.mocked(postCommunication).mockResolvedValueOnce(draft({id:'1',name:'Presentación',version:'v1234567890',variation:0,...phrase(['Saludos','Abrazo'])})).mockResolvedValueOnce(draft({id:'1',name:'Presentación',version:'v1234567890',variation:1,...phrase(['Saludos'])}));
+  show({initialContactId:'21'});
+  const template=await screen.findByRole('button',{name:/Presentación/});
+  expect(screen.queryByRole('button',{name:'Otra redacción'})).toBeNull();
+  await waitFor(()=>expect((template as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(template);
+  fireEvent.click(await screen.findByRole('button',{name:'Otra redacción'}));
+  await waitFor(()=>expect(vi.mocked(postCommunication).mock.calls[1]?.[0]).toMatchObject({action:'prepare_general',templateId:'1',variation:1}));
+  // Nothing left to vary: the button goes away.
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Otra redacción'})).toBeNull());
+ });
 });

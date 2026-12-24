@@ -49,7 +49,7 @@ describe('ContactTemplateDialog with «Enviar material» (owner review of spec 9
  it('keeps the template list first when there is no material',async()=>{
   setup();
   expect(await screen.findByRole('heading',{name:'Elegí un mensaje modelo'})).toBeTruthy();
-  await waitFor(()=>expect((screen.getByRole('button',{name:'Escribir un mensaje nuevo'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Escribir desde cero'}) as HTMLButtonElement).disabled).toBe(false));
   expect(vi.mocked(postCommunication)).not.toHaveBeenCalled();
  });
 });
