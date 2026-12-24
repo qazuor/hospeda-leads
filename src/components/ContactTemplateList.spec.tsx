@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {MantineProvider} from '@mantine/core';
@@ -5,7 +6,9 @@ import {ContactTemplateList,TEMPLATE_SEARCH_MIN,type ContactTemplateOption} from
 
 const option=(n:number,over:Partial<ContactTemplateOption>={}):ContactTemplateOption=>({id:String(n),name:`Modelo ${n}`,vertical:null,commercialProfile:null,subject:null,text:`Texto ${n}`,searchText:`Modelo ${n} Texto ${n}`,...over});
 const many=(count:number)=>Array.from({length:count},(_,i)=>option(i+1));
-const show=(props:Partial<Parameters<typeof ContactTemplateList>[0]>={})=>{const onPick=vi.fn();render(<MantineProvider><ContactTemplateList options={many(3)} suggestedId="1" scopeLine="alcance" disabledReason="" busy={false} onPick={onPick} {...props}/></MantineProvider>);return onPick;};
+type Props=Parameters<typeof ContactTemplateList>[0];
+const Harness=(props:Omit<Props,'search'|'onSearch'>)=>{const [search,setSearch]=useState('');return <ContactTemplateList {...props} search={search} onSearch={setSearch}/>;};
+const show=(props:Partial<Props>={})=>{const onPick=vi.fn();render(<MantineProvider><Harness options={many(3)} suggestedId="1" scopeLine="alcance" disabledReason="" busy={false} onPick={onPick} {...props}/></MantineProvider>);return onPick;};
 const names=()=>screen.getAllByRole('button').map(b=>b.querySelector('strong')?.textContent);
 
 describe('ContactTemplateList',()=>{

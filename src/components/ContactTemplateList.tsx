@@ -1,4 +1,3 @@
-import {useState} from 'react';
 import {UnstyledButton} from '@mantine/core';
 import {ArrowRight,Search,Sparkles} from 'lucide-react';
 import {Input} from './Input';
@@ -15,8 +14,7 @@ export type ContactTemplateOption={id:string;name:string;vertical:string|null;co
  * The template step of the contact dialog: the suggested template first with a readable preview, then the others as compact rows. Each
  * item is one button that prepares the draft. The free message is not here: it lives in the dialog footer, as the secondary way in.
  */
-export function ContactTemplateList({options,suggestedId,scopeLine,disabledReason,busy,onPick}:{options:readonly ContactTemplateOption[];/** Null shows a plain list (nothing fits the business status). */suggestedId:string|null;scopeLine:string;/** Empty = the templates can be used. */disabledReason:string;busy:boolean;onPick:(id:string)=>void}){
- const [search,setSearch]=useState('');
+export function ContactTemplateList({options,search,onSearch,suggestedId,scopeLine,disabledReason,busy,onPick}:{options:readonly ContactTemplateOption[];/** Kept by the dialog, so it survives going back from a draft. */search:string;onSearch:(value:string)=>void;/** Null shows a plain list (nothing fits the business status). */suggestedId:string|null;scopeLine:string;/** Empty = the templates can be used. */disabledReason:string;busy:boolean;onPick:(id:string)=>void}){
  const searchable=options.length>=TEMPLATE_SEARCH_MIN,query=searchable?normalizeSearchText(search):'';
  const visible=options.filter(o=>normalizeSearchText(o.searchText).includes(query));
  const suggested=query?undefined:visible.find(o=>o.id===suggestedId),others=visible.filter(o=>o!==suggested);
@@ -35,7 +33,7 @@ export function ContactTemplateList({options,suggestedId,scopeLine,disabledReaso
   {options.length>0&&<p className={styles.recipientHelp}>Tocá uno para revisarlo y editarlo. No se manda nada todavía.</p>}
   <div className={styles.list} aria-busy={busy}>
    {suggested&&card(suggested,true)}
-   {searchable&&<label className={styles.search}><Search size={16} aria-hidden="true"/><Input aria-label="Buscar mensaje modelo" placeholder="Buscar por nombre, perfil o contenido…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
+   {searchable&&<label className={styles.search}><Search size={16} aria-hidden="true"/><Input aria-label="Buscar mensaje modelo" placeholder="Buscar por nombre, perfil o contenido…" value={search} onChange={e=>onSearch(e.target.value)}/></label>}
    {suggested&&others.length>0&&<h4 className={styles.othersHeading}>Otros mensajes ({others.length})</h4>}
    {others.map(o=>card(o,false))}
   </div>

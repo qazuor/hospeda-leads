@@ -94,7 +94,8 @@ describe('ContactTemplateDialog · business contact (spec 96 D5)',()=>{
  });
  it('offers «Otra redacción» on a draft whose template has alternatives, asking for the next one',async()=>{
   const draft=(snapshot:Record<string,unknown>)=>({id:'m'+String(snapshot.variation),accountId:'5',leadId:null,contactId:'21',channel:'whatsapp',recipient:'+5493442000002',recipientName:'Ana',subject:'',body:'Hola Ana',htmlBody:null,textBody:'Hola Ana',templateSnapshot:snapshot,ownerEmail:'seller@example.com',activityId:null,outboxId:null,taskId:null,status:'draft',revision:0,lastInteractionAt:null,lastActorEmail:null,createdAt:new Date(),updatedAt:new Date()}) as never;
-  vi.mocked(postCommunication).mockResolvedValueOnce(draft({id:'1',name:'Presentación',version:'v1234567890',variation:0,variantPicks:{saludo:'a'}})).mockResolvedValueOnce(draft({id:'1',name:'Presentación',version:'v1234567890',variation:1,variantPicks:{}}));
+  const phrase=(texts:string[])=>({body:'{{cierre}}',subject:null,context:{__seed:'s'},variantPicks:{cierre:'0'},variables:[{key:'cierre',label:'Cierre',description:'',source:{kind:'text',key:''},active:true,alternatives:texts.map((text,i)=>({id:String(i),text,conditions:{}}))}]});
+  vi.mocked(postCommunication).mockResolvedValueOnce(draft({id:'1',name:'Presentación',version:'v1234567890',variation:0,...phrase(['Saludos','Abrazo'])})).mockResolvedValueOnce(draft({id:'1',name:'Presentación',version:'v1234567890',variation:1,...phrase(['Saludos'])}));
   show({initialContactId:'21'});
   const template=await screen.findByRole('button',{name:/Presentación/});
   expect(screen.queryByRole('button',{name:'Otra redacción'})).toBeNull();
