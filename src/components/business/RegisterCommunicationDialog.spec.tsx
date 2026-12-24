@@ -83,11 +83,11 @@ describe('RegisterCommunicationDialog', () => {
     expect(onReload).toHaveBeenCalled();
   });
 
-  it('explains Vendido (pending admin) and only offers no answer / talked while sold_pending', () => {
+  it('explains Aceptó (pending admin) and only offers no answer / talked while sold_pending', () => {
     show();
     fireEvent.click(screen.getByRole('button', { name: 'En persona' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Vendido' }));
-    expect(screen.getAllByText(/admin/i).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Aceptó' }));
+    expect(screen.getAllByText(/Falta que empiece en Hospeda/).length).toBeGreaterThan(0);
     cleanup();
     show({ target: { ...target, status: 'sold_pending' } });
     expect(screen.queryByRole('button', { name: 'Le interesa' })).toBeNull();

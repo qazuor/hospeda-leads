@@ -24,7 +24,7 @@ export type NextStep={kind:'preset';choice:NextChoice}|{kind:'date';date:string}
 /** Step 3 of one outcome: the question, the presets in screen order, whether «Elegir…» and «Nunca» are offered, and the default. */
 export type NextStepOptions={question:string|null;presets:readonly NextChoice[];pick:boolean;never:boolean;defaultNext:NextStep};
 
-/** Step 3 per «¿Qué pasó?» answer (table of §Registrar comunicación; ★ is `defaultNext`). Vendido has no options. */
+/** Step 3 per «¿Qué pasó?» answer (table of §Registrar comunicación; ★ is `defaultNext`). Aceptó has no options. */
 export const nextStepOptions:Readonly<Record<CommunicationOutcome,NextStepOptions>>={
  no_answer:{question:'¿Cuándo volvés a intentar?',presets:['later_today','tomorrow','in_2_days'],pick:true,never:false,defaultNext:{kind:'preset',choice:'tomorrow'}},
  talked:{question:'¿Cuándo lo volvés a contactar?',presets:['in_3_days','in_1_week','in_2_weeks'],pick:true,never:false,defaultNext:{kind:'preset',choice:'in_1_week'}},
@@ -33,9 +33,9 @@ export const nextStepOptions:Readonly<Record<CommunicationOutcome,NextStepOption
  sold:{question:null,presets:[],pick:false,never:false,defaultNext:{kind:'none'}},
 };
 
-/** Title of the task the seller gets when the admin rejects a sale (owner decision N6). */
-export const SALE_REJECTED_RETAKE_TITLE='Retomar: el admin rechazó la venta';
-/** Days after «Vendido» for the automatic «Preguntarle cómo le va» task. */
+/** Title of the task the seller gets when the admin rejects an acceptance (owner decision N6). */
+export const SALE_REJECTED_RETAKE_TITLE='Retomar: el admin indicó que no aceptó';
+/** Days after «Aceptó» for the automatic «Preguntarle cómo le va» task. */
 export const SOLD_FOLLOWUP_DAYS=7;
 /** Result written on the automatic tasks closed by a new communication. */
 export const RESOLVED_ON_REGISTER='Resuelta al registrar la comunicación';
@@ -90,12 +90,12 @@ const isDay=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&new Date(`${value
 
 /**
  * Resolves the step-3 answer of an outcome to a due date: presets must be offered for that outcome, «Nunca» only with No le interesa,
- * no answer (`none`) only with Vendido (whose follow-up is always +7 days), and a picked date cannot be before `today`.
+ * no answer (`none`) only with Aceptó (whose follow-up is always +7 days), and a picked date cannot be before `today`.
  */
 export function resolveNextStep({outcome,next,today}:{outcome:CommunicationOutcome;next:NextStep;today:string}):{ok:true;dueDate:string|null}|{ok:false;error:NextStepError} {
  const options=nextStepOptions[outcome];
  const invalid=(message:string)=>({ok:false as const,error:{code:'INVALID_NEXT' as const,message}});
- if(outcome==='sold')return next.kind==='none'?{ok:true,dueDate:addDays(today,SOLD_FOLLOWUP_DAYS)}:invalid('Vendido no lleva fecha: la tarea de seguimiento se agenda sola.');
+ if(outcome==='sold')return next.kind==='none'?{ok:true,dueDate:addDays(today,SOLD_FOLLOWUP_DAYS)}:invalid('Aceptó no lleva fecha: la tarea de seguimiento se agenda sola.');
  switch(next.kind){
   case 'preset':return options.presets.includes(next.choice)?{ok:true,dueDate:dueDateForChoice({choice:next.choice,today})}:invalid('Esa opción no corresponde a lo que pasó.');
   case 'date':
@@ -129,7 +129,7 @@ export function planCommunication({status,outcome,how,next,verified,noAnswerStre
  return {ok:true,plan:{
   previousStatus:status,status:transition.status,statusChanged:transition.changed,
   verify:!verified&&outcomeVerifies({outcome}),noAnswerStreak:nextNoAnswerStreak({streak:noAnswerStreak,outcome}),
-  // Owner decision N6: «Vendido» keeps the pending tasks while the sale waits for the admin; confirming it cancels them (`decideSale`).
+  // Owner decision N6: «Aceptó» keeps the pending tasks while the sale waits for the admin; confirming it cancels them (`decideSale`).
   task,createSale:outcome==='sold',closeKinds:outcome==='sold'?[]:['next_contact','retake','trial_ended'],
  }};
 }
@@ -147,9 +147,9 @@ export function communicationSummary({plan}:{plan:CommunicationPlan}):string {
  return plan.task?`${head} y te agendamos “${plan.task.title}” para el ${formatTaskDay({day:plan.task.dueDate})}.`:`${head}.`;
 }
 
-/** Info shown in step 3 for Vendido. The follow-up task is told once, by the live summary below (smoke 2: it was repeated). */
+/** Info shown in step 3 for Aceptó. The follow-up task is told once, by the live summary below (smoke 2: it was repeated). */
 export function soldInfo():string {
- return 'Queda como Cliente cuando un admin lo confirme.';
+ return 'Falta que empiece en Hospeda. La venta cuenta cuando se suscriba y pague.';
 }
 
 /** What the admin's sale rejection does with the seller's next step (`decideSale`): an existing «Volver a contactar» moves, else a new task. */

@@ -9,7 +9,7 @@ describe('contact purposes',()=>{
   expect(contactPurposeLabel('verification')).toBe('Verificar el negocio');expect(contactPurposeLabel('nope')).toBeNull();
  });
  it('spec 111: resumes after a contact and keeps the relationship once sold',()=>{
-  for(const status of ['contacted','interested','not_interested'])expect(defaultContactPurpose(status)).toBe('resume');
+  for(const status of ['contacted','in_conversation','interested','not_interested'])expect(defaultContactPurpose(status)).toBe('resume');
   for(const status of ['sold_pending','client'])expect(defaultContactPurpose(status)).toBe('relationship');
  });
  it('asks for the clarification of "Otro" and the client confirmation of "Acompañamiento"',()=>{

@@ -36,8 +36,8 @@ export function retakeValue({ choice, date }: { choice: RetakeChoice; date: stri
 
 /**
  * Status chip that opens the manual change (spec 111 §Ficha, tablero 6 A/B, M6). Desktop: a menu under the chip; phone: a bottom sheet.
- * «No le interesa» asks «¿Lo retomamos más adelante?» and an optional reason; «Vendido» asks for confirmation (it creates the pending sale).
- * Sellers see the options disabled with «Solo un admin puede cambiarlo» while the business is Vendido · por confirmar or Cliente.
+ * «No le interesa» asks «¿Lo retomamos más adelante?» and an optional reason; «Aceptó» asks for confirmation (it creates the pending sale).
+ * Sellers see the options disabled with «Solo un admin puede cambiarlo» while the business is Aceptó or Cliente.
  */
 export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md', users = [], responsibleEmail = null }: { target: StatusTarget; admin: boolean; readOnly?: boolean; size?: 'md' | 'sm'; /** Admin: active users for «Registrar la venta» (sellers, plus the responsible when it is an admin: a handed-over business). */users?: readonly SaleUser[]; responsibleEmail?: string | null }) {
   const queryClient = useQueryClient();
@@ -59,7 +59,7 @@ export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md
   });
   const choose = (status: BusinessStatus) => {
     setSheet(false);
-    // M-B: leaving Vendido · por confirmar for anything but Cliente rejects the sale, with the same dialog as «Para revisar».
+    // M-B: leaving Aceptó for anything but Cliente rejects the sale, with the same dialog as «Para revisar».
     if (target.status === 'sold_pending' && status !== 'client') { mutation.reset(); setRejectTo(status); return; }
     if (status === 'not_interested' || status === 'sold_pending' || status === 'client') { mutation.reset(); setPending(status); return; }
     mutation.mutate({ status });
@@ -91,19 +91,19 @@ export function BusinessStatusMenu({ target, admin, readOnly = false, size = 'md
     {pending === 'not_interested' && <NotInterestedDialog target={target} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
     {rejectTo && <RejectSaleDialog target={target} to={rejectTo} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setRejectTo(null)} onSave={input => mutation.mutate(input)}/>}
     {pending === 'client' && <ClientDialog target={target} sellers={users.filter(u => u.role === 'user' || u.email === responsibleEmail)} responsibleEmail={responsibleEmail} saving={mutation.isPending} error={mutation.error?.message ?? null} onClose={() => setPending(null)} onSave={input => mutation.mutate(input)}/>}
-    {pending === 'sold_pending' && <CrmDialog opened busy={mutation.isPending} onClose={() => setPending(null)} title="Marcar como vendido" description={`${target.name} ${target.code}`}>
-      <p>Queda como Cliente cuando un admin lo confirme. Te creamos la tarea “Preguntarle cómo le va” para dentro de una semana.</p>
+    {pending === 'sold_pending' && <CrmDialog opened busy={mutation.isPending} onClose={() => setPending(null)} title="Marcar que aceptó" description={`${target.name} ${target.code}`}>
+      <p>Dijo que sí, falta que empiece en Hospeda. La venta cuenta cuando se suscriba y pague. Te creamos la tarea “Preguntarle cómo le va” para dentro de una semana.</p>
       {mutation.error && <p role="alert" className={styles.errorText}>{mutation.error.message}</p>}
       <div className={styles.dialogFoot}>
         <Button variant="outline" onClick={() => setPending(null)} disabled={mutation.isPending} disabledReason="Estamos guardando el estado.">Cancelar</Button>
-        <Button onClick={() => mutation.mutate({ status: 'sold_pending' })} disabled={mutation.isPending} disabledReason="Estamos guardando el estado.">{mutation.isPending ? 'Guardando…' : mutation.error ? 'Reintentar' : 'Marcar como vendido'}</Button>
+        <Button onClick={() => mutation.mutate({ status: 'sold_pending' })} disabled={mutation.isPending} disabledReason="Estamos guardando el estado.">{mutation.isPending ? 'Guardando…' : mutation.error ? 'Reintentar' : 'Marcar que aceptó'}</Button>
       </div>
     </CrmDialog>}
   </>;
 }
 
 /**
- * M-B: the admin leaves Vendido · por confirmar for a status other than Cliente. It is a rejection, as in «Para revisar»: required reason and
+ * M-B: the admin leaves Aceptó for a status other than Cliente. It is a rejection, as in «Para revisar»: required reason and
  * «¿Cuándo retomar?» (next business day by default); the seller gets the «Retomar» step and a notice.
  */
 function RejectSaleDialog({ target, to, saving, error, onClose, onSave }: { target: StatusTarget; to: BusinessStatus; saving: boolean; error: string | null; onClose: () => void; onSave: (input: { status: BusinessStatus; reason: string; retakeOn: string }) => void }) {
@@ -111,16 +111,16 @@ function RejectSaleDialog({ target, to, saving, error, onClose, onSave }: { targ
   const [reason, setReason] = React.useState('');
   const [retakeOn, setRetakeOn] = React.useState(() => nextBusinessDay({ today }));
   const blocked = reasonBlocked({ text: reason, min: 3 }) || retakeBlocked({ retakeOn, today });
-  return <CrmDialog opened busy={saving} onClose={onClose} title="Rechazar venta" description={`${target.name} ${target.code} · Vuelve a ${businessStatusLabels[to]}`}>
+  return <CrmDialog opened busy={saving} onClose={onClose} title="No aceptó" description={`${target.name} ${target.code} · Vuelve a ${businessStatusLabels[to]}`}>
     <form className={styles.register} onSubmit={event => { event.preventDefault(); if (!blocked) onSave({ status: to, reason: reason.trim(), retakeOn }); }}>
-      <label className={styles.field}>Motivo del rechazo<Input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} disabled={saving} required/></label>
+      <label className={styles.field}>Motivo<Input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} disabled={saving} required/></label>
       <label className={styles.field}>¿Cuándo retomar?<CrmDateInput value={retakeOn} min={today} onValueChange={setRetakeOn} disabled={saving} required/></label>
       <p className={styles.muted}>{SALE_REJECTED_RETAKE_HINT}</p>
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       {blocked && !saving && <p className={styles.muted}>{blocked}</p>}
       <div className={styles.dialogFoot}>
         <Button variant="outline" onClick={onClose} disabled={saving} disabledReason="Estamos guardando el estado.">Cancelar</Button>
-        <Button type="submit" disabled={saving || !!blocked} disabledReason={saving ? 'Estamos guardando el estado.' : blocked}>{saving ? 'Guardando…' : error ? 'Reintentar' : 'Rechazar venta'}</Button>
+        <Button type="submit" disabled={saving || !!blocked} disabledReason={saving ? 'Estamos guardando el estado.' : blocked}>{saving ? 'Guardando…' : error ? 'Reintentar' : 'Indicar que no aceptó'}</Button>
       </div>
     </form>
   </CrmDialog>;
@@ -134,12 +134,12 @@ export const defaultSaleSeller = ({ sellers, responsibleEmail }: { sellers: read
 
 /**
  * Owner decision N7: the admin confirms «Cliente». «Registrar la venta» is optional and unchecked (the sale may not come from a seller);
- * checked, it asks for the seller and creates a sale already confirmed. Leaving Vendido · por confirmar confirms the pending sale instead.
+ * checked, it asks for the seller and creates a sale already confirmed. Leaving Aceptó confirms the pending sale instead.
  */
 function ClientDialog({ target, sellers, responsibleEmail, saving, error, onClose, onSave }: { target: StatusTarget; sellers: readonly SaleUser[]; responsibleEmail: string | null; saving: boolean; error: string | null; onClose: () => void; onSave: (input: { status: 'client'; sale?: { sellerEmail: string } }) => void }) {
   const [record, setRecord] = React.useState(false);
   const [seller, setSeller] = React.useState(() => defaultSaleSeller({ sellers, responsibleEmail }));
-  // A sale is recorded only from a status that can start one (not Vendido · por confirmar, nor En prueba: Hospeda attributes it).
+  // A sale is recorded only from a status that can start one (not Aceptó, nor En prueba: Hospeda attributes it).
   const canRecord = isSalePreviousStatus(target.status);
   const missing = record && !seller;
   return <CrmDialog opened busy={saving} onClose={onClose} title="Marcar como Cliente" description={`${target.name} ${target.code}`}>
@@ -151,7 +151,7 @@ function ClientDialog({ target, sellers, responsibleEmail, saving, error, onClos
           <option value="">Elegí una vendedora</option>
           {sellers.map(s => <option key={s.email} value={s.email}>{s.displayName}</option>)}
         </select></label>}
-      </> : <p>{target.status === 'sold_pending' ? 'Se confirma la venta que está por confirmar.' : 'Pasa a Cliente sin registrar venta: la venta se atribuye al vincularlo con Hospeda.'}</p>}
+      </> : <p>{target.status === 'sold_pending' ? 'Se confirma la venta: ya se suscribió y pagó.' : 'Pasa a Cliente sin registrar venta: la venta se atribuye al vincularlo con Hospeda.'}</p>}
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       <div className={styles.dialogFoot}>
         <Button variant="outline" onClick={onClose} disabled={saving} disabledReason="Estamos guardando el estado.">Cancelar</Button>

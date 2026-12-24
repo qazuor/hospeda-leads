@@ -6,7 +6,7 @@ import type {CrmNoticeKind} from './schema';
  */
 
 /** Chips of «Mis negocios» (URL `chip=`). */
-export const myBusinessChips=['all','replied','today','never','contacted','interested','retake','clients','not_interested','unverified'] as const;
+export const myBusinessChips=['all','replied','today','never','contacted','in_conversation','interested','retake','clients','not_interested','unverified'] as const;
 /** «Ordenar por» options of «Mis negocios». */
 export const myBusinessSorts=['urgent','last_contact_asc','last_contact_desc','next_task','name','recent'] as const;
 /** Rubros of the basic mode (`crm_account_classifications.tipo`). */

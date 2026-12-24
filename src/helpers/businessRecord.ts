@@ -186,14 +186,14 @@ export const communicationLabel=({how,outcome}:{how:CommunicationHow;outcome:key
 /** One option of the manual status menu. */
 export type StatusMenuOption={status:BusinessStatus;disabled:boolean};
 /**
- * Options of the manual status menu (tablero 6 A, M6). Sellers: Nuevo, Contactado, Interesado, Vendido, No le interesa, all disabled while
+ * Options of the manual status menu (tablero 6 A, M6). Sellers: Nuevo, Contactado, En conversación, Interesado, Aceptó, No le interesa, all disabled while
  * the business is sold_pending or client («Solo un admin puede cambiarlo»). Admins also get Cliente and can pick anything.
  * The current status is listed but not selectable.
  */
 export function statusMenuOptions({status,admin}:{status:BusinessStatus;admin:boolean}):{options:StatusMenuOption[];locked:boolean} {
  const locked=!admin&&isSellerLockedStatus({status});
- const order:BusinessStatus[]=admin?['new','contacted','interested','sold_pending','trial','client','not_interested']:['new','contacted','interested','sold_pending','not_interested'];
- // Spec 113: from En prueba a sale cannot start (Vendido), and a pending sale reaches En prueba only by linking Hospeda; only an admin sets En prueba.
+ const order:BusinessStatus[]=admin?['new','contacted','in_conversation','interested','sold_pending','trial','client','not_interested']:['new','contacted','in_conversation','interested','sold_pending','not_interested'];
+ // Spec 113: from En prueba a sale cannot start (Aceptó), and a pending sale reaches En prueba only by linking Hospeda; only an admin sets En prueba.
  return {locked,options:order.filter(s=>!(status==='trial'&&s==='sold_pending')&&!(status==='sold_pending'&&s==='trial')).map(s=>({status:s,disabled:locked||s===status}))};
 }
 
@@ -209,10 +209,10 @@ export function bannerDay({at,now=new Date()}:{at:Date|string;now?:Date}):string
 
 /** Banner of a sale waiting for the admin (tablero 6 C). */
 export function soldPendingBanner({soldAt,previousStatus,now,mine=true,markedByMe=true,sellerName=null}:{soldAt:Date|string;previousStatus:BusinessStatus;now?:Date;/** Smoke 3 m1: the viewer is the seller the sale counts for. */mine?:boolean;/** Smoke 3 m1: the viewer marked it. */markedByMe?:boolean;sellerName?:string|null}):{title:string;detail:string} {
- if(!mine)return {title:`Este negocio se marcó como vendido ${bannerDay({at:soldAt,now})}. Falta confirmar la venta para que cuente en las ganancias de ${sellerName||'su vendedor'}.`,
-  detail:`Se confirma o se rechaza desde «Para revisar». Si se rechaza, vuelve a ${businessStatusLabels[previousStatus]} y se le avisa al vendedor por qué.`};
- return {title:`${markedByMe?'Marcaste':'El admin marcó'} este negocio como vendido ${bannerDay({at:soldAt,now})}. Un admin lo tiene que confirmar para que cuente en tus ganancias.`,
-  detail:`Si el admin lo rechaza, vuelve a ${businessStatusLabels[previousStatus]} y te avisamos por qué.`};
+ if(!mine)return {title:`Este negocio aceptó ${bannerDay({at:soldAt,now})}, con ${sellerName||'su vendedor'}. Falta que empiece en Hospeda.`,
+  detail:`La venta cuenta cuando se suscribe y paga. Si no correspondía, se rechaza desde «Para revisar»: vuelve a ${businessStatusLabels[previousStatus]} y se le avisa al vendedor por qué.`};
+ return {title:`${markedByMe?'Marcaste':'El admin marcó'} que este negocio aceptó ${bannerDay({at:soldAt,now})}. Falta que empiece en Hospeda y un admin lo vincule.`,
+  detail:`La venta cuenta cuando se suscribe y paga. Si el admin lo rechaza, vuelve a ${businessStatusLabels[previousStatus]} y te avisamos por qué.`};
 }
 
 /** Banner of a No contactar business (tablero 6 D). `since` is the day the mark was recorded, when the loaded history has it. */

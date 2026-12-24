@@ -27,8 +27,8 @@ export const reviewItemKey = (item: ReviewItem): string => item.kind === 'sale' 
 /** Smoke 3 C2: specific toast of each action when the server sends no message of its own. */
 export function reviewSuccessMessage({ input, item }: { input: MutationInput; item?: ReviewItem }): string {
   switch (input.action) {
-    case 'confirm_sale': return 'Venta confirmada.';
-    case 'reject_sale': return 'Venta rechazada. Le avisamos al vendedor con tu motivo.';
+    case 'confirm_sale': return 'Venta confirmada: ya es Cliente.';
+    case 'reject_sale': return 'Listo, no aceptó. Le avisamos al vendedor con tu motivo.';
     case 'approve_request': return item?.kind === 'request' && item.requestKind === 'new_business' ? `Negocio creado para ${item.requesterName || 'el vendedor'}. Le avisamos.` : 'Pedido aprobado. Le avisamos a quien lo pidió.';
     case 'reject_request': return item?.kind === 'request' && item.requestKind === 'new_business' ? 'Quedó como el mismo negocio: no se crea otro. Le avisamos a quien lo pidió.' : 'Pedido rechazado. Le avisamos a quien lo pidió.';
     case 'report_dismiss': return 'Aviso descartado: el negocio sigue igual.';
@@ -53,8 +53,8 @@ export function reviewCardText({ item }: { item: ReviewItem }): { title: string;
   if (item.kind === 'sale') {
     // Smoke 3 m1: say who marked it; the seller is who the sale counts for.
     const day = shortDay({ day: localDay(new Date(item.soldAt)) }).toLowerCase(), seller = item.sellerName || 'el vendedor';
-    const who = item.markedByMe ? `La marcaste como vendida para ${seller}` : item.markedByName ? `${item.markedByName} la marcó como vendida para ${seller}` : `${seller} la marcó como vendida`;
-    return { title: 'Venta por confirmar', detail: `${who} el ${day}${item.rubro ? ` · ${item.rubro}` : ''}` };
+    const who = item.markedByMe ? `Marcaste que aceptó, para ${seller}` : item.markedByName ? `${item.markedByName} marcó que aceptó, para ${seller}` : `${seller} marcó que aceptó`;
+    return { title: 'Aceptó', detail: `${who} el ${day}${item.rubro ? ` · ${item.rubro}` : ''}` };
   }
   if (item.kind === 'request' && item.requestKind === 'new_business' && !item.newBusiness) return { title: 'Pedido de alta', detail: `${item.requesterName} pidió crear otro negocio, pero el pedido no tiene datos válidos. Rechazalo y pedile que lo vuelva a cargar.` };
   if (item.kind === 'request' && item.newBusiness) {
@@ -104,7 +104,7 @@ export function AdminReviewQueue() {
   const today = localDay();
   const blocked = reason ? reasonBlocked({ text, min: reason.min }) || (reason.action === 'reject_sale' ? retakeBlocked({ retakeOn, today }) : '') : '';
   return <>
-    {!q.data.items.length ? <CrmEmptyState>No hay nada para revisar. Cuando una vendedora marque una venta, pida un negocio o derive uno al admin, aparece acá.</CrmEmptyState>
+    {!q.data.items.length ? <CrmEmptyState>No hay nada para revisar. Cuando un vendedor marque que un negocio aceptó, pida un negocio o derive uno al admin, aparece acá.</CrmEmptyState>
       : <ul className={styles.queue}>{q.data.items.map(item => { const key = reviewItemKey(item), busy = working === key, { title, detail } = reviewCardText({ item }), off = !!working || save.isPending;
         return <li key={key} className={styles.reviewCard} data-kind={item.kind}>
           <div className={styles.reviewBody}><span className={styles.reviewKind}>{title}</span>
@@ -113,9 +113,9 @@ export function AdminReviewQueue() {
             {busy && save.error && !reason && <p role="alert" className={styles.error}>{save.error.message}</p>}</div>
           <div className={styles.reviewActions}>
             {item.kind === 'sale' && <>
-              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_sale', title: 'Rechazar venta', label: 'Motivo (lo ve el vendedor)', min: 3, confirm: 'Rechazar venta' })}>Rechazar</Button>
+              <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_sale', title: 'No aceptó', label: 'Motivo (lo ve el vendedor)', min: 3, confirm: 'Indicar que no aceptó' })}>Rechazar</Button>
               <Button variant="outline" disabled={off || item.openTasks === 0} disabledReason={off ? BUSY : 'No tiene tareas de contacto pendientes para cancelar.'} onClick={() => { save.reset(); setCancelTasks(item); }}>Cancelar sus tareas</Button>
-              <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'confirm_sale', saleId: item.saleId })}>{busy ? 'Confirmando…' : 'Confirmar venta'}</Button></>}
+              <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'confirm_sale', saleId: item.saleId })}>{busy ? 'Confirmando…' : 'Ya pagó: pasar a Cliente'}</Button></>}
             {item.kind === 'request' && item.requestKind !== 'new_business' && <>
               <Button variant="outline" disabled={off} disabledReason={BUSY} onClick={() => ask({ item, action: 'reject_request', title: 'Rechazar pedido', label: 'Motivo (opcional, lo ve quien lo pidió)', min: 0, confirm: 'Rechazar pedido' })}>Rechazar</Button>
               <Button disabled={off} disabledReason={BUSY} onClick={() => run(item, { action: 'approve_request', requestId: item.requestId })}>{busy ? 'Guardando…' : `Pasárselo a ${item.requesterName}`}</Button></>}
@@ -147,7 +147,7 @@ export function AdminReviewQueue() {
     {referral && <ReferralConfirmDialog confirm={referral} busy={save.isPending} error={save.error} onClose={() => setReferral(null)}
       onConfirm={() => run(referral.item, referral.action === 'switch' ? { action: 'referral_mode', accountId: referral.item.account.id, mode: referral.item.mode === 'help' ? 'handover' : 'help' } : { action: 'referral_end', accountId: referral.item.account.id })}/>}
     {cancelTasks && <CrmDialog opened busy={save.isPending} onClose={() => setCancelTasks(null)} title="Cancelar sus tareas" description={`${cancelTasks.account.name} ${cancelTasks.account.code}`}>
-      <p>Se cancelan las tareas de contacto pendientes de este negocio. La venta sigue por confirmar: después la confirmás o la rechazás.</p>
+      <p>Se cancelan las tareas de contacto pendientes de este negocio. El negocio sigue en Aceptó.</p>
       {save.error && <p role="alert" className={styles.error}>{save.error.message}</p>}
       <div className={dialogStyles.dialogFoot}>
         <Button variant="outline" disabled={save.isPending} disabledReason={BUSY} onClick={() => setCancelTasks(null)}>Volver</Button>

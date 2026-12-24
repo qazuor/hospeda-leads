@@ -95,7 +95,7 @@ describe('user guide labels',()=>{
 
  it('cites the navigation, the task views and the core actions with their current names (spec 111)',()=>{
   const cited=new Set(articles.flatMap(({article})=>article.uiLabels));
-  const required=[...mainNavigation.map(item=>item.label),adminEntry.label,...taskViews.map(item=>item.label),VOCAB.registerCommunication,VOCAB.addBusiness,VOCAB.addNote,VOCAB.note,VOCAB.verified,VOCAB.unverified,VOCAB.nextTask,'Hecha','Posponer','Nueva tarea','Para retomar','Marcar como verificado','Avisar que no existe','Confirmar venta'];
+  const required=[...mainNavigation.map(item=>item.label),adminEntry.label,...taskViews.map(item=>item.label),VOCAB.registerCommunication,VOCAB.addBusiness,VOCAB.addNote,VOCAB.note,VOCAB.verified,VOCAB.unverified,VOCAB.nextTask,'Hecha','Posponer','Nueva tarea','Para retomar','Marcar como verificado','Avisar que no existe','Ya pagó: pasar a Cliente'];
   expect(required.filter(label=>!cited.has(label))).toEqual([]);
  });
 

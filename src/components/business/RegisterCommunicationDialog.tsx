@@ -19,7 +19,7 @@ import styles from './Business.module.css';
 /** The business the communication is about, as the record knows it. */
 export type RegisterTarget = { id: string; code: string; name: string; person: string | null; status: BusinessStatus; verified: boolean; noAnswerStreak: number };
 
-/** Step-3 choice on screen: a preset, «Elegir…» (a date still to pick), «Nunca» or nothing (Vendido). */
+/** Step-3 choice on screen: a preset, «Elegir…» (a date still to pick), «Nunca» or nothing (Aceptó). */
 type Step3 = NextStep | { kind: 'pick' };
 
 /** Query keys refreshed after a communication: the record, its history and tasks, and the lists that show status or tasks. */

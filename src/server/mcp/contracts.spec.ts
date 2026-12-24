@@ -7,7 +7,7 @@ describe('MCP contracts',()=>{
  });
  it('exposes the DNC flag without inventing an unavailable reason',()=>expect(businessState({do_not_contact:true})).toEqual({doNotContact:true}));
  it('maps the spec 111 business status and the «Verificado» mark without returning the verifier email',()=>{
-  expect(businessStatusContract({status:'sold_pending',verified_at:'2026-12-01T10:00:00Z',verified_by_email:'staff@example.com'})).toEqual({status:'sold_pending',statusLabel:'Vendido · por confirmar',verified:true,verifiedAt:'2026-12-01T10:00:00Z'});
+  expect(businessStatusContract({status:'sold_pending',verified_at:'2026-12-01T10:00:00Z',verified_by_email:'staff@example.com'})).toEqual({status:'sold_pending',statusLabel:'Aceptó',verified:true,verifiedAt:'2026-12-01T10:00:00Z'});
   expect(businessStatusContract({status:'reviewed',verified_at:null})).toEqual({status:null,statusLabel:null,verified:false,verifiedAt:null});
   expect(statusLabel('client')).toBe('Cliente');
  });

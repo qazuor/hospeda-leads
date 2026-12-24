@@ -14,9 +14,9 @@ import {STATUS_CHANGED_MESSAGE,WorkflowError,errorJson,jsonResponse} from '../he
 import {schema,type OutputType} from './business_status_POST.schema';
 
 /**
- * POST /_api/business/status. Seller (owner): any status but Cliente and never out of Vendido · por confirmar / Cliente (403). Admin: any
- * transition; leaving Vendido · por confirmar closes the pending sale (confirmed to Cliente, rejected otherwise). No le interesa needs
- * «Retomar» (a date creates the retake task); Vendido creates the pending sale and its follow-up task. Origin `manual`.
+ * POST /_api/business/status. Seller (owner): any status but Cliente and never out of Aceptó / Cliente (403). Admin: any
+ * transition; leaving Aceptó closes the pending sale (confirmed to Cliente, rejected otherwise). No le interesa needs
+ * «Retomar» (a date creates the retake task); Aceptó creates the pending sale and its follow-up task. Origin `manual`.
  */
 export async function handle(request:Request):Promise<Response> {
  try{
@@ -35,10 +35,10 @@ export async function handle(request:Request):Promise<Response> {
    const retakeDue=input.retake&&input.retake!=='never'?input.retake.kind==='date'?input.retake.date:dueDateForChoice({choice:input.retake.choice,today}):null;
    if(retakeDue&&retakeDue<today)throw new WorkflowError(PAST_DATE_MESSAGE,400,'PAST_DATE');
    if(account.status!=='sold_pending'&&input.status==='not_interested'&&!input.retake)throw new WorkflowError('Elegí si lo retomamos más adelante.',400);
-   if(account.status!=='sold_pending'&&input.retakeOn)throw new WorkflowError('«¿Cuándo retomar?» solo corresponde al rechazar una venta.',400);
+   if(account.status!=='sold_pending'&&input.retakeOn)throw new WorkflowError('«¿Cuándo retomar?» solo corresponde al rechazar un «Aceptó».',400);
    if(input.sale){// Owner decision N7: the admin records a sale that is born confirmed (counts in Ganancias like a confirmed one).
     if(user.role!=='admin')throw new CrmForbidden('Solo un admin puede registrar una venta.');
-    if(!isSalePreviousStatus(account.status))throw new WorkflowError(account.status==='sold_pending'?'Este negocio ya tiene una venta por confirmar: confirmala desde «Para revisar».':'Este negocio ya tiene una venta o es cliente.',400,'SALE_NOT_ALLOWED');
+    if(!isSalePreviousStatus(account.status))throw new WorkflowError(account.status==='sold_pending'?'Este negocio ya aceptó: confirmalo desde «Para revisar».':'Este negocio ya tiene una venta o es cliente.',400,'SALE_NOT_ALLOWED');
     // An active seller, or the business's own responsible (a handed-over business sells for its admin, owner decision 2026-12-02).
     const seller=await trx.selectFrom('users').select(['email']).where('email','=',input.sale.sellerEmail).where(eb=>eb.or([eb('role','=','user'),eb('email','=',account.assignedUserEmail??'')])).where('deactivatedAt','is',null).where(acceptedInvitation('users')).executeTakeFirst();
     if(!seller)throw new WorkflowError('Elegí una vendedora activa.',400,'SELLER_NOT_FOUND');

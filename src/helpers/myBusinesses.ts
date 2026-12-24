@@ -93,7 +93,7 @@ function baseCte({scope,viewer,q,city,rubro,today}:{scope:MyBusinessScope;viewer
 /** SQL predicate of each chip over the base CTE. */
 const chipSql:Readonly<Record<MyBusinessChip,RawBuilder<boolean>>>={
  all:sql<boolean>`true`,replied:sql<boolean>`unread>0`,today:sql<boolean>`has_today`,never:sql<boolean>`status='new' AND lc_kind IS NULL`,
- contacted:sql<boolean>`status='contacted'`,interested:sql<boolean>`status='interested'`,retake:sql<boolean>`status='not_interested' AND has_retake`,
+ contacted:sql<boolean>`status='contacted'`,in_conversation:sql<boolean>`status='in_conversation'`,interested:sql<boolean>`status='interested'`,retake:sql<boolean>`status='not_interested' AND has_retake`,
  clients:sql<boolean>`status IN ('client','trial','sold_pending')`,not_interested:sql<boolean>`status='not_interested'`,unverified:sql<boolean>`verified_at IS NULL`,
 };
 

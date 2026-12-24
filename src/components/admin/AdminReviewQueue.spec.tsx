@@ -24,16 +24,16 @@ const mount=()=>render(<MantineProvider><QueryClientProvider client={new QueryCl
 
 describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
  it('gives each decision a specific toast instead of «Listo.» (smoke 3 C2)',()=>{
-  expect(reviewSuccessMessage({input:{action:'reject_sale',saleId:'1',reason:'No pagó',retakeOn:'2026-12-10'}})).toBe('Venta rechazada. Le avisamos al vendedor con tu motivo.');
+  expect(reviewSuccessMessage({input:{action:'reject_sale',saleId:'1',reason:'No pagó',retakeOn:'2026-12-10'}})).toBe('Listo, no aceptó. Le avisamos al vendedor con tu motivo.');
   const newBusiness={kind:'request',requestId:'9',requestKind:'new_business',requesterName:'Morena',account,ownerName:null,lastContactDays:null,newBusiness:null,createdAt:new Date()} as unknown as ReviewItem;
   expect(reviewSuccessMessage({input:{action:'approve_request',requestId:'9'},item:newBusiness})).toBe('Negocio creado para Morena. Le avisamos.');
   expect(reviewSuccessMessage({input:{action:'approve_request',requestId:'9'},item:newBusiness})).not.toMatch(/^Listo/);
  });
  it('writes each card as the mockup does',()=>{
-  expect(reviewCardText({item:sale})).toEqual({title:'Venta por confirmar',detail:'Morena la marcó como vendida el vie 27/11 · Comer y salir'});
+  expect(reviewCardText({item:sale})).toEqual({title:'Aceptó',detail:'Morena marcó que aceptó el vie 27/11 · Comer y salir'});
   // Smoke 3 m1: the card says who marked the sale when it was not its seller.
-  expect(reviewCardText({item:{...sale,markedByMe:true} as ReviewItem}).detail).toBe('La marcaste como vendida para Morena el vie 27/11 · Comer y salir');
-  expect(reviewCardText({item:{...sale,markedByName:'Otra admin'} as ReviewItem}).detail).toBe('Otra admin la marcó como vendida para Morena el vie 27/11 · Comer y salir');
+  expect(reviewCardText({item:{...sale,markedByMe:true} as ReviewItem}).detail).toBe('Marcaste que aceptó, para Morena el vie 27/11 · Comer y salir');
+  expect(reviewCardText({item:{...sale,markedByName:'Otra admin'} as ReviewItem}).detail).toBe('Otra admin marcó que aceptó, para Morena el vie 27/11 · Comer y salir');
   expect(reviewCardText({item:request}).detail).toBe('Morena lo pide · hoy lo tiene Lucía (último contacto hace 40 días)');
   // Spec 111 smoke M3 + owner decision 2026-12-02: a referral reaches the admin role through the queue, in the mode the seller chose.
   const referral:ReviewItem={kind:'referral',account,mode:'help',sellerName:'Morena',note:'Quiere hablar con alguien de Hospeda',createdAt:new Date()};
@@ -77,7 +77,7 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   let resolve:(value:unknown)=>void=()=>{};mocks.save.mockReturnValue(new Promise(r=>{resolve=r;}));
   mount();
   // Act
-  fireEvent.click(await screen.findByRole('button',{name:'Confirmar venta'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Ya pagó: pasar a Cliente'}));
   // Assert
   await waitFor(()=>expect(mocks.save).toHaveBeenCalled());expect(mocks.save.mock.calls[0][0]).toEqual({action:'confirm_sale',saleId:'3'});
   expect((screen.getByRole('button',{name:'Pasárselo a Morena'}) as HTMLButtonElement).disabled).toBe(true);
@@ -90,7 +90,7 @@ describe('AdminReviewQueue (spec 111 «Para revisar»)',()=>{
   mount();
   fireEvent.click((await screen.findAllByRole('button',{name:'Rechazar'}))[0]!);
   const dialog=await screen.findByRole('dialog');
-  const submit=within(dialog).getByRole('button',{name:'Rechazar venta'}) as HTMLButtonElement;expect(submit.disabled).toBe(true);
+  const submit=within(dialog).getByRole('button',{name:'Indicar que no aceptó'}) as HTMLButtonElement;expect(submit.disabled).toBe(true);
   fireEvent.change(dialog.querySelector('textarea')!,{target:{value:'  No pagó todavía '}});
   fireEvent.click(submit);
   expect((await within(dialog).findByRole('alert')).textContent).toBe('La venta ya fue revisada');

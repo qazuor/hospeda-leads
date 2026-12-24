@@ -132,13 +132,13 @@ export async function saleOwnerFor(trx:Trx,{account,actorEmail}:{account:Pick<Ac
 export const addDaysTo=(day:string,days:number):string=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
 
 /**
- * Creates the pending sale of a business moving to Vendido · por confirmar and its «Preguntarle cómo le va» task (+7 days). A pending sale
+ * Creates the pending sale of a business moving to Aceptó and its «Preguntarle cómo le va» task (+7 days). A pending sale
  * already there is a 409 (§Casos borde, Venta repetida); a status that cannot start a sale (sold_pending/client) is a 400.
  */
 export async function createPendingSale(trx:Trx,{account,previousStatus,sellerEmail,actorEmail,activityId=null,today,requestKey=null}:{account:AccountRow;previousStatus:BusinessStatus;sellerEmail:string;actorEmail:string;activityId?:string|null;today:string;requestKey?:string|null}):Promise<{saleId:string;task:CreatedTask}> {
  if(!isSalePreviousStatus(previousStatus))throw new WorkflowError('Este negocio ya tiene una venta o es cliente.',400,'SALE_NOT_ALLOWED');
  const pending=await trx.selectFrom('crmAccountSales').select('id').where('accountId','=',String(account.id)).where('status','=','pending').executeTakeFirst();
- if(pending)throw new WorkflowError('Este negocio ya tiene una venta por confirmar.',409,'SALE_PENDING');
+ if(pending)throw new WorkflowError('Este negocio ya está marcado como que aceptó.',409,'SALE_PENDING');
  const sale=await trx.insertInto('crmAccountSales').values({accountId:String(account.id),sellerEmail,previousStatus,activityId}).returning('id').executeTakeFirstOrThrow();
  const task=await createAutomaticTask(trx,{accountId:String(account.id),title:'Preguntarle cómo le va',kind:'sold_followup',dueDate:addDaysTo(today,SOLD_FOLLOWUP_DAYS),assigneeEmail:taskOwnerFor({account,actorEmail}),actorEmail,requestKey});
  return {saleId:String(sale.id),task};
@@ -150,11 +150,11 @@ export async function createPendingSale(trx:Trx,{account,previousStatus,sellerEm
  */
 export const SALE_REVIEW_TASK_KINDS=['next_contact','retake','trial_ended'] as const;
 /** Result of the contact tasks cancelled when the admin confirms the sale. */
-export const SALE_CONFIRMED_TASK_RESULT='Se canceló porque el admin confirmó la venta';
+export const SALE_CONFIRMED_TASK_RESULT='Se canceló porque el admin confirmó que ya es Cliente';
 /** Result of the contact tasks the admin cancelled from «Para revisar» while the sale is pending. */
-export const SALE_REVIEW_TASK_RESULT='El admin canceló las tareas mientras revisa la venta';
+export const SALE_REVIEW_TASK_RESULT='El admin canceló las tareas mientras revisa si aceptó';
 /** Result written on the «Preguntarle cómo le va» task when the admin rejects the sale. */
-export const SALE_REJECTED_TASK_RESULT='Se canceló porque el admin rechazó la venta';
+export const SALE_REJECTED_TASK_RESULT='Se canceló porque el admin indicó que no aceptó';
 
 /** Locks a pending sale in the order every sale path uses: its business first, then the sale (B-4: no deadlock between paths). */
 async function lockPendingSale(trx:Trx,{saleId}:{saleId:string}) {
@@ -191,7 +191,7 @@ export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:t
  if(action==='reject'&&!(reason&&reason.trim().length>=3))throw new WorkflowError('Escribí el motivo del rechazo (al menos 3 caracteres).',400);
  if(action==='reject'&&!retakeOn)throw new WorkflowError('Elegí cuándo retomar.',400,'RETAKE_REQUIRED');
  if(action==='reject'&&retakeOn!<today)throw new WorkflowError('La fecha para retomar no puede ser anterior a hoy.',400,'RETAKE_IN_PAST');
- if(action==='reject'&&target&&!isSalePreviousStatus(target))throw new WorkflowError('Elegí un estado anterior a la venta.',400);
+ if(action==='reject'&&target&&!isSalePreviousStatus(target))throw new WorkflowError('Elegí un estado anterior a Aceptó.',400);
  const account=await trx.selectFrom('crmAccounts').selectAll().where('id','=',String(sale.accountId)).executeTakeFirstOrThrow();
  const status:BusinessStatus=action==='confirm'?'client':target??sale.previousStatus;
  await setStateChangeOrigin(trx,{origin:action==='confirm'?'sale_confirmed':'sale_rejected',cause:action==='reject'?reason!.trim():null});
@@ -199,7 +199,7 @@ export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:t
  if(account.status!==status)await trx.updateTable('crmAccounts').set({status,updatedAt:sql`now()`}).where('id','=',String(account.id)).execute();
  if(action==='confirm'){
   await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:SALE_REVIEW_TASK_KINDS,result:SALE_CONFIRMED_TASK_RESULT});
-  if(sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin confirmó la venta de ${account.nombre}`,body:`${businessCode(account.id)} ya es Cliente.`});
+  if(sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`Se confirmó tu venta de ${account.nombre}`,body:`${businessCode(account.id)} ya es Cliente.`});
   return {accountId:String(account.id),status};
  }
  await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:['sold_followup'],result:SALE_REJECTED_TASK_RESULT});
@@ -209,15 +209,15 @@ export async function decideSale(trx:Trx,{saleId,action,reason,retakeOn,status:t
  // Review of ac1001ca: moving the existing step keeps its original day. Later → a postponement row (what «Tarea creada» reads); earlier →
  // the original day is written in the description (a postponement must move forward).
  const fromDay=existing?dayText(existing.dueDate):null;
- if(existing&&fromDay&&retakeOn!>fromDay)await trx.insertInto('crmTaskPostponements').values({taskId:String(existing.id),accountId:String(account.id),fromDate:fromDay,toDate:retakeOn!,reasonCode:'other',reasonText:`Se rechazó la venta. ${why}`.slice(0,300),actorEmail:actor.email}).execute();
- const movedEarlier=existing&&fromDay&&retakeOn!<fromDay?`Estaba para el ${formatTaskDay({day:fromDay})}; se adelantó al rechazar la venta.`:null;
+ if(existing&&fromDay&&retakeOn!>fromDay)await trx.insertInto('crmTaskPostponements').values({taskId:String(existing.id),accountId:String(account.id),fromDate:fromDay,toDate:retakeOn!,reasonCode:'other',reasonText:`El admin indicó que no aceptó. ${why}`.slice(0,300),actorEmail:actor.email}).execute();
+ const movedEarlier=existing&&fromDay&&retakeOn!<fromDay?`Estaba para el ${formatTaskDay({day:fromDay})}; se adelantó porque el admin indicó que no aceptó.`:null;
  const row=existing
   ?await trx.updateTable('crmTasks').set({dueDate:retakeOn!,description:[existing.description?.trim(),why,movedEarlier].filter(Boolean).join('\n'),updatedAt:sql`now()`}).where('id','=',existing.id).returning(['id','title','dueDate','assignedUserEmail']).executeTakeFirstOrThrow()
   :await trx.insertInto('crmTasks').values({accountId:String(account.id),title:SALE_REJECTED_RETAKE_TITLE,description:why,typeId:AUTOMATIC_TASK_TYPE,assignedUserEmail:owner,dueDate:retakeOn!,kind:'manual',origin:'admin',createdByEmail:actor.email}).returning(['id','title','dueDate','assignedUserEmail']).executeTakeFirstOrThrow();
  const retakeTask:CreatedTask={id:String(row.id),title:row.title,dueDate:dayText(row.dueDate),forActor:(row.assignedUserEmail??'').toLowerCase()===actor.email.toLowerCase()};
  // Owner decision 2026-12-02: the decision is told to the seller of the sale (the responsible when the sale has none).
  const told=sale.sellerEmail??owner;
- if(told)await createNotice(trx,{userEmail:told,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin rechazó la venta de ${account.nombre}`,
+ if(told)await createNotice(trx,{userEmail:told,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,title:`El admin indicó que ${account.nombre} no aceptó`,
   body:`Motivo: ${sentence({text:reason!})} Volvió a ${businessStatusLabels[status]}. Te dejamos la tarea «${retakeTask.title}» para el ${formatTaskDay({day:retakeTask.dueDate})}.`});
  return {accountId:String(account.id),status,retakeTask};
 }
@@ -244,11 +244,12 @@ export async function resolveSaleFromHospedaLink(trx:Trx,{account,attribution,se
  await trx.updateTable('crmAccountSales').set({status:confirmed?'confirmed':'rejected',decidedByEmail:actorEmail,decidedAt:sql`now()`,rejectReason:decision.reason}).where('id','=',sale.id).execute();
  if(confirmed){
   if(notifyConfirm&&sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
-   title:`Se confirmó tu venta de ${account.nombre}`,body:`${businessCode(account.id)} ${target==='client'?'pagó en Hospeda y ya es Cliente':'está En prueba en Hospeda'}.`});
+   title:target==='client'?`Se confirmó tu venta de ${account.nombre}`:`${account.nombre} empezó la prueba y quedó a tu nombre`,
+   body:target==='client'?`${businessCode(account.id)} pagó en Hospeda y ya es Cliente.`:`${businessCode(account.id)} está En prueba en Hospeda. La venta cuenta cuando se suscriba y pague.`});
   return {...base,outcome:'confirmed'};
  }
  await cancelTasksOfKinds(trx,{accountId:String(account.id),kinds:['sold_followup'],result:SALE_REJECTED_TASK_RESULT});
  if(sale.sellerEmail)await createNotice(trx,{userEmail:sale.sellerEmail,kind:'sale_decided',accountId:String(account.id),link:`/accounts/${account.id}`,
-  title:`La venta de ${account.nombre} no se confirmó`,body:`Motivo: ${sentence({text:decision.reason!})}`});
+  title:`${account.nombre} no quedó a tu nombre`,body:`Motivo: ${sentence({text:decision.reason!})}`});
  return {...base,outcome:'rejected'};
 }

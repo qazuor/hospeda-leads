@@ -70,7 +70,7 @@ describe('BusinessStatusMenu', () => {
     expect(screen.queryByRole('button', { name: 'Cliente' })).toBeNull();
   });
 
-  it('locks a seller out of Vendido · por confirmar', async () => {
+  it('locks a seller out of Aceptó', async () => {
     show({ target: { ...target, status: 'sold_pending' } });
     openSheet();
     expect(await screen.findByText(SELLER_STATUS_LOCKED)).toBeTruthy();
@@ -82,7 +82,7 @@ describe('BusinessStatusMenu', () => {
     show({ admin: true, target: { ...target, status: 'sold_pending' } });
     openSheet();
     fireEvent.click(await screen.findByRole('button', { name: 'Cliente' }));
-    // Owner decision N7: Cliente asks first; from Vendido · por confirmar there is no «Registrar la venta» (the pending sale is confirmed).
+    // Owner decision N7: Cliente asks first; from Aceptó there is no «Registrar la venta» (the pending sale is confirmed).
     expect(api.change).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Registrar la venta')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Marcar como Cliente' }));
@@ -90,11 +90,11 @@ describe('BusinessStatusMenu', () => {
     expect(api.change.mock.calls[0][0].sale).toBeUndefined();
   });
 
-  it('offers neither Vendido nor «Registrar la venta» to an admin on En prueba (spec 113)', async () => {
+  it('offers neither Aceptó nor «Registrar la venta» to an admin on En prueba (spec 113)', async () => {
     api.change.mockResolvedValue({ status: 'client', createdTask: null });
     show({ admin: true, target: { ...target, status: 'trial' } });
     openSheet();
-    expect(screen.queryByRole('button', { name: 'Vendido' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Aceptó' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Cliente' }));
     expect(screen.queryByLabelText('Registrar la venta')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Marcar como Cliente' }));
@@ -102,14 +102,14 @@ describe('BusinessStatusMenu', () => {
     expect(api.change.mock.calls[0][0].sale).toBeUndefined();
   });
 
-  it('rejects the sale with a reason and «¿Cuándo retomar?» when the admin leaves Vendido · por confirmar (M-B)', async () => {
+  it('rejects the sale with a reason and «¿Cuándo retomar?» when the admin leaves Aceptó (M-B)', async () => {
     api.change.mockResolvedValue({ status: 'contacted', createdTask: null, saleId: '3' });
     show({ admin: true, target: { ...target, status: 'sold_pending' } });
     openSheet();
     fireEvent.click(await screen.findByRole('button', { name: 'Contactado' }));
-    const submit = screen.getByRole('button', { name: 'Rechazar venta' }) as HTMLButtonElement;
+    const submit = screen.getByRole('button', { name: 'Indicar que no aceptó' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Motivo del rechazo'), { target: { value: 'Se cargó por error' } });
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Se cargó por error' } });
     fireEvent.click(submit);
     await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
     expect(api.change.mock.calls[0][0]).toEqual({ accountId: '42', expectedStatus: 'sold_pending', status: 'contacted', reason: 'Se cargó por error', retakeOn: nextBusinessDay({ today: localDay() }) });
@@ -153,13 +153,13 @@ describe('BusinessStatusMenu', () => {
     await waitFor(() => expect(api.change).toHaveBeenCalledWith(expect.objectContaining({ status: 'not_interested', retake: { kind: 'preset', choice: 'in_6_months' }, reason: 'cierra en invierno' })));
   });
 
-  it('confirms Vendido before creating the pending sale and keeps the dialog on error', async () => {
+  it('confirms Aceptó before creating the pending sale and keeps the dialog on error', async () => {
     api.change.mockRejectedValueOnce(new Error('No se pudo guardar.'));
     show();
     openSheet();
-    fireEvent.click(await screen.findByRole('button', { name: /^Vendido/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Aceptó/ }));
     expect(api.change).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: 'Marcar como vendido' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar que aceptó' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
