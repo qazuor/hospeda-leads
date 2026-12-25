@@ -799,7 +799,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 **Tené en cuenta:**
 
 - Si el material quedó mal asociado, en la historia del negocio tocá «Cambiar material» o, si no tiene, «Elegir material». Necesitás poder modificar el negocio.
-- Un audio que no reprodujiste, también uno que grabaste vos, queda como texto fijo con su duración y el aviso «Sin transcribir». Reproducilo en WhatsApp Web cuando quieras y se completa. La vista previa también te avisa: «Reproducí el audio en WhatsApp para transcribirlo».
+- Un audio que no reprodujiste, también uno que grabaste vos, queda como texto fijo con su duración y el aviso «🎤 Sin transcribir: reproducilo en WhatsApp Web». Reproducilo en WhatsApp Web cuando quieras y se completa. La vista previa también te avisa: «Reproducí el audio en WhatsApp para transcribirlo».
 - Un álbum de varias fotos queda como [álbum: N fotos], sin material ni copia.
 - La voz del cliente se transcribe con OpenAI. El audio no se guarda en el CRM; solo el texto.
 

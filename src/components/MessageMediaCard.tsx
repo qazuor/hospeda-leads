@@ -17,7 +17,7 @@ const BUSY='Estamos guardando el material del mensaje.';
 /** «🎤 Audio 0:12 · transcripto»: the label under a message whose text is the transcript of a voice note (spec 114 §5.2). */
 export const audioTranscriptLabel=(seconds:number|null):string=>`🎤 Audio${seconds===null?'':` ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`} · transcripto`;
 /** Under an untranscribed voice note («[audio 0:12]»): how it gets its text. */
-export const AUDIO_UNTRANSCRIBED='🎤 Sin transcribir. El texto se completa al reproducir el audio en WhatsApp Web con el script.';
+export const AUDIO_UNTRANSCRIBED='🎤 Sin transcribir: reproducilo en WhatsApp Web';
 /** True when this viewer can open the material file: sellers only reach the current version of an active material. */
 export const canOpenMaterial=({media,admin}:{media:MessageMediaView;admin:boolean}):boolean=>!!media.material?.versionId&&(admin||!media.material.archived);
 /** Spec 114 §7.4/§5.2: the stored copy of a customer's image, as a thumbnail that opens it larger. The `src` is the CRM route (a signed redirect), so no body, JSON or history carries the object key; the key is only inside the signed `Location` URL the browser follows. */
