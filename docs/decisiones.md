@@ -637,6 +637,16 @@ Reemplaza la regla del spec 111 «Nuevo solo admite verificación».
 - Motivo: una respuesta recibida es evidencia de conversación, equivalente a «Hablamos». Un mensaje enviado sin respuesta no lo es (igual que el resultado «No atendió»), por eso un saliente solo nunca cambia el estado.
 - Propietario: 19/12/2026.
 
+## Audios de WhatsApp: se transcriben al reproducirlos, aunque ya estén registrados — 25/12/2026
+
+- Problema: el registro automático guarda la nota de voz como `[audio 0:12]` a los pocos segundos, antes de que alguien la escuche, y la transcripción solo existía en la vista previa manual. En producción había 32 audios y ninguna transcripción.
+- Con el registro automático activo, el script 2.4.0 transcribe cada nota que el vendedor reproduce y el CRM completa el mensaje ya registrado. Nunca reproduce ni descarga un audio por su cuenta (se mantiene la regla de la spec 114); descargar todo solo se descartó por usar partes internas de WhatsApp y por el riesgo para las cuentas.
+- El CRM solo reemplaza el texto fijo `[audio …]`, una vez y con una transcripción propia comprobada; nunca pisa otro texto. Lo puede completar quien registró ese mensaje o quien puede modificar el negocio. Queda en el historial como «Audio transcripto».
+- El sonido tiene que durar lo mismo que el mensaje (±1 s, y si no se puede medir no se transcribe): WhatsApp reproduce solo el audio siguiente y no debe quedar en el mensaje equivocado.
+- Un audio sin transcribir, incluidos los que graba el vendedor, muestra «Sin transcribir» hasta que alguien lo reproduce.
+- Instagram queda para después: primero hay que revisar si la conexión con Meta recibe mensajes en producción.
+- Propietario: 25/12/2026.
+
 ## Script 2.3.0: Crear negocio visible, aviso de apagado y registro en negocios ajenos — 19/12/2026
 
 - Chat sin negocio: el panel muestra un bloque destacado con «Crear negocio», que abre «Agregar negocio» (`/accounts/new?nombre=…&telefono=…`) con el nombre del chat y el teléfono ya cargados. No se reimplementa nada en el script: la búsqueda de duplicados y parecidos, los bloqueos, «Crear igual» y «No contactar» corren igual que al crear a mano. Los parámetros salen de la URL al leerlos y nunca crean solos.

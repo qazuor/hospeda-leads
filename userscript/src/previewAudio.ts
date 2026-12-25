@@ -13,6 +13,7 @@ const REASONS: Record<TranscribeFailure, string> = {
   too_large: "El audio es demasiado largo para transcribirlo.",
   unsupported: "No se pudo leer el formato del audio.",
   timeout: "La transcripción tardó demasiado.",
+  not_needed: "Este audio no se puede completar.",
   empty: "No se entendió nada en el audio.",
   provider_error: "No se pudo transcribir el audio.",
 };
@@ -25,17 +26,29 @@ export const cachedTranscript = (key: string, now = Date.now()): AudioTranscript
 export const rememberTranscript = (key: string, transcript: AudioTranscript, now = Date.now()): void => { cache.set(key, { at: now, transcript }); if (cache.size > 200) cache.delete(cache.keys().next().value!); };
 export const forgetTranscripts = (): void => { cache.clear(); failures.clear(); };
 
+/** A transcribed voice note registers with its text as the message text and the CRM's proof (spec 114 §7.1); anything else goes untouched. */
+export function withTranscript(message: ChatMessage, transcript: AudioTranscript | null): ChatMessage {
+  if (message.media !== "audio" || !transcript) return message;
+  return { ...message, text: transcript.text.slice(0, 10000), mediaInfo: { ...message.mediaInfo, transcribed: true, transcriptionId: transcript.transcriptionId } };
+}
+
 /** What the page does when a voice note plays (verified in WhatsApp Web, 06/12/2026): it calls `play()` on a DETACHED `<audio>` whose `currentSrc` is a `blob:` URL; no element enters the DOM. */
 const PLAYED_MAX = 60, CLICK_WINDOW_MS = 15_000, played = new Map<string, string>();
 const PTT_BUTTON = "[data-testid='ptt_audio_body'] button";
-let lastClick: { id: string; at: number } | null = null;
+/** Clicks still waiting for their `play()`. Downloads can finish in any order, so with two different rows waiting nobody knows whose sound it is: their ids become null and those sounds are given to no message. */
+let waitingClicks: { id: string | null; at: number }[] = [];
 const hooked = new WeakSet<object>();
 const pageWindow = (): Window & typeof globalThis => (typeof unsafeWindow !== "undefined" ? unsafeWindow : window);
 const rowIdOf = (node: Element | null): string | null => { const row = node?.closest("[data-id]"); return row && row.closest("#main") ? row.getAttribute("data-id") : null; };
 /** The row whose voice-note button currently reads «Pausar»: the one playing right now. */
 const playingRowId = (doc: Document): string | null => { for (const button of doc.querySelectorAll<HTMLElement>(PTT_BUTTON)) if (/pausar/i.test(button.getAttribute("aria-label") || "")) { const id = rowIdOf(button); if (id) return id; } return null; };
-export const rememberPlayed = (id: string, url: string): void => { played.delete(id); played.set(id, url); while (played.size > PLAYED_MAX) played.delete(played.keys().next().value!); };
-export const forgetPlayed = (): void => { played.clear(); lastClick = null; };
+const listeners = new Set<(id: string) => void>();
+/** Calls `listener` with the message id each time a voice note plays; returns the unsubscribe. */
+export const onAudioPlayed = (listener: (id: string) => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const rememberPlayed = (id: string, url: string): void => { played.delete(id); played.set(id, url); while (played.size > PLAYED_MAX) played.delete(played.keys().next().value!); for (const listener of listeners) { try { listener(id); } catch { /* never break the page */ } } };
+/** Without a click the row is only a guess: WhatsApp plays the next note by itself while the previous button may still read «Pausar», so a guess never replaces another sound. */
+const rememberGuess = (id: string, url: string): boolean => { const known = played.get(id); if (known && known !== url) return false; rememberPlayed(id, url); return true; };
+export const forgetPlayed = (): void => { played.clear(); waitingClicks = []; };
 
 /**
  * Starts recording which blob each voice note played from. Idempotent per window, calls the original `play()` untouched and never throws into the page:
@@ -46,15 +59,17 @@ export function installAudioCapture(win: Window & typeof globalThis = pageWindow
   try {
     if (hooked.has(win)) return; hooked.add(win);
     const doc = win.document;
-    doc.addEventListener("click", event => { try { const id = event.target instanceof Element && event.target.closest(PTT_BUTTON) ? rowIdOf(event.target) : null; if (id) lastClick = { id, at: Date.now() }; } catch { /* never break the page */ } }, true);
+    doc.addEventListener("click", event => { try { const button = event.target instanceof Element ? event.target.closest(PTT_BUTTON) : null, id = button ? rowIdOf(button) : null; if (!id) return; waitingClicks = waitingClicks.filter(click => click.id !== id); if (!/pausar/i.test(button!.getAttribute("aria-label") || "")) { const now = Date.now(); waitingClicks = waitingClicks.filter(click => now - click.at < CLICK_WINDOW_MS); for (const click of waitingClicks) click.id = null; waitingClicks.push({ id: waitingClicks.length ? null : id, at: now }); } } catch { /* never break the page */ } }, true);
     const proto = win.HTMLMediaElement.prototype, original = proto.play;
     proto.play = function (this: HTMLMediaElement): Promise<void> {
       try {
         const url = this.currentSrc || this.src;
-        if (url && url.startsWith("blob:")) {
-          const click = lastClick && Date.now() - lastClick.at < CLICK_WINDOW_MS ? lastClick.id : null, now = click ?? playingRowId(doc);
-          if (now) rememberPlayed(now, url);
-          else win.setTimeout(() => { try { const late = playingRowId(doc); if (late) rememberPlayed(late, url); } catch { /* ignore */ } }, 400);
+        if (this.tagName === "AUDIO" && url && url.startsWith("blob:")) {
+          waitingClicks = waitingClicks.filter(click => Date.now() - click.at < CLICK_WINDOW_MS);
+          // One click explains one play: the next note WhatsApp starts by itself is not the clicked one.
+          const waiting = waitingClicks.shift(), click = waiting?.id ?? null, now = waiting ? null : playingRowId(doc);
+          if (click) rememberPlayed(click, url);
+          else if (!waiting && (!now || !rememberGuess(now, url))) win.setTimeout(() => { try { const late = playingRowId(doc); if (late) rememberGuess(late, url); } catch { /* ignore */ } }, 400);
         }
       } catch { /* never break the page */ }
       return original.apply(this, arguments as unknown as []);
@@ -93,8 +108,16 @@ export function limiter(limit: number): <T>(task: () => Promise<T>) => Promise<T
   return async task => { if (active >= limit) await new Promise<void>(resolve => waiting.push(resolve)); active++; try { return await task(); } finally { active--; waiting.shift()?.(); } };
 }
 
+/** Shared by the preview and the automatic transcription: together they stay within what the CRM allows per user. */
+export const transcriptionQueue = limiter(2);
+/** Transcriptions running now, by cache key: the preview and the automatic one wait for each other instead of paying for the same note twice. */
+export const transcriptionRuns = new Map<string, Promise<void>>();
+
 const DETERMINISTIC: readonly TranscribeFailure[] = ["empty", "unsupported", "too_large"];
 const failures = new Map<string, TranscribeFailure>();
+/** A failure that would repeat with the same audio (nothing said, unknown format, too large): it is not paid for again. */
+export const knownFailure = (key: string): TranscribeFailure | null => failures.get(key) ?? null;
+export const rememberFailure = (key: string, reason: TranscribeFailure): void => { if (DETERMINISTIC.includes(reason)) failures.set(key, reason); };
 
 /**
  * Extra line of a voice note in the register preview (spec 114 §5.1). Outside the row's `<label>`, so its buttons never toggle the checkbox.
@@ -124,8 +147,11 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
     if (state.kind === "working" || state.kind === "done" || disabled) return;
     if (manual) failures.delete(cacheKey); else { const known = failures.get(cacheKey); if (known) { fail(known); return; } }
     state = { kind: "working" }; paint();
-    await schedule(async () => {
+    await transcriptionRuns.get(cacheKey);
+    const running = schedule(async () => {
       try {
+        const ready = cachedTranscript(cacheKey);
+        if (ready) { result = ready; if (disposed) return; state = { kind: "done" }; onText(ready.text); paint(); return; }
         const seconds = message.mediaInfo?.durationSeconds;
         if (seconds != null && seconds > AUDIO_MAX_SECONDS) { fail("too_large"); return; }
         const audio = await locate();
@@ -135,7 +161,7 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
         const response = await transcribe(audio);
         // A transcript the CRM issued is kept even when the preview was closed meanwhile, so reopening it never pays twice; only the DOM work is skipped.
         if (response.ok) { result = { text: response.text, transcriptionId: response.transcriptionId }; rememberTranscript(cacheKey, result); }
-        else if (DETERMINISTIC.includes(response.reason)) failures.set(cacheKey, response.reason);
+        else rememberFailure(cacheKey, response.reason);
         if (disposed) return;
         if (response.ok) { state = { kind: "done" }; onText(response.text); paint(); return; }
         fail(response.reason);
@@ -144,6 +170,8 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
         state = { kind: "error", message: `${error instanceof Error && error.message ? error.message : "No se pudo transcribir el audio."} El audio se registra sin transcribir si seguís.`, retry: true }; paint();
       }
     });
+    transcriptionRuns.set(cacheKey, running);
+    try { await running; } finally { transcriptionRuns.delete(cacheKey); }
   };
   paint();
   if (result) onText(result.text);

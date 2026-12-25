@@ -148,8 +148,9 @@ try{
   await new Promise<void>(resolve=>openai.listen(0,'127.0.0.1',resolve));
   const keep={key:process.env.OPENAI_API_KEY,base:process.env.OPENAI_BASE_URL};
   Object.assign(process.env,{OPENAI_API_KEY:'sk-test-integration',OPENAI_BASE_URL:`http://127.0.0.1:${(openai.address() as AddressInfo).port}/v1`});
-  const send=async(m:{auth?:string;account?:string;externalId?:string;type?:string;bytes?:number;duration?:string|null;omitFile?:boolean}={})=>{
+  const send=async(m:{auth?:string;account?:string;externalId?:string;type?:string;bytes?:number;duration?:string|null;omitFile?:boolean;automatic?:boolean}={})=>{
    const form=new FormData();form.set('accountId',m.account??accountId);form.set('externalId',m.externalId??`tr_${randomUUID()}`);if(m.duration!==null)form.set('durationSeconds',m.duration??'12');
+   if(m.automatic)form.set('automatic','1');
    if(!m.omitFile)form.set('file',new Blob([new Uint8Array(m.bytes??2048)],{type:m.type??'audio/ogg; codecs=opus'}),'voice.ogg');
    const res=await transcribe(new Request('http://localhost/_api/userscript/transcribe',{method:'POST',body:form,headers:{Authorization:`Bearer ${m.auth??token}`,'X-Hospeda-Userscript-Version':'2.0.0'}}));
    return {status:res.status,body:await res.json() as {ok?:boolean;text?:string;transcriptionId?:string;reason?:string;error?:string}};
@@ -165,6 +166,45 @@ try{
    const stored=(await sql<Record<string,unknown>>`SELECT * FROM crm_message_transcriptions WHERE id=${ok.body.transcriptionId!}::uuid`.execute(db)).rows[0]!;
    assert.equal(stored.userEmail,seller.user.email);assert.equal(String(stored.accountId),accountId);assert.equal(stored.externalId,externalId);assert.equal(stored.durationSeconds,12);assert.ok(!JSON.stringify(stored).includes('Hola'),'no text stored');
    const [reg1]=await reg([{externalId,text:ok.body.text!,media:'audio',mediaInfo:{transcribed:true,transcriptionId:ok.body.transcriptionId,durationSeconds:12}}]);assert.equal(reg1!.status,'created');assert.equal((await one(externalId)).transcribed,true);
+   // A note the automatic registration saved before anybody played it: transcribing it completes the registered message, once.
+   {
+    // Another suite may have left the automatic registration off in the shared database.
+    await sql`INSERT INTO app_settings(key,value) VALUES('crm_userscript_auto_register',${JSON.stringify({enabled:true})}) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`.execute(db);
+    const noteText=async(x:string)=>(await sql<{text:string|null;body:string|null;revision:number|null}>`SELECT text_body AS text,NULL::text AS body,NULL::int AS revision FROM crm_inbound_messages WHERE external_id=${x} UNION ALL SELECT text_body,body,revision FROM crm_messages WHERE external_id=${x}`.execute(db)).rows[0]!;
+    const auto=async(messages:Record<string,unknown>[])=>{const r=await register(req('register',token,{accountId,chat,automatic:true,messages:messages.map(m=>({direction:'in',sentAt:new Date().toISOString(),author:null,...m}))}));assert.equal(r.status,200,await r.clone().text());return (await r.json() as {results:Result[]}).results;};
+    const journal=async(x:string)=>Number((await sql<{n:string}>`SELECT count(*)::text AS n FROM crm_communication_journal WHERE action='audio_transcribed' AND after_value->>'externalId'=${x}`.execute(db)).rows[0]!.n);
+    const media={media:'audio',mediaInfo:{durationSeconds:12}},TEXT='Hola, ¿tienen lugar?';
+    for(const direction of ['in','out'] as const){
+     const x=`late_${direction}_${randomUUID()}`,[created]=await auto([{externalId:x,direction,text:'[audio 0:12]',...media}]);assert.equal(created!.status,'created',created!.reason);
+     const before=await noteText(x);assert.equal((await one(x)).transcribed,false);
+     const done=await send({externalId:x}) as {body:{applied?:boolean}};assert.equal(done.body.applied,true,direction);
+     const after=await noteText(x);assert.equal(after.text,TEXT);if(direction==='out'){assert.equal(after.body,TEXT);assert.equal(after.revision,before.revision,'voiding compares the revision');}
+     assert.equal((await one(x)).transcribed,true);assert.equal(await journal(x),1);
+     assert.equal((await send({externalId:x}) as {body:{applied?:boolean}}).body.applied,false,'a second transcript changes nothing');assert.equal(await journal(x),1);
+     // A note played again after a reload is not paid for again.
+     const attempts=await count();assert.equal((await send({externalId:x,automatic:true})).body.reason,'not_needed');assert.equal(await count(),attempts);
+     // The automatic registration can still be voided, which releases the WhatsApp id.
+     const registration=(await sql<{id:string}>`SELECT id::text AS id FROM crm_auto_registrations WHERE external_id=${x}`.execute(db)).rows[0]!;
+     const voided=await voidRegistration(req('void',token,{id:registration.id,reason:'Prueba de anulación'}));assert.equal(voided.status,200,await voided.clone().text());assert.deepEqual((await voided.json() as {skipped:string[]}).skipped,[],direction);
+     assert.equal((await send({externalId:x,automatic:true})).body.reason,'not_needed','voided');
+    }
+    // Another seller can see the business but did not register the note: their transcript never touches it.
+    const foreign=`late_foreign_${randomUUID()}`;await auto([{externalId:foreign,text:'[audio 0:12]',...media}]);
+    assert.equal((await send({auth:otherToken,externalId:foreign,automatic:true})).body.reason,'not_needed');
+    const theirs=await send({auth:otherToken,externalId:foreign}) as {body:{ok?:boolean;applied?:boolean;transcriptionId?:string}};assert.equal(theirs.body.ok,true);assert.equal(theirs.body.applied,false,'only who registered it or can modify the business');
+    await reg([{externalId:foreign,text:'Texto ajeno',media:'audio',mediaInfo:{durationSeconds:12,transcribed:true,transcriptionId:theirs.body.transcriptionId}}],otherToken);assert.equal((await noteText(foreign)).text,'[audio 0:12]');
+    // Registered while it was being transcribed: the same message sent again completes it, only with a valid proof.
+    const race=`late_race_${randomUUID()}`,proofBody=(await send({externalId:race}) as {body:{applied?:boolean;transcriptionId?:string}}).body;assert.equal(proofBody.applied,false,'nothing registered yet');
+    await auto([{externalId:race,text:'[audio 0:12]',...media}]);
+    const again=(transcriptionId:string,text=TEXT)=>auto([{externalId:race,text,media:'audio',mediaInfo:{durationSeconds:12,transcribed:true,transcriptionId}}]);
+    assert.equal((await again(randomUUID()))[0]!.status,'duplicate');assert.equal((await noteText(race)).text,'[audio 0:12]','no proof, no change');
+    const completed=(await again(proofBody.transcriptionId!))[0]! as Result&{applied?:boolean};assert.equal(completed.status,'duplicate');assert.equal(completed.applied,true);assert.equal((await noteText(race)).text,TEXT);
+    await again(proofBody.transcriptionId!,'Otro texto');assert.equal((await noteText(race)).text,TEXT,'a text is never overwritten');
+    // Only the fixed text is replaced.
+    const written=`late_text_${randomUUID()}`;await auto([{externalId:written,text:'Escrito a mano',...media}]);
+    assert.equal((await send({externalId:written}) as {body:{applied?:boolean}}).body.applied,false);assert.equal((await noteText(written)).text,'Escrito a mano');
+   }
+   await sql`DELETE FROM crm_message_transcriptions WHERE user_email=${seller.user.email}`.execute(db);
    // Failures are typed.
    const before=await count();
    mode='empty';assert.deepEqual((await send()).body,{ok:false,reason:'empty'});

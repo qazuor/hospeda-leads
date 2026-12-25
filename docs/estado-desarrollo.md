@@ -1,6 +1,14 @@
+## Audios de WhatsApp transcriptos al reproducirlos — 25/12/2026
+
+Rama `feat/whatsapp-audio-transcripts`, PR a `staging`. Script 2.4.0. Sin migración. Regla en `decisiones.md`.
+
+- Servidor: `messageTranscript.ts` completa el mensaje registrado; lo llaman `/_api/userscript/transcribe` (devuelve `applied`) y `/register` cuando el mensaje ya existía.
+- Script: `playedTranscripts.ts` escucha las reproducciones y `previewAudio.ts` ya no le asigna al audio anterior el que WhatsApp reproduce solo.
+- Validación local: typecheck, build, Vitest del script y de las tarjetas, `test:message-media` y `test:userscript` contra Postgres descartable. Suite completa: en CI. Falta probarlo en WhatsApp Web real.
+
 ## Diálogo de contacto: modelos primero — 24/12/2026
 
-Rama `feat/contact-dialog-templates-first`, PR a `staging`. Los vendedores no veían los mensajes modelo: «Escribir un mensaje nuevo» quedaba antes de la lista. Sin cambios de servidor ni de datos.
+#478, en producción desde el 25/12/2026 (#479). Los vendedores no veían los mensajes modelo: «Escribir un mensaje nuevo» quedaba antes de la lista. Sin cambios de servidor ni de datos.
 
 - `ContactTemplateList.tsx`: el primer modelo se destaca como «Sugerido para este negocio» (`suggestedTemplateId`: el primero de la lista, salvo que sea de otro propósito) y los demás van debajo en filas compactas. El buscador aparece desde 7 modelos.
 - «Escribir desde cero» pasa al pie, siempre visible. «Otra redacción» pasa al borrador y solo aparece si cambiaría el texto (`canRewordTemplate`); arma un borrador nuevo, igual que cambiar de modelo.

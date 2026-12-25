@@ -14,6 +14,7 @@ import { AutoRegisterController, autoEligibility, registeredMessage } from "./au
 import {ChatBadges,badgePreference,toggleBadgePreference} from './badges';
 import { siteFor } from "./site";
 import { installAudioCapture } from "./previewAudio";
+import { PlayedAudioTranscriber } from "./playedTranscripts";
 import { listenForInstagramHandoff } from "./instagramBridge";
 import { startInstagramApp } from "./instagramApp/start";
 import { gmInstagramStore } from "./instagramApp/storage";
@@ -25,7 +26,8 @@ import { startUserscriptPresence } from './presence';
 const BASE = (import.meta as ImportMeta & { env: { USERSCRIPT_CRM_BASE_URL?: string } }).env.USERSCRIPT_CRM_BASE_URL || "https://crm.hospeda.com.ar";
 const TOKEN_KEY = "hospeda-userscript-token", choicesKey = (phone: string | null) => `hospeda-userscript-choice:${phone || "unknown"}`;
 let observer: MutationObserver | null = null, badgesRootObserver: MutationObserver | null = null, timer = 0, updateInterval = 0, updateCheck: () => void = () => {}, lastFingerprint = "", activeChat = "", previewOpen = false;
-let autoController:AutoRegisterController|null=null,autoMessage="",autoFlash:{text:string;until:number}|null=null;
+let autoController:AutoRegisterController|null=null,audioTranscriber:PlayedAudioTranscriber|null=null,autoMessage="",autoFlash:{text:string;until:number}|null=null;
+function stopAuto():void{autoController?.stop();autoController=null;audioTranscriber?.stop();audioTranscriber=null;}
 let chatBadges:ChatBadges|null=null,badgeError:string|undefined,badgePane:HTMLElement|null=null;
 // Read in start() for WhatsApp only: on Instagram the script reads no WhatsApp value from GM storage (spec 94 §2.4, spec 97 §5.4).
 let autoPreference=true;
@@ -46,7 +48,7 @@ function whatsappAccountGate(): boolean {
   let loggedIn: string | null = null; try { loggedIn = loggedInWhatsappPhone(window.localStorage); } catch { /* storage may be unavailable in a restricted browser context */ }
   const expected = status?.value.whatsappAccounts ?? status?.value.whatsappAccount ?? null, state = status ? whatsappAccountState({ expected, loggedIn }) : "unknown";
   if (state === "unconfigured" || state === "ok") { whatsappUnknownAt = 0; window.clearTimeout(unknownNoticeTimer); document.getElementById("hospeda-userscript-account-notice")?.remove(); if(whatsappOff){whatsappOff=false;const root=getAppRoot();if(observer&&root)observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["data-id","title","data-pre-plain-text"]});badgesRootObserver?.observe(document.body,{subtree:true,childList:true});const pane=document.querySelector<HTMLElement>("#pane-side");if(pane&&chatBadges)chatBadges.start(pane);schedule();if(updateCheck&&!updateInterval)updateInterval=window.setInterval(updateCheck,UPDATE_CHECK_MS);} return true; }
-  autoController?.stop(); autoController = null; autoMessage=""; chatBadges?.stop(); badgesRootObserver?.disconnect(); cache.clear(); activeChat="";lastFingerprint="";previewOpen=false;document.getElementById("hospeda-userscript-banner")?.remove();document.getElementById(UPDATE_PROMPT_ID)?.remove();window.clearTimeout(unknownNoticeTimer);unknownNoticeTimer=0;
+  stopAuto(); autoMessage=""; chatBadges?.stop(); badgesRootObserver?.disconnect(); cache.clear(); activeChat="";lastFingerprint="";previewOpen=false;document.getElementById("hospeda-userscript-banner")?.remove();document.getElementById(UPDATE_PROMPT_ID)?.remove();window.clearTimeout(unknownNoticeTimer);unknownNoticeTimer=0;
   whatsappOff = true;
   window.clearInterval(updateInterval); updateInterval=0;
   window.clearTimeout(timer); observer?.disconnect(); document.getElementById("hospeda-userscript-banner")?.remove();
@@ -110,7 +112,7 @@ async function update(): Promise<void> {
   if (!chat || !chat.ok) {
     const state = !chat ? "none" : chat.reason;
     if (state === lastFingerprint && document.getElementById("hospeda-userscript-banner")) return;
-    lastFingerprint = state; activeChat = ""; previewOpen = false;autoController?.stop();autoController=null;autoMessage="";
+    lastFingerprint = state; activeChat = ""; previewOpen = false;stopAuto();autoMessage="";
     const known = await resolveStatus(); if (lastFingerprint !== state || isEditing() || (token() && !whatsappAccountGate())) return;
     renderBanner({ ...baseOptions(), ...known, unreadable: state === "unreadable", group: state === "unsupported-group" });
     return;
@@ -118,7 +120,7 @@ async function update(): Promise<void> {
   const fingerprint = messageFingerprint(chat.title, chat.messages), chatKey = `${chat.title}:${chat.phone || ""}`;
   if (chatKey === activeChat && previewOpen) { lastFingerprint = fingerprint; return; }
   if (fingerprint === lastFingerprint && document.getElementById("hospeda-userscript-banner")) return;
-  const changedChat = activeChat !== chatKey; if (changedChat) { autoController?.stop();autoController=null;autoMessage="";previewOpen = false; if (isAutoOpen()) setPanelOpen(true); } activeChat = chatKey; lastFingerprint = fingerprint;
+  const changedChat = activeChat !== chatKey; if (changedChat) { stopAuto();autoMessage="";previewOpen = false; if (isAutoOpen()) setPanelOpen(true); } activeChat = chatKey; lastFingerprint = fingerprint;
   const code = parseCode(chat.title); let context: ContextResponse | null = null, error: string | undefined, requiredVersion: string | null = null;
   try { context = await resolveContext(code, chat.phone); }
   catch (cause) {
@@ -137,7 +139,9 @@ async function update(): Promise<void> {
   if (typeof context?.autoRegister === "boolean" && context.autoRegister !== autoPreference) { autoPreference = context.autoRegister; GM_setValue("hospeda-userscript-auto-register", autoPreference); }
   const auto=autoEligibility(selected,matches,autoPreference);
   const autoTodayCount=autoCount&&autoCount.accountId===selected?.accountId&&autoCount.expiresAt>Date.now()?autoCount.value:0;
-  if(auto.active&&selected?.autoRegister?.since&&token()&&!autoController){autoController=new AutoRegisterController(BASE,token(),selected.accountId,selected.autoRegister.since,chatKey,()=>activeChat,message=>{autoMessage=message;lastFingerprint="";void update();},count=>{chatBadges?.refreshChat(chat.title,chat.phone);if(count>0){autoFlash={text:registeredMessage(count),until:Date.now()+6000};autoCount=null;lastFingerprint="";void update();window.setTimeout(()=>{lastFingerprint="";void update();},6100);}});autoController.start();}else if(!auto.active){autoController?.stop();autoController=null;}
+  if(auto.active&&selected?.autoRegister?.since&&token()&&!autoController){
+   const repaint=()=>{lastFingerprint="";void update();},transcriber=audioTranscriber=new PlayedAudioTranscriber({base:BASE,token:token(),accountId:selected.accountId,since:selected.autoRegister.since,isCurrent:()=>activeChat===chatKey,onDone:()=>{autoMessage="";autoFlash={text:"Audio transcripto en el CRM",until:Date.now()+6000};repaint();window.setTimeout(repaint,6100);},onError:message=>{autoMessage=message;repaint();}});
+   autoController=new AutoRegisterController(BASE,token(),selected.accountId,selected.autoRegister.since,chatKey,()=>activeChat,message=>{autoMessage=message;lastFingerprint="";void update();},count=>{chatBadges?.refreshChat(chat.title,chat.phone);if(count>0){autoFlash={text:registeredMessage(count),until:Date.now()+6000};autoCount=null;lastFingerprint="";void update();window.setTimeout(()=>{lastFingerprint="";void update();},6100);}},ids=>{for(const id of ids)void transcriber.settle(id);});autoController.start();transcriber.start();}else if(!auto.active){stopAuto();}
   const controller = token() ? new RegisterController(BASE, token()) : null, lastRegister = GM_getValue<string | null>("hospeda-userscript-last-register", null);
   renderBanner({ ...baseOptions(), context, selected, error, requiredVersion, register: controller, title: chat.title, phone: chat.phone,
     isCurrentChat: () => { const current = currentChat(); return current.ok && `${current.title}:${current.phone || ""}` === chatKey; },

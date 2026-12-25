@@ -35,7 +35,7 @@ const actionLabel:Record<string,string>={
   email_reply_under_restriction:"Respuesta con restricción de contacto",inbound_reply:"Respuesta por email",inbound_received:"Mensaje recibido",
   inbound_registered:"Mensaje registrado",inbound_dismissed:"Mensaje descartado",inbound_matched:"Mensaje asociado a un negocio",
   response_registered:"Respuesta registrada",contact_completed:"Contacto completado",contact_linked:"Mensaje vinculado a un contacto",contact_resolved:"Contacto resuelto",
-  interaction_voided:"Contacto anulado",auto_registration_voided:"Registro automático anulado",do_not_contact_activated:"Marcado No contactar",
+  interaction_voided:"Contacto anulado",auto_registration_voided:"Registro automático anulado",audio_transcribed:"Audio transcripto",do_not_contact_activated:"Marcado No contactar",
   technical_restriction_added:"Restricción técnica de contacto",technical_restriction_lifted:"Restricción técnica levantada",
   material_file_attached:"Material adjuntado",material_link_revoked:"Link de material revocado",material_links_revoked:"Links de material revocados",
   material_retry_without_attachments:"Material reenviado sin adjuntos",template_materials_resolved:"Material del modelo resuelto",message_media_material:"Material de un mensaje"
