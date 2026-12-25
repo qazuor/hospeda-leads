@@ -1,9 +1,17 @@
+## Diálogo de contacto: modelos primero — 24/12/2026
+
+Rama `feat/contact-dialog-templates-first`, PR a `staging`. Los vendedores no veían los mensajes modelo: «Escribir un mensaje nuevo» quedaba antes de la lista. Sin cambios de servidor ni de datos.
+
+- `ContactTemplateList.tsx`: el primer modelo se destaca como «Sugerido para este negocio» (`suggestedTemplateId`: el primero de la lista, salvo que sea de otro propósito) y los demás van debajo en filas compactas. El buscador aparece desde 7 modelos.
+- «Escribir desde cero» pasa al pie, siempre visible. «Otra redacción» pasa al borrador y solo aparece si cambiaría el texto (`canRewordTemplate`); arma un borrador nuevo, igual que cambiar de modelo.
+- Validación local: typecheck, build, Vitest puntual y `message-template-policy.e2e.ts` a 1280 y 390 px. Suite completa: en CI.
+
 ## Estados Contactado, En conversación y Aceptó — 24/12/2026
 
-- Rama `feat/business-status-path`. Migración 090: estado `in_conversation`, conversión de datos y trigger que pasa Nuevo a Contactado con un envío confirmado.
+- Migración 090: estado `in_conversation`, conversión de datos y trigger que pasa Nuevo a Contactado con un envío confirmado.
 - «Vendido» pasa a «Aceptó»; las estadísticas cuentan como venta solo lo que llegó a Cliente (`saleStage.ts`).
 - Reglas y motivos en `decisiones.md`. Test nuevo de la migración: `npm run test:business-status-path-migration` (dentro de `test:spec111`).
-- Pendiente: promover a `main` cuando el propietario lo pida, junto con #474.
+- En producción desde el 24/12/2026 (#475 y #474, promovidos en #476). La migración 090 convirtió 12 negocios: 6 Contactado pasaron a En conversación y 6 Nuevo a Contactado.
 
 ## Redistribución: los nuevos ya contactados no se mueven — 23/12/2026
 
