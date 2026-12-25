@@ -5,6 +5,8 @@ import {sql} from 'kysely';
 import {db} from '../helpers/db';
 import {assertBusinessAccess,CrmForbidden} from '../helpers/crmPermissions';
 import {isTransientDbError} from '../helpers/crmErrors';
+import {lockCommunication} from '../helpers/communicationService';
+import {applyTranscript,needsTranscript} from '../helpers/messageTranscript';
 import {transcribeAudio,transcriptionConfig,TRANSCRIPTION_MAX_BYTES} from '../helpers/transcription';
 import type {TranscriptionFailure} from '../helpers/transcription';
 import {scriptAuth} from './userscript';
@@ -25,7 +27,7 @@ const STATUS:Readonly<Record<TranscriptionFailure,number>>={disabled:200,too_lar
 const plain=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const fail=(reason:TranscriptionFailure)=>plain({ok:false,reason},STATUS[reason]);
 
-/** Spec 114 §7.2. Read access to the business is enough: transcribing is not contacting. Every attempt is recorded before calling the provider; only a succeeded row is proof for /register. */
+/** Spec 114 §7.2. Read access to the business is enough: transcribing is not contacting. Every attempt is recorded before calling the provider; only a succeeded row is proof for /register. `applied` says the text is already in the registered message. */
 export async function transcribe(request:Request,deps:{transcribeImpl?:typeof transcribeAudio;updateStatus?:(id:string,status:'succeeded'|'failed')=>Promise<unknown>}={}):Promise<Response>{
  let owner:string|null=null;
  try{
@@ -43,6 +45,8 @@ export async function transcribe(request:Request,deps:{transcribeImpl?:typeof tr
   if(file.size===0)return fail('unsupported');
   if(file.size>TRANSCRIPTION_MAX_BYTES)return fail('too_large');
   try{await assertBusinessAccess(db,fields.data.accountId,auth.user,false,false);}catch(e){return plain({error:e instanceof CrmForbidden?e.message:'No se encontró el negocio.'},e instanceof CrmForbidden?403:404);}
+  // A note played with the automatic registration on: nothing is paid when its message is already complete, was voided or is not this user's to complete.
+  if(form.get('automatic')==='1'&&!await needsTranscript(db,{accountId:fields.data.accountId,externalId:fields.data.externalId,user:auth.user}))return plain({ok:false,reason:'not_needed'});
   const config=transcriptionConfig();if(!config)return fail('disabled');
   // The slot is reserved before the provider is called: the advisory lock serializes concurrent requests of one user, every attempt counts
   // (failed ones included, they cost too) and at most TRANSCRIBE_MAX_IN_FLIGHT run at once. A pending row older than 2 minutes is a crashed request.
@@ -64,7 +68,12 @@ export async function transcribe(request:Request,deps:{transcribeImpl?:typeof tr
   const settled=await settle(result.ok?'succeeded':'failed');
   if(result.ok&&!settled)return fail('provider_error');
   if(!result.ok)return fail(result.reason);
-  return plain({ok:true,text:result.text,transcriptionId:id});
+  // A note the automatic registration already saved as «[audio 0:12]» gets its text now. A failure here never loses the paid transcript: the
+  // script keeps it and registers the message again with this proof.
+  const {accountId,externalId}=fields.data,{user}=auth,{text}=result;let applied=false;
+  try{applied=await db.transaction().execute(async tx=>{await lockCommunication(tx,async()=>({accountIds:[accountId]}));return applyTranscript(tx,{accountId,externalId,text,user});});}
+  catch(e){console.error('userscript_transcribe_apply_error',{name:e instanceof Error?e.name:'unknown'});}
+  return plain({ok:true,text,transcriptionId:id,applied});
  }catch(e){
   console.error('userscript_transcribe_error',{name:e instanceof Error?e.name:'unknown',message:e instanceof Error?e.message.slice(0,200):''});
   if(isTransientDbError(e))return plain({error:'Servicio ocupado, reintentá en unos segundos.'},503);

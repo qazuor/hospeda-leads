@@ -8,7 +8,7 @@ export type NextTask = { title: string; dueDate: string };
 /** A business of the chat (contract v2): status key and label, «Verificado», whether the user can contact it and its next task. No managements. */
 export type Match = { accountId: string; code: string; name: string; city: string | null; status?: string | null; statusLabel?: string | null; verified?: boolean; canContact?: boolean; nextTask?: NextTask | null; assignedUserName: string | null; doNotContact: boolean; restrictionActive: boolean; archived: boolean; url: string; openWhatsapp?: { messageId:string; openedAt: string; body?: string | null; materials?:HeldMaterial[] }[]; autoRegister?: {enabled:boolean;reason?:"global_disabled"|"auto_disabled"|"not_eligible"|string;since:string} };
 export type ContextResponse = { minVersion: string; latestVersion?: string; user: { email: string; displayName: string }; autoRegister?:boolean; hiddenMatches?: number; matches: Match[] };
-export type RegisterResult = { externalId: string; status: "created" | "duplicate" | "rejected"; kind?: "message" | "inbound"; id?: string; reason?: string };
+export type RegisterResult = { externalId: string; status: "created" | "duplicate" | "rejected"; kind?: "message" | "inbound"; id?: string; reason?: string; /** This call put the transcript in an already registered voice note. */ applied?: boolean };
 export type RegisterResponse = { results: RegisterResult[] };
 export class ApiError extends Error { constructor(message: string, public status: number, public minVersion?: string) { super(message); } }
 let requestAllowed: () => boolean = () => true;
@@ -121,23 +121,25 @@ export type DispatchResult={messageId:string;status:string;alreadyConfirmed?:boo
 export const registerCommunicationUrl=(match:{url:string}):string=>{const url=new URL(match.url);url.searchParams.set("register","whatsapp");return url.toString();};
 
 /** Spec 114 §7.2: why `transcribe` did not return text (the server's `TranscriptionFailure`). */
-export type TranscribeFailure="disabled"|"too_large"|"unsupported"|"rate_limited"|"provider_busy"|"provider_error"|"timeout"|"empty";
-export type TranscribeResponse={ok:true;text:string;transcriptionId:string}|{ok:false;reason:TranscribeFailure};
-const TRANSCRIBE_REASONS:readonly string[]=["disabled","too_large","unsupported","rate_limited","provider_busy","provider_error","timeout","empty"];
+export type TranscribeFailure="disabled"|"too_large"|"unsupported"|"rate_limited"|"provider_busy"|"provider_error"|"timeout"|"empty"|"not_needed";
+/** `applied`: the message was already registered and now shows the text (false or absent on an older CRM otherwise). */
+export type TranscribeResponse={ok:true;text:string;transcriptionId:string;applied?:boolean}|{ok:false;reason:TranscribeFailure};
+const TRANSCRIBE_REASONS:readonly string[]=["disabled","too_large","unsupported","rate_limited","provider_busy","provider_error","timeout","empty","not_needed"];
 /**
  * Uploads one voice note (multipart, never JSON) and returns the CRM's typed answer. A provider failure is a normal `{ok:false,reason}` result
  * (the audio then registers as the placeholder); only auth, permission and connection problems reject with an ApiError. No automatic retry.
  */
-export function transcribeAudio(base:string,token:string,payload:{accountId:string;externalId:string;durationSeconds?:number|null;audio:Blob}):Promise<TranscribeResponse>{
+export function transcribeAudio(base:string,token:string,payload:{accountId:string;externalId:string;durationSeconds?:number|null;audio:Blob;/** From a played note, not the preview: the CRM answers `not_needed` without paying when the registered message cannot be completed. */automatic?:boolean}):Promise<TranscribeResponse>{
  if(!requestAllowed())return Promise.reject(new ApiError("El script está apagado para esta cuenta.",409));
  return new Promise((resolve,reject)=>{
   const form=new FormData();form.set("accountId",payload.accountId);form.set("externalId",payload.externalId);
   if(payload.durationSeconds!=null)form.set("durationSeconds",String(Math.round(payload.durationSeconds)));
+  if(payload.automatic)form.set("automatic","1");
   form.set("file",payload.audio,"voice.ogg");
   GM_xmlhttpRequest({method:"POST",url:`${base}/_api/userscript/transcribe`,headers:{Authorization:`Bearer ${token}`,"X-Hospeda-Userscript-Version":USERSCRIPT_VERSION},data:form,timeout:90_000,responseType:"json",
    onload:response=>{
-    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {ok?:boolean;text?:string;transcriptionId?:string;reason?:string;error?:string};
-    if(body.ok===true&&typeof body.text==="string"&&typeof body.transcriptionId==="string"){resolve({ok:true,text:body.text,transcriptionId:body.transcriptionId});return;}
+    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {ok?:boolean;text?:string;transcriptionId?:string;applied?:boolean;reason?:string;error?:string};
+    if(body.ok===true&&typeof body.text==="string"&&typeof body.transcriptionId==="string"){resolve({ok:true,text:body.text,transcriptionId:body.transcriptionId,applied:body.applied===true});return;}
     if(body.ok===false&&typeof body.reason==="string"&&TRANSCRIBE_REASONS.includes(body.reason)){resolve({ok:false,reason:body.reason as TranscribeFailure});return;}
     // An older CRM has no such route: transcription is simply not available there (the audio registers as the placeholder).
     if(response.status===404){resolve({ok:false,reason:"disabled"});return;}
