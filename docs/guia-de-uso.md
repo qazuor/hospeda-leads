@@ -791,7 +791,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 **Cuándo usarlo:** Cuando registrás mensajes con un PDF, una imagen o una nota de voz.
 
 1. Si mandaste un material de venta, la vista previa muestra cuál es. Si no es el correcto, tocá «Cambiar» y elegí otro.
-2. Para una nota de voz, reproducila primero en WhatsApp. La vista previa la transcribe y muestra «🎤 Audio transcripto». Si falla, tocá «Reintentar».
+2. Para una nota de voz, reproducila en WhatsApp. Con el registro automático activo, el texto se completa solo en el mensaje ya registrado y el panel avisa «Audio transcripto en el CRM». Si registrás a mano, reproducila antes: la vista previa muestra «🎤 Audio transcripto» y, si falla, «Reintentar».
 3. Una imagen que no es un material muestra «Se guardará una copia». Al confirmar, la copia se sube con el mensaje.
 
 **Qué queda al terminar:** En la historia del negocio ves la tarjeta del material, la miniatura de la imagen o el texto del audio con su duración, en lugar del texto fijo [imagen] o [audio].
@@ -799,7 +799,7 @@ Instalá el script de Hospeda (versión 2.0.0) en WhatsApp Web para ver el negoc
 **Tené en cuenta:**
 
 - Si el material quedó mal asociado, en la historia del negocio tocá «Cambiar material» o, si no tiene, «Elegir material». Necesitás poder modificar el negocio.
-- Un audio que no reprodujiste queda como texto fijo con su duración, sin transcripción. La vista previa te avisa: «Reproducí el audio en WhatsApp para transcribirlo».
+- Un audio que no reprodujiste, también uno que grabaste vos, queda como texto fijo con su duración y el aviso «Sin transcribir». Reproducilo en WhatsApp Web cuando quieras y se completa. La vista previa también te avisa: «Reproducí el audio en WhatsApp para transcribirlo».
 - Un álbum de varias fotos queda como [álbum: N fotos], sin material ni copia.
 - La voz del cliente se transcribe con OpenAI. El audio no se guarda en el CRM; solo el texto.
 

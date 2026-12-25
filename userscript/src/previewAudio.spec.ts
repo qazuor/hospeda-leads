@@ -108,6 +108,21 @@ describe("installAudioCapture (a detached Audio plays the note, verified in What
     await detached("blob:https://web.whatsapp.com/two").play();
     expect(playedAudioUrl("AUD2")).toBe("blob:https://web.whatsapp.com/two"); expect(playedAudioUrl("AUD1")).toBeNull();
   });
+  it("does not give the next note, which WhatsApp starts by itself, to the note that was clicked", async () => {
+    vi.useFakeTimers();
+    try {
+      document.body.innerHTML = `<div id="main">${row("AUD1")}${row("AUD2")}</div>`;
+      const button = (id: string) => document.querySelector<HTMLElement>(`[data-id='${id}'] button`)!;
+      button("AUD1").click(); await detached("blob:one").play(); button("AUD1").setAttribute("aria-label", "Pausar mensaje de voz");
+      // The first one ends: the second starts while the first button still reads «Pausar»; the label moves a moment later.
+      await detached("blob:two").play(); expect(playedAudioUrl("AUD1")).toBe("blob:one"); expect(playedAudioUrl("AUD2")).toBeNull();
+      button("AUD1").setAttribute("aria-label", "Reproducir mensaje de voz"); button("AUD2").setAttribute("aria-label", "Pausar mensaje de voz"); vi.advanceTimersByTime(400);
+      expect(playedAudioUrl("AUD1")).toBe("blob:one"); expect(playedAudioUrl("AUD2")).toBe("blob:two");
+      // Pausing is not a request to play: the click does not claim the next sound.
+      forgetPlayed(); button("AUD2").click(); button("AUD2").setAttribute("aria-label", "Reproducir mensaje de voz"); await detached("blob:three").play(); vi.advanceTimersByTime(400);
+      expect(playedAudioUrl("AUD2")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
   it("keeps a bounded map and reads the blob with the page fetch when the sandbox fetch fails", async () => {
     for (let i = 0; i < 70; i++) rememberPlayed(`M${i}`, `blob:${i}`);
     expect(playedAudioUrl("M0")).toBeNull(); expect(playedAudioUrl("M69")).toBe("blob:69");

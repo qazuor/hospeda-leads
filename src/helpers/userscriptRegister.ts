@@ -11,7 +11,8 @@ import type {User} from './User';
 import {autoRegisterEligibility} from './autoRegistration';
 import {notifyBusinessReplied} from './inboundNotice';
 import {markInConversationOnInbound} from './inboundContacted';
-import {readMessageMedia,writeMessageMedia} from './messageMediaRegister';
+import {provenTranscription,readMessageMedia,writeMessageMedia} from './messageMediaRegister';
+import {applyTranscript} from './messageTranscript';
 import type {MediaBatchContext,UserscriptMediaInfo,UserscriptMediaResult} from './messageMediaRegister';
 
 export type UserscriptMessage={externalId:string;direction:'in'|'out';text:string;sentAt:string|null;author:string|null;media?:'document'|'image'|'video'|'audio'|null;mediaInfo?:UserscriptMediaInfo};
@@ -98,7 +99,11 @@ async function registerOne(e:Executor,b:UserscriptBatch,m:UserscriptMessage,user
   const eligibility=await autoRegisterEligibility(e,b.accountId,user);
   if(sentAt.getTime()<new Date(eligibility.since).getTime())return {externalId:m.externalId,status:'rejected',reason:'El mensaje es anterior al inicio del registro automático.'};
  }
- const old=await existing(e,b,m);if(old)return {...old,media:old.id&&m.media?await readMessageMedia(e,{direction:m.direction,targetId:old.id}):null};
+ const old=await existing(e,b,m);
+ // A voice note registered before it was transcribed: the same message sent again with a proven transcript completes it.
+ const proof=m.mediaInfo?.transcribed===true?m.mediaInfo.transcriptionId:null;
+ if(old?.status==='duplicate'&&m.media==='audio'&&proof&&await provenTranscription(e,{accountId:b.accountId,externalId:m.externalId,transcriptionId:proof,user}))await applyTranscript(e,{accountId:b.accountId,externalId:m.externalId,text:m.text,user});
+ if(old)return {...old,media:old.id&&m.media?await readMessageMedia(e,{direction:m.direction,targetId:old.id}):null};
  const pending=m.direction==='out'?await matchingPending(e,b,sentAt,m.text,user):null;
  const before=pending?(await sql<{id:string;status:string;body:string|null;textBody:string|null;summary:string|null;completedAt:Date|null;completedByEmail:string|null;lastInteractionAt:Date|null;revision:number;activityId:string|null;taskId:string|null;purpose:string|null;taskStatus:string|null;taskResult:string|null;taskCompletedAt:Date|null;activityResult:string|null;activityOccurredAt:Date|null;isClient:boolean}>`SELECT m.id::text,m.status,m.body,m.text_body AS "textBody",m.summary,m.completed_at AS "completedAt",m.completed_by_email AS "completedByEmail",m.last_interaction_at AS "lastInteractionAt",m.revision,m.activity_id::text AS "activityId",m.task_id::text AS "taskId",m.purpose,t.status AS "taskStatus",t.result AS "taskResult",t.completed_at AS "taskCompletedAt",a.result AS "activityResult",a.occurred_at AS "activityOccurredAt",b.is_client AS "isClient" FROM crm_messages m JOIN crm_accounts b ON b.id=m.account_id LEFT JOIN crm_tasks t ON t.id=m.task_id LEFT JOIN crm_activities a ON a.id=m.activity_id WHERE m.id=${pending.id}::uuid`.execute(e)).rows[0]:undefined;
  const result=m.direction==='in'?await registerInbound(e,b,m,sentAt,user):await registerOutbound(e,b,m,sentAt,user);

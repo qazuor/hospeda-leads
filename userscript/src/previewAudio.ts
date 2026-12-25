@@ -25,6 +25,12 @@ export const cachedTranscript = (key: string, now = Date.now()): AudioTranscript
 export const rememberTranscript = (key: string, transcript: AudioTranscript, now = Date.now()): void => { cache.set(key, { at: now, transcript }); if (cache.size > 200) cache.delete(cache.keys().next().value!); };
 export const forgetTranscripts = (): void => { cache.clear(); failures.clear(); };
 
+/** A transcribed voice note registers with its text as the message text and the CRM's proof (spec 114 §7.1); anything else goes untouched. */
+export function withTranscript(message: ChatMessage, transcript: AudioTranscript | null): ChatMessage {
+  if (message.media !== "audio" || !transcript) return message;
+  return { ...message, text: transcript.text.slice(0, 10000), mediaInfo: { ...message.mediaInfo, transcribed: true, transcriptionId: transcript.transcriptionId } };
+}
+
 /** What the page does when a voice note plays (verified in WhatsApp Web, 06/12/2026): it calls `play()` on a DETACHED `<audio>` whose `currentSrc` is a `blob:` URL; no element enters the DOM. */
 const PLAYED_MAX = 60, CLICK_WINDOW_MS = 15_000, played = new Map<string, string>();
 const PTT_BUTTON = "[data-testid='ptt_audio_body'] button";
@@ -34,7 +40,12 @@ const pageWindow = (): Window & typeof globalThis => (typeof unsafeWindow !== "u
 const rowIdOf = (node: Element | null): string | null => { const row = node?.closest("[data-id]"); return row && row.closest("#main") ? row.getAttribute("data-id") : null; };
 /** The row whose voice-note button currently reads «Pausar»: the one playing right now. */
 const playingRowId = (doc: Document): string | null => { for (const button of doc.querySelectorAll<HTMLElement>(PTT_BUTTON)) if (/pausar/i.test(button.getAttribute("aria-label") || "")) { const id = rowIdOf(button); if (id) return id; } return null; };
-export const rememberPlayed = (id: string, url: string): void => { played.delete(id); played.set(id, url); while (played.size > PLAYED_MAX) played.delete(played.keys().next().value!); };
+const listeners = new Set<(id: string) => void>();
+/** Calls `listener` with the message id each time a voice note plays; returns the unsubscribe. */
+export const onAudioPlayed = (listener: (id: string) => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const rememberPlayed = (id: string, url: string): void => { played.delete(id); played.set(id, url); while (played.size > PLAYED_MAX) played.delete(played.keys().next().value!); for (const listener of listeners) { try { listener(id); } catch { /* never break the page */ } } };
+/** Without a click the row is only a guess: WhatsApp plays the next note by itself while the previous button may still read «Pausar», so a guess never replaces another sound. */
+const rememberGuess = (id: string, url: string): boolean => { const known = played.get(id); if (known && known !== url) return false; rememberPlayed(id, url); return true; };
 export const forgetPlayed = (): void => { played.clear(); lastClick = null; };
 
 /**
@@ -46,15 +57,17 @@ export function installAudioCapture(win: Window & typeof globalThis = pageWindow
   try {
     if (hooked.has(win)) return; hooked.add(win);
     const doc = win.document;
-    doc.addEventListener("click", event => { try { const id = event.target instanceof Element && event.target.closest(PTT_BUTTON) ? rowIdOf(event.target) : null; if (id) lastClick = { id, at: Date.now() }; } catch { /* never break the page */ } }, true);
+    doc.addEventListener("click", event => { try { const button = event.target instanceof Element ? event.target.closest(PTT_BUTTON) : null, id = button ? rowIdOf(button) : null; if (id) lastClick = /pausar/i.test(button!.getAttribute("aria-label") || "") ? null : { id, at: Date.now() }; } catch { /* never break the page */ } }, true);
     const proto = win.HTMLMediaElement.prototype, original = proto.play;
     proto.play = function (this: HTMLMediaElement): Promise<void> {
       try {
         const url = this.currentSrc || this.src;
         if (url && url.startsWith("blob:")) {
-          const click = lastClick && Date.now() - lastClick.at < CLICK_WINDOW_MS ? lastClick.id : null, now = click ?? playingRowId(doc);
-          if (now) rememberPlayed(now, url);
-          else win.setTimeout(() => { try { const late = playingRowId(doc); if (late) rememberPlayed(late, url); } catch { /* ignore */ } }, 400);
+          const click = lastClick && Date.now() - lastClick.at < CLICK_WINDOW_MS ? lastClick.id : null, now = click ? null : playingRowId(doc);
+          // One click explains one play: the next note WhatsApp starts by itself is not the clicked one.
+          lastClick = null;
+          if (click) rememberPlayed(click, url);
+          else if (!now || !rememberGuess(now, url)) win.setTimeout(() => { try { const late = playingRowId(doc); if (late) rememberGuess(late, url); } catch { /* ignore */ } }, 400);
         }
       } catch { /* never break the page */ }
       return original.apply(this, arguments as unknown as []);
@@ -95,6 +108,9 @@ export function limiter(limit: number): <T>(task: () => Promise<T>) => Promise<T
 
 const DETERMINISTIC: readonly TranscribeFailure[] = ["empty", "unsupported", "too_large"];
 const failures = new Map<string, TranscribeFailure>();
+/** A failure that would repeat with the same audio (nothing said, unknown format, too large): it is not paid for again. */
+export const knownFailure = (key: string): TranscribeFailure | null => failures.get(key) ?? null;
+export const rememberFailure = (key: string, reason: TranscribeFailure): void => { if (DETERMINISTIC.includes(reason)) failures.set(key, reason); };
 
 /**
  * Extra line of a voice note in the register preview (spec 114 §5.1). Outside the row's `<label>`, so its buttons never toggle the checkbox.
@@ -135,7 +151,7 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
         const response = await transcribe(audio);
         // A transcript the CRM issued is kept even when the preview was closed meanwhile, so reopening it never pays twice; only the DOM work is skipped.
         if (response.ok) { result = { text: response.text, transcriptionId: response.transcriptionId }; rememberTranscript(cacheKey, result); }
-        else if (DETERMINISTIC.includes(response.reason)) failures.set(cacheKey, response.reason);
+        else rememberFailure(cacheKey, response.reason);
         if (disposed) return;
         if (response.ok) { state = { kind: "done" }; onText(response.text); paint(); return; }
         fail(response.reason);

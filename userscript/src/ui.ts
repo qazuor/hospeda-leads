@@ -14,7 +14,7 @@ import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, p
 import { emptyMaterialListing } from "./materials";
 import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
 import { createImageCopy, imageOfMessage, runCopyPhase, type ImageCopy } from "./imageCopy";
-import { limiter, previewAudioLine, readPlayedAudio, type AudioTranscript } from "./previewAudio";
+import { limiter, previewAudioLine, readPlayedAudio, withTranscript, type AudioTranscript } from "./previewAudio";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
 const ID = "hospeda-userscript-banner";
@@ -340,12 +340,6 @@ export function openWhatsappNotice(open: readonly { openedAt: string; body?: str
   const first = new Date(matching[0]!.openedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
   const count = matching.length === 1 ? "un WhatsApp abierto" : `${matching.length} WhatsApp abiertos`;
   return `Tenés ${count} desde el CRM para este número (el primero, ${first}). El mensaje enviado lo completa en el CRM y no se registra dos veces.`;
-}
-
-/** A transcribed voice note registers with its text as the message text and the CRM's proof (spec 114 §7.1); anything else goes untouched. */
-export function withTranscript(message: ChatMessage, transcript: AudioTranscript | null): ChatMessage {
-  if (message.media !== "audio" || !transcript) return message;
-  return { ...message, text: transcript.text.slice(0, 10000), mediaInfo: { ...message.mediaInfo, transcribed: true, transcriptionId: transcript.transcriptionId } };
 }
 
 /** An image whose copy the CRM stored registers with the proof of that upload (spec 114 §7.1); anything else goes untouched. */

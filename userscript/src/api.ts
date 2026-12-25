@@ -122,7 +122,8 @@ export const registerCommunicationUrl=(match:{url:string}):string=>{const url=ne
 
 /** Spec 114 §7.2: why `transcribe` did not return text (the server's `TranscriptionFailure`). */
 export type TranscribeFailure="disabled"|"too_large"|"unsupported"|"rate_limited"|"provider_busy"|"provider_error"|"timeout"|"empty";
-export type TranscribeResponse={ok:true;text:string;transcriptionId:string}|{ok:false;reason:TranscribeFailure};
+/** `applied`: the message was already registered and now shows the text (false or absent on an older CRM otherwise). */
+export type TranscribeResponse={ok:true;text:string;transcriptionId:string;applied?:boolean}|{ok:false;reason:TranscribeFailure};
 const TRANSCRIBE_REASONS:readonly string[]=["disabled","too_large","unsupported","rate_limited","provider_busy","provider_error","timeout","empty"];
 /**
  * Uploads one voice note (multipart, never JSON) and returns the CRM's typed answer. A provider failure is a normal `{ok:false,reason}` result
@@ -136,8 +137,8 @@ export function transcribeAudio(base:string,token:string,payload:{accountId:stri
   form.set("file",payload.audio,"voice.ogg");
   GM_xmlhttpRequest({method:"POST",url:`${base}/_api/userscript/transcribe`,headers:{Authorization:`Bearer ${token}`,"X-Hospeda-Userscript-Version":USERSCRIPT_VERSION},data:form,timeout:90_000,responseType:"json",
    onload:response=>{
-    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {ok?:boolean;text?:string;transcriptionId?:string;reason?:string;error?:string};
-    if(body.ok===true&&typeof body.text==="string"&&typeof body.transcriptionId==="string"){resolve({ok:true,text:body.text,transcriptionId:body.transcriptionId});return;}
+    const body=(response.response||(()=>{try{return JSON.parse(response.responseText);}catch{return {};}})()) as {ok?:boolean;text?:string;transcriptionId?:string;applied?:boolean;reason?:string;error?:string};
+    if(body.ok===true&&typeof body.text==="string"&&typeof body.transcriptionId==="string"){resolve({ok:true,text:body.text,transcriptionId:body.transcriptionId,applied:body.applied===true});return;}
     if(body.ok===false&&typeof body.reason==="string"&&TRANSCRIBE_REASONS.includes(body.reason)){resolve({ok:false,reason:body.reason as TranscribeFailure});return;}
     // An older CRM has no such route: transcription is simply not available there (the audio registers as the placeholder).
     if(response.status===404){resolve({ok:false,reason:"disabled"});return;}
