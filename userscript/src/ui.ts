@@ -14,7 +14,7 @@ import { attachPlan, attachToChat, captureAttachContext, downloadMaterialFile, p
 import { emptyMaterialListing } from "./materials";
 import { hasMaterialLine, previewMediaLine, type MaterialChoice, type PreviewMaterials } from "./previewMedia";
 import { createImageCopy, imageOfMessage, runCopyPhase, type ImageCopy } from "./imageCopy";
-import { limiter, previewAudioLine, readPlayedAudio, withTranscript, type AudioTranscript } from "./previewAudio";
+import { limiter, previewAudioLine, readPlayedAudio, transcriptionQueue, withTranscript, type AudioTranscript } from "./previewAudio";
 import { composerEquals, getWhatsAppComposer, pasteIntoComposer } from "./selectors";
 
 const ID = "hospeda-userscript-banner";
@@ -352,7 +352,7 @@ function showPreview(card: HTMLElement, messages: ChatMessage[], options: UiOpti
   const close = () => { disposers.forEach(dispose => dispose()); copyDisposers.forEach(dispose => dispose()); view = "chat"; if (options.onPreviewChange) options.onPreviewChange(false); else renderBanner(options); };
   const header = el("div", "bar"), title = el("div", "title"); title.append(el("strong", undefined, "Registrar en el CRM"), el("span", undefined, `${selected.name} · ${selected.code}`)); header.append(title, icon("Cerrar vista previa", CLOSE, close));
   // The CRM runs at most 2 transcriptions per user at once; more played audios wait their turn instead of tripping that cap.
-  const audioQueue = limiter(2), compressQueue = limiter(1), uploadQueue = limiter(2), copies = new Map<string, { copy: ImageCopy; wanted: () => boolean }>(), copyDisposers: (() => void)[] = [], inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], transcripts = new Map<string, () => AudioTranscript | null>(), disposers: (() => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
+  const audioQueue = transcriptionQueue, compressQueue = limiter(1), uploadQueue = limiter(2), copies = new Map<string, { copy: ImageCopy; wanted: () => boolean }>(), copyDisposers: (() => void)[] = [], inputs: HTMLInputElement[] = [], lines: ((disabled: boolean) => void)[] = [], transcripts = new Map<string, () => AudioTranscript | null>(), disposers: (() => void)[] = [], updates: (() => void)[] = [], choices = new Map<string, MaterialChoice>(), materialListing: PreviewMaterials = { listing: emptyMaterialListing(), catalog: null }, list = el("div", "list"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "Mensajes a registrar");
   for (const message of messages) {
     const row = el("label", "row"), input = el("input"), content = el("span", "content"), meta = el("span", "meta"); input.type = "checkbox"; input.checked = true; inputs.push(input);
     meta.append(el("span", `dir ${message.direction}`, message.direction === "out" ? "Enviado" : "Recibido"), el("span", undefined, timeOf(message)));

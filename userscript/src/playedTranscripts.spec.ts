@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBatch, transcribeAudio, type TranscribeResponse } from "./api";
-import { PlayedAudioTranscriber } from "./playedTranscripts";
+import { forgetHandled, PlayedAudioTranscriber } from "./playedTranscripts";
 import { cachedTranscript, forgetPlayed, forgetTranscripts, rememberPlayed } from "./previewAudio";
 import { cacheAccepted } from "./register";
 import { readChat, type ChatMessage } from "./selectors";
@@ -19,7 +19,7 @@ const start = () => { active = new PlayedAudioTranscriber({ base: "b", token: "t
 beforeEach(() => {
   const gm = new Map<string, unknown>(); vi.stubGlobal("GM_getValue", (key: string, fallback: unknown) => gm.get(key) ?? fallback); vi.stubGlobal("GM_setValue", (key: string, value: unknown) => gm.set(key, value));
   vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob([new Uint8Array(10)], { type: "audio/ogg" }))));
-  forgetTranscripts(); forgetPlayed(); current = true; onDone = vi.fn(); onError = vi.fn(); seconds = 12; chat([note()]); vi.mocked(transcribeAudio).mockResolvedValue(ok(true));
+  forgetTranscripts(); forgetPlayed(); forgetHandled(); current = true; onDone = vi.fn(); onError = vi.fn(); seconds = 12; chat([note()]); vi.mocked(transcribeAudio).mockResolvedValue(ok(true));
 });
 afterEach(() => { active?.stop(); active = null; vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
@@ -35,7 +35,7 @@ describe("PlayedAudioTranscriber", () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
   });
   it("sends the message again with the proof when it was registered meanwhile", async () => {
-    vi.mocked(transcribeAudio).mockResolvedValue(ok(false)); vi.mocked(registerBatch).mockResolvedValue({ results: [{ externalId: "AUD1", status: "duplicate" }] });
+    vi.mocked(transcribeAudio).mockResolvedValue(ok(false)); vi.mocked(registerBatch).mockResolvedValue({ results: [{ externalId: "AUD1", status: "duplicate", applied: true }] });
     const transcriber = start(); rememberPlayed("AUD1", "blob:one"); await flush();
     // Not in the CRM yet: the automatic registration will send it with the transcript.
     expect(registerBatch).not.toHaveBeenCalled(); expect(cachedTranscript("12:AUD1")).toEqual({ text: "Hola, ¿tienen lugar?", transcriptionId: PROOF });
@@ -44,9 +44,23 @@ describe("PlayedAudioTranscriber", () => {
     expect(vi.mocked(registerBatch).mock.calls[0]![2]).toMatchObject({ accountId: "12", automatic: true, messages: [{ externalId: "AUD1", text: "Hola, ¿tienen lugar?", mediaInfo: { transcribed: true, transcriptionId: PROOF } }] });
     expect(onDone).toHaveBeenCalledTimes(1);
   });
-  it("never uses a sound whose length is not the message's", async () => {
-    seconds = 40; start(); rememberPlayed("AUD1", "blob:other"); await flush();
-    expect(transcribeAudio).not.toHaveBeenCalled(); expect(onError).not.toHaveBeenCalled();
+  it("never uses a sound whose length is unknown or not the message's", async () => {
+    start(); for (const value of [40, null]) { seconds = value; rememberPlayed("AUD1", "blob:other"); await flush(); }
+    seconds = 12; chat([note({ mediaInfo: undefined })]); rememberPlayed("AUD1", "blob:one"); await flush();
+    expect(transcribeAudio).not.toHaveBeenCalled(); expect(onError).toHaveBeenCalledTimes(3);
+  });
+  it("does not repeat work or notices when the chat is opened again", async () => {
+    start(); rememberPlayed("AUD1", "blob:one"); await flush(); active!.stop(); cacheAccepted([{ externalId: "AUD1", status: "created" }]); start(); await flush();
+    expect(registerBatch).not.toHaveBeenCalled(); expect(onDone).toHaveBeenCalledTimes(1);
+    // A failed attempt waits for a new play.
+    chat([note({ externalId: "AUD2" })]); vi.mocked(transcribeAudio).mockResolvedValue({ ok: false, reason: "timeout" }); rememberPlayed("AUD2", "blob:two"); await flush(); active!.stop(); start(); await flush();
+    expect(transcribeAudio).toHaveBeenCalledTimes(2);
+  });
+  it("stays silent when the CRM has nothing to complete", async () => {
+    vi.mocked(transcribeAudio).mockResolvedValue({ ok: false, reason: "not_needed" }); start(); rememberPlayed("AUD1", "blob:one"); await flush(); rememberPlayed("AUD1", "blob:one"); await flush();
+    expect(transcribeAudio).toHaveBeenCalledTimes(1); expect(onDone).not.toHaveBeenCalled(); expect(onError).not.toHaveBeenCalled();
+    chat([note({ externalId: "AUD3" })]); vi.mocked(transcribeAudio).mockResolvedValue(ok(false)); cacheAccepted([{ externalId: "AUD3", status: "created" }]); vi.mocked(registerBatch).mockResolvedValue({ results: [{ externalId: "AUD3", status: "duplicate" }] });
+    rememberPlayed("AUD3", "blob:three"); await flush(); expect(registerBatch).toHaveBeenCalledTimes(1); expect(onDone).not.toHaveBeenCalled();
   });
   it("ignores notes older than the automatic registration, too long, of another chat or after stop", async () => {
     chat([note({ externalId: "OLD", sentAt: "2026-12-01T00:00:00.000Z" }), note({ externalId: "NOTIME", sentAt: null }), note({ externalId: "LONG", mediaInfo: { durationSeconds: 601 } }), note()]);

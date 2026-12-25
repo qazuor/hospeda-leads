@@ -6,7 +6,7 @@ import {db} from '../helpers/db';
 import {assertBusinessAccess,CrmForbidden} from '../helpers/crmPermissions';
 import {isTransientDbError} from '../helpers/crmErrors';
 import {lockCommunication} from '../helpers/communicationService';
-import {applyTranscript} from '../helpers/messageTranscript';
+import {applyTranscript,needsTranscript} from '../helpers/messageTranscript';
 import {transcribeAudio,transcriptionConfig,TRANSCRIPTION_MAX_BYTES} from '../helpers/transcription';
 import type {TranscriptionFailure} from '../helpers/transcription';
 import {scriptAuth} from './userscript';
@@ -45,6 +45,8 @@ export async function transcribe(request:Request,deps:{transcribeImpl?:typeof tr
   if(file.size===0)return fail('unsupported');
   if(file.size>TRANSCRIPTION_MAX_BYTES)return fail('too_large');
   try{await assertBusinessAccess(db,fields.data.accountId,auth.user,false,false);}catch(e){return plain({error:e instanceof CrmForbidden?e.message:'No se encontró el negocio.'},e instanceof CrmForbidden?403:404);}
+  // A note played with the automatic registration on: nothing is paid when its message is already complete, was voided or is not this user's to complete.
+  if(form.get('automatic')==='1'&&!await needsTranscript(db,{accountId:fields.data.accountId,externalId:fields.data.externalId,user:auth.user}))return plain({ok:false,reason:'not_needed'});
   const config=transcriptionConfig();if(!config)return fail('disabled');
   // The slot is reserved before the provider is called: the advisory lock serializes concurrent requests of one user, every attempt counts
   // (failed ones included, they cost too) and at most TRANSCRIBE_MAX_IN_FLIGHT run at once. A pending row older than 2 minutes is a crashed request.

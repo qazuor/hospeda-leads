@@ -108,6 +108,13 @@ describe("installAudioCapture (a detached Audio plays the note, verified in What
     await detached("blob:https://web.whatsapp.com/two").play();
     expect(playedAudioUrl("AUD2")).toBe("blob:https://web.whatsapp.com/two"); expect(playedAudioUrl("AUD1")).toBeNull();
   });
+  it("gives no message the sounds of two notes clicked before either played, nor a video's", async () => {
+    document.body.innerHTML = `<div id="main">${row("AUD1")}${row("AUD2")}</div>`; const click = (id: string) => document.querySelector<HTMLElement>(`[data-id='${id}'] button`)!.click();
+    click("AUD1"); click("AUD2"); await detached("blob:one").play(); await detached("blob:two").play();
+    expect(playedAudioUrl("AUD1")).toBeNull(); expect(playedAudioUrl("AUD2")).toBeNull();
+    const video = document.createElement("video"); Object.defineProperty(video, "currentSrc", { value: "blob:video" });
+    click("AUD1"); await video.play(); await detached("blob:one").play(); expect(playedAudioUrl("AUD1")).toBe("blob:one");
+  });
   it("does not give the next note, which WhatsApp starts by itself, to the note that was clicked", async () => {
     vi.useFakeTimers();
     try {
