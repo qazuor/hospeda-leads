@@ -59,14 +59,13 @@ export function installAudioCapture(win: Window & typeof globalThis = pageWindow
   try {
     if (hooked.has(win)) return; hooked.add(win);
     const doc = win.document;
-    doc.addEventListener("click", event => { try { const button = event.target instanceof Element ? event.target.closest(PTT_BUTTON) : null, id = button ? rowIdOf(button) : null; if (!id) return; waitingClicks = waitingClicks.filter(click => click.id !== id); if (!/pausar/i.test(button!.getAttribute("aria-label") || "")) waitingClicks.push({ id, at: Date.now() }); } catch { /* never break the page */ } }, true);
+    doc.addEventListener("click", event => { try { const button = event.target instanceof Element ? event.target.closest(PTT_BUTTON) : null, id = button ? rowIdOf(button) : null; if (!id) return; waitingClicks = waitingClicks.filter(click => click.id !== id); if (!/pausar/i.test(button!.getAttribute("aria-label") || "")) { const now = Date.now(); waitingClicks = waitingClicks.filter(click => now - click.at < CLICK_WINDOW_MS); for (const click of waitingClicks) click.id = null; waitingClicks.push({ id: waitingClicks.length ? null : id, at: now }); } } catch { /* never break the page */ } }, true);
     const proto = win.HTMLMediaElement.prototype, original = proto.play;
     proto.play = function (this: HTMLMediaElement): Promise<void> {
       try {
         const url = this.currentSrc || this.src;
         if (this.tagName === "AUDIO" && url && url.startsWith("blob:")) {
           waitingClicks = waitingClicks.filter(click => Date.now() - click.at < CLICK_WINDOW_MS);
-          if (waitingClicks.length > 1) for (const click of waitingClicks) click.id = null;
           // One click explains one play: the next note WhatsApp starts by itself is not the clicked one.
           const waiting = waitingClicks.shift(), click = waiting?.id ?? null, now = waiting ? null : playingRowId(doc);
           if (click) rememberPlayed(click, url);
@@ -111,8 +110,8 @@ export function limiter(limit: number): <T>(task: () => Promise<T>) => Promise<T
 
 /** Shared by the preview and the automatic transcription: together they stay within what the CRM allows per user. */
 export const transcriptionQueue = limiter(2);
-/** Automatic transcriptions running now, by cache key: the preview waits for one instead of paying for the same note again. */
-export const automaticRuns = new Map<string, Promise<void>>();
+/** Transcriptions running now, by cache key: the preview and the automatic one wait for each other instead of paying for the same note twice. */
+export const transcriptionRuns = new Map<string, Promise<void>>();
 
 const DETERMINISTIC: readonly TranscribeFailure[] = ["empty", "unsupported", "too_large"];
 const failures = new Map<string, TranscribeFailure>();
@@ -148,8 +147,8 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
     if (state.kind === "working" || state.kind === "done" || disabled) return;
     if (manual) failures.delete(cacheKey); else { const known = failures.get(cacheKey); if (known) { fail(known); return; } }
     state = { kind: "working" }; paint();
-    await automaticRuns.get(cacheKey);
-    await schedule(async () => {
+    await transcriptionRuns.get(cacheKey);
+    const running = schedule(async () => {
       try {
         const ready = cachedTranscript(cacheKey);
         if (ready) { result = ready; if (disposed) return; state = { kind: "done" }; onText(ready.text); paint(); return; }
@@ -171,6 +170,8 @@ export function previewAudioLine({ message, cacheKey, locate, transcribe, onText
         state = { kind: "error", message: `${error instanceof Error && error.message ? error.message : "No se pudo transcribir el audio."} El audio se registra sin transcribir si seguís.`, retry: true }; paint();
       }
     });
+    transcriptionRuns.set(cacheKey, running);
+    try { await running; } finally { transcriptionRuns.delete(cacheKey); }
   };
   paint();
   if (result) onText(result.text);

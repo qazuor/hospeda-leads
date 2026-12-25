@@ -1,5 +1,5 @@
 import { registerBatch, transcribeAudio, type TranscribeFailure } from "./api";
-import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, cachedTranscript, automaticRuns, knownFailure, onAudioPlayed, playedAudioUrl, readPlayedAudio, rememberFailure, rememberTranscript, transcriptionError, transcriptionQueue, withTranscript } from "./previewAudio";
+import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, cachedTranscript, transcriptionRuns, knownFailure, onAudioPlayed, playedAudioUrl, readPlayedAudio, rememberFailure, rememberTranscript, transcriptionError, transcriptionQueue, withTranscript } from "./previewAudio";
 import { getCachedIds, registrationMessages } from "./register";
 import { readChat, type ChatMessage } from "./selectors";
 
@@ -9,7 +9,7 @@ const DURATION_TIMEOUT_MS = 5000;
 const UNVERIFIED = "No pude comprobar que el sonido sea de ese audio, así que no lo transcribí. Reproducilo de nuevo.";
 /** By business and message, for the whole visit: changing chats creates a new transcriber, and coming back must not repeat work or notices. */
 const handled = new Set<string>(), attempted = new Set<string>();
-export const forgetHandled = (): void => { handled.clear(); attempted.clear(); automaticRuns.clear(); };
+export const forgetHandled = (): void => { handled.clear(); attempted.clear(); transcriptionRuns.clear(); };
 
 /** Seconds of a clip, or null when the browser cannot tell in time. Only reads the metadata: nothing sounds. */
 export function clipSeconds(blob: Blob): Promise<number | null> {
@@ -55,10 +55,11 @@ export class PlayedAudioTranscriber {
     const note = this.notes().find(m => m.externalId === externalId); if (!note) return;
     if (cachedTranscript(this.key(externalId))) { await this.settle(externalId); return; }
     const seconds = note.mediaInfo?.durationSeconds ?? null, key = this.key(externalId);
-    if (automaticRuns.has(key) || knownFailure(key) || (seconds !== null && seconds > AUDIO_MAX_SECONDS)) return;
-    this.working.add(externalId); attempted.add(key);
-    const running = this.transcribe(externalId, seconds); automaticRuns.set(key, running);
-    try { await running; } finally { automaticRuns.delete(key); this.working.delete(externalId); }
+    const other = transcriptionRuns.get(key); if (other) { await other; await this.settle(externalId); return; }
+    if (knownFailure(key) || (seconds !== null && seconds > AUDIO_MAX_SECONDS)) return;
+    this.working.add(externalId);
+    const running = this.transcribe(externalId, seconds); transcriptionRuns.set(key, running);
+    try { await running; } finally { transcriptionRuns.delete(key); this.working.delete(externalId); }
     await this.settle(externalId);
   }
   /** Never throws. The length of the sound must be known and match the message's: a text in the wrong message is worse than none. */
@@ -67,6 +68,7 @@ export class PlayedAudioTranscriber {
     try {
       await transcriptionQueue(async () => {
         if (!this.live() || cachedTranscript(key)) return;
+        attempted.add(key);
         const audio = await readPlayedAudio(externalId); if (!audio || audio.size > AUDIO_MAX_BYTES) return;
         const real = seconds === null ? null : await (this.options.seconds ?? clipSeconds)(audio);
         if (real === null || Math.abs(real - seconds!) > DURATION_TOLERANCE_SECONDS) { if (this.live()) this.options.onError(UNVERIFIED); return; }
@@ -87,7 +89,7 @@ export class PlayedAudioTranscriber {
       const { results } = await registerBatch(this.options.base, this.options.token, { accountId: this.options.accountId, chat: { title: chat.title, phone: chat.phone }, messages: registrationMessages([withTranscript(note, transcript)]), automatic: true });
       const result = results.find(r => r.externalId === externalId); if (!result) return;
       // A duplicate the CRM did not complete already has its text or is not this seller's: nothing to announce and nothing to repeat.
-      if (result.applied || result.status === "created") this.finish(externalId); else handled.add(this.key(externalId));
+      if (result.applied || result.status === "created") this.finish(externalId); else if (result.status === "duplicate") handled.add(this.key(externalId));
     } catch { /* The transcript stays remembered: the next play of this note tries again, without paying for it twice. */ }
     finally { this.working.delete(externalId); }
   }

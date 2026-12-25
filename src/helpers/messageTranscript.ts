@@ -17,11 +17,10 @@ async function canComplete(e:Executor,{accountId,capturedBy,user}:{accountId:str
 
 /** Whether transcribing a played WhatsApp note can still serve this user: it is not registered yet, or it is and {@link applyTranscript} would complete it. */
 export async function needsTranscript(e:Executor,{accountId,externalId,user}:{accountId:string;externalId:string;user:User}):Promise<boolean>{
- const voided=(await sql`SELECT 1 FROM crm_auto_registrations WHERE channel='whatsapp' AND external_id=${externalId} AND voided_at IS NOT NULL LIMIT 1`.execute(e)).rows.length>0;
- if(voided)return false;
  const row=(await sql<{accountId:string|null;text:string|null;capturedBy:string|null;pending:boolean}>`SELECT i.account_id::text AS "accountId",i.text_body AS text,i.captured_by_email AS "capturedBy",EXISTS(SELECT 1 FROM crm_message_media mm WHERE mm.inbound_message_id=i.id AND mm.kind='audio' AND NOT mm.transcribed) AS pending FROM crm_inbound_messages i WHERE i.channel='whatsapp' AND i.external_id=${externalId}
   UNION ALL SELECT m.account_id::text,m.text_body,m.last_actor_email,EXISTS(SELECT 1 FROM crm_message_media mm WHERE mm.message_id=m.id AND mm.kind='audio' AND NOT mm.transcribed) FROM crm_messages m WHERE m.channel='whatsapp' AND m.external_id=${externalId} LIMIT 1`.execute(e)).rows[0];
- if(!row)return true;
+ // Voided and not registered again by hand: the automatic registration will not take it back.
+ if(!row)return (await sql`SELECT 1 FROM crm_auto_registrations WHERE channel='whatsapp' AND external_id=${externalId} AND voided_at IS NOT NULL LIMIT 1`.execute(e)).rows.length===0;
  return row.accountId===accountId&&row.pending&&AUDIO_PLACEHOLDER.test(row.text??'')&&canComplete(e,{accountId,capturedBy:row.capturedBy,user});
 }
 

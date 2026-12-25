@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBatch, transcribeAudio, type TranscribeResponse } from "./api";
 import { forgetHandled, PlayedAudioTranscriber } from "./playedTranscripts";
-import { cachedTranscript, forgetPlayed, forgetTranscripts, rememberPlayed } from "./previewAudio";
+import { cachedTranscript, forgetPlayed, forgetTranscripts, rememberPlayed, rememberTranscript, transcriptionRuns } from "./previewAudio";
 import { cacheAccepted } from "./register";
 import { readChat, type ChatMessage } from "./selectors";
 
@@ -61,6 +61,17 @@ describe("PlayedAudioTranscriber", () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(1); expect(onDone).not.toHaveBeenCalled(); expect(onError).not.toHaveBeenCalled();
     chat([note({ externalId: "AUD3" })]); vi.mocked(transcribeAudio).mockResolvedValue(ok(false)); cacheAccepted([{ externalId: "AUD3", status: "created" }]); vi.mocked(registerBatch).mockResolvedValue({ results: [{ externalId: "AUD3", status: "duplicate" }] });
     rememberPlayed("AUD3", "blob:three"); await flush(); expect(registerBatch).toHaveBeenCalledTimes(1); expect(onDone).not.toHaveBeenCalled();
+  });
+  it("keeps the transcript when the CRM could not save it and tries again on the next play", async () => {
+    vi.mocked(transcribeAudio).mockResolvedValue(ok(false)); cacheAccepted([{ externalId: "AUD1", status: "created" }]);
+    vi.mocked(registerBatch).mockResolvedValueOnce({ results: [{ externalId: "AUD1", status: "rejected" }] }).mockResolvedValue({ results: [{ externalId: "AUD1", status: "duplicate", applied: true }] });
+    start(); rememberPlayed("AUD1", "blob:one"); await flush(); expect(onDone).not.toHaveBeenCalled(); rememberPlayed("AUD1", "blob:one"); await flush();
+    expect(transcribeAudio).toHaveBeenCalledTimes(1); expect(registerBatch).toHaveBeenCalledTimes(2); expect(onDone).toHaveBeenCalledTimes(1);
+  });
+  it("waits for the preview when it is transcribing the same note", async () => {
+    let release = () => {}; transcriptionRuns.set("12:AUD1", new Promise<void>(resolve => { release = resolve; }));
+    start(); rememberPlayed("AUD1", "blob:one"); await flush(); rememberTranscript("12:AUD1", { text: "Hola", transcriptionId: PROOF }); release(); await flush();
+    expect(transcribeAudio).not.toHaveBeenCalled();
   });
   it("ignores notes older than the automatic registration, too long, of another chat or after stop", async () => {
     chat([note({ externalId: "OLD", sentAt: "2026-12-01T00:00:00.000Z" }), note({ externalId: "NOTIME", sentAt: null }), note({ externalId: "LONG", mediaInfo: { durationSeconds: 601 } }), note()]);
