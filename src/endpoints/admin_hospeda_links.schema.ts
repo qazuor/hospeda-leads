@@ -64,6 +64,11 @@ export type AccountPanel=LinkAccountRef&{
  /** Business history (Historia), newest first: communications, responsible changes, tasks, status changes, creation. */history:TimelineItem[];
  /** Other Hospeda links of this business. */links:{id:string;userId:string;vertical:string;status:HospedaLinkStatus}[];
 };
+/** Contact data of a business the admin may link (live, not the stored snapshot), so she can recognize it before choosing. */
+export type LinkBusinessInfo={
+ id:string;status:BusinessStatus;archived:boolean;rubros:string[];city:string|null;address:string|null;phone:string|null;whatsapp:string|null;email:string|null;
+ /** Main person first. */people:{name:string;position:string|null;phone:string|null;email:string|null}[];responsibleName:string|null;
+};
 /** Hospeda data of the client (admins only). */
 export type HospedaClientData={
  user:{email:string|null;name:string|null;phones:string[];city:string|null;region:string|null;createdAt:Date|null;closed:boolean}|null;
@@ -71,8 +76,8 @@ export type HospedaClientData={
  client:{trialStatus:string|null;trialStartedAt:Date|null;trialEndsAt:Date|null;planName:string|null;billingCycle:string|null;subscriptionStatus:string|null;firstPaymentAt:Date|null}|null;
  payments:number;
 };
-/** Detail response. `sellers`: active sellers (role user, never admins) who accepted their invitation (the attribution picker). */
-export type DetailOutput={link:HospedaLinkRow;hospeda:HospedaClientData;account:AccountPanel|null;sellers:{email:string;displayName:string;role:'admin'|'user'}[]};
+/** Detail response. `businesses`: contact data of the candidates, the linked business and the picked one (trashed or merged ones are missing). `sellers`: active sellers (role user, never admins) who accepted their invitation (the attribution picker). */
+export type DetailOutput={link:HospedaLinkRow;hospeda:HospedaClientData;account:AccountPanel|null;businesses:LinkBusinessInfo[];sellers:{email:string;displayName:string;role:'admin'|'user'}[]};
 /** Decide response. `previousAccount`: the business the link left (it does not change by itself unless `previousAccountStatus` was sent). */
 export type DecideOutput={
  link:{id:string;version:number;status:HospedaLinkStatus;accountId:string|null};account:LinkAccountRef|null;previousAccount:LinkAccountRef|null;created:boolean;
