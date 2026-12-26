@@ -25,7 +25,7 @@ export async function handle(request:Request){
       (SELECT count(*)::int FROM crm_tasks t WHERE t.assigned_user_email=u.email AND t.deleted_at IS NULL AND t.status='pending') AS "taskCount",
       COALESCE((SELECT array_agg(w.warning ORDER BY w.account_id) FROM (SELECT a.id account_id,CASE WHEN a.archived_at IS NOT NULL THEN 'H'||a.id||' está archivado y queda con '||u.display_name ELSE 'El grupo de H'||a.id||' · '||a.nombre||' tiene vendedores distintos' END warning FROM crm_account_seller_group_members m JOIN crm_account_seller_group_members peer ON peer.group_id=m.group_id JOIN crm_accounts a ON a.id=m.account_id JOIN crm_accounts p ON p.id=peer.account_id WHERE a.assigned_user_email=u.email AND ((a.archived_at IS NOT NULL AND a.deleted_at IS NULL AND a.merged_into_id IS NULL) OR (a.deleted_at IS NULL AND a.archived_at IS NULL AND a.merged_into_id IS NULL AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.merged_into_id IS NULL AND (SELECT count(DISTINCT COALESCE(x.assigned_user_email,'<none>')) FROM crm_account_seller_group_members xm JOIN crm_accounts x ON x.id=xm.account_id WHERE xm.group_id=m.group_id AND x.deleted_at IS NULL AND x.archived_at IS NULL AND x.merged_into_id IS NULL AND NOT (x.referred_to_leandro AND x.referral_mode IS NOT DISTINCT FROM 'handover'))>1)) GROUP BY a.id,a.nombre,a.archived_at) w),ARRAY[]::text[]) AS "sellerGroupWarnings"
       FROM users u ORDER BY CASE WHEN u.deactivated_at IS NULL THEN 0 ELSE 1 END,u.display_name`.execute(db).then(r=>r.rows):db.selectFrom("users").select(["id","email","displayName","role","deactivatedAt"]).orderBy("displayName").execute(),
-      admin?db.selectFrom("userPasswords").select("userId").execute():Promise.resolve([]),
+      db.selectFrom("userPasswords").select("userId").execute(),
       admin?db.selectFrom("messageTemplates").select(["id","channel","name","subject","body","vertical","commercialProfile","purpose","active"]).orderBy("vertical").orderBy("commercialProfile").orderBy("purpose").orderBy("channel").orderBy("name").execute():db.selectFrom("messageTemplates").select(["id","channel","name","subject","body","vertical","commercialProfile","purpose","active"]).where("active","=",true).orderBy("vertical").orderBy("commercialProfile").orderBy("purpose").orderBy("channel").orderBy("name").execute(),
       db.selectFrom("crmVerticals").select("name").where("active","=",true).orderBy("sortOrder").orderBy("name").execute(),
       db.selectFrom("appSettings").select(["key","value"]).where("key","in",[
@@ -63,7 +63,7 @@ export async function handle(request:Request){
         hasPassword:passwordUserIds.has(user.id),
         invitationPending:pendingInvitationUserIds.has(user.id),
         ...(deleteBlockers.has(user.id)?{deleteBlockers:deleteBlockers.get(user.id)}:{})
-      }):({id:user.id,email:user.email,displayName:user.displayName,role:user.role})),
+      }):({id:user.id,email:user.email,displayName:user.displayName,role:user.role,deactivatedAt:user.deactivatedAt,hasPassword:passwordUserIds.has(user.id)})),
       templates:templates.map(x=>({...x,id:String(x.id),materialRefs:materialRefs[String(x.id)]??[]})),
       ...(admin?{templateVersions}:{}),
       ...(admin?{messageVariables:withDefaultMessageVariables(variableSettings?.value?JSON.parse(variableSettings.value):null)}:{}),
