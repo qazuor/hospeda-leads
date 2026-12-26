@@ -80,6 +80,29 @@ try{
  try{const refused=await post({action:'resendUserInvite',userId:pending.id});const refusedBody=superjson.parse<{error:string}>(await refused.text());assert.equal(refused.status,400);assert.equal(refusedBody.error,'No se pudo mandar el email de invitación. Reintentá más tarde.');assert.doesNotMatch(refusedBody.error,/Brevo|Key not found/);
   // Smoke 3 C9: a new invite whose email fails still created the user, so it answers ok with a friendly warning instead of an error.
   const warnedEmail=`warned-${Date.now()}@example.com`;const warned=await post({action:'inviteUser',email:warnedEmail});const warnedBody=superjson.parse<{ok:boolean;warning?:string}>(await warned.text());assert.equal(warned.status,200);assert.equal(warnedBody.ok,true);assert.equal(warnedBody.warning,'El usuario quedó creado, pero no se pudo mandar el email de invitación. Reintentá más tarde con «Reenviar invitación».');assert.ok(await db.selectFrom('users').select('id').where('email','=',warnedEmail).executeTakeFirst(),'The invited user exists');}finally{globalThis.fetch=realFetch;console.error=quietError;}
+ // An existing user without password always needs a live invitation link: an expired or missing one never opens tokenless registration.
+ {
+  const [expiredUser,uninvited]=await db.insertInto('users').values([{email:`expired-${randomUUID()}@example.com`,displayName:'Expired invitee',role:'admin'},{email:`uninvited-${randomUUID()}@example.com`,displayName:'Uninvited',role:'user'}]).returning(['id','email']).execute();
+  const people=[expiredUser!,uninvited!],ids=people.map(p=>p.id),emails=people.map(p=>p.email),tokens=[randomBytes(32).toString('hex'),randomBytes(32).toString('hex')];
+  const keys=tokens.map(token=>'user_invitation:'+createHash('sha256').update(token).digest('hex'));
+  const invite=(index:number,expiresAt:Date)=>db.insertInto('appSettings').values({key:keys[index]!,value:JSON.stringify({userId:expiredUser!.id,email:expiredUser!.email,expiresAt:expiresAt.toISOString()})}).execute();
+  const attempt=(email:string,inviteToken?:string)=>register(new Request('http://localhost/_api/auth/register_with_password',{method:'POST',headers:{'Content-Type':'application/json'},body:superjson.stringify({email,fullName:'Someone Else',displayName:'Someone',phone:'5551234567',sex:'prefiero_no_decir',password:'takeover-password-123',...(inviteToken?{inviteToken}:{})})}));
+  const passwords=()=>db.selectFrom('userPasswords').select('userId').where('userId','in',ids).execute();
+  try{
+   await db.insertInto('authorizedEmails').values(emails.map(email=>({email,displayName:'Invitee',active:true}))).execute();
+   await invite(0,new Date(Date.now()-60000));
+   assert.equal((await attempt(expiredUser!.email)).status,403,'An expired invitation does not allow registering without the link');
+   assert.equal((await attempt(expiredUser!.email,tokens[0])).status,403,'The expired link is rejected');
+   assert.equal((await attempt(uninvited!.email)).status,403,'A user without any invitation cannot register without a link');
+   assert.equal((await passwords()).length,0,'No password was created');
+   await invite(1,new Date(Date.now()+3600000));
+   assert.equal((await attempt(expiredUser!.email,tokens[1])).status,200,'A live link still completes the user');
+   assert.deepEqual((await passwords()).map(row=>row.userId),[expiredUser!.id]);
+  }finally{
+   await db.deleteFrom('appSettings').where('key','in',keys).execute();await db.deleteFrom('sessions').where('userId','in',ids).execute();await db.deleteFrom('userPasswords').where('userId','in',ids).execute();
+   await db.deleteFrom('authorizedEmails').where('email','in',emails).execute();await db.deleteFrom('users').where('id','in',ids).execute();
+  }
+ }
  // Permanent delete of deactivated users: only clean users (no SET NULL / RESTRICT references) can go.
  const cookieFor=async(sessionEmail:string)=>{const res=new Response();await setServerSession(res,{id:sessionEmail,createdAt:Date.now(),lastAccessed:Date.now()});return res.headers.get('set-cookie')!.split(';')[0]!;};
  const plainUser=await fixture();const plainCookie=await cookieFor(plainUser.email);
