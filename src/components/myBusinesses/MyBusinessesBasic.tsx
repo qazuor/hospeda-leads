@@ -14,6 +14,7 @@ import { BusinessNoteDialog, type NoteTarget } from './BusinessNoteDialog';
 import { MyBusinessesFiltersSheet } from './MyBusinessesFiltersSheet';
 import { getMyBusinesses } from '../../endpoints/my_businesses_GET.schema';
 import { getSettings } from '../../endpoints/settings_GET.schema';
+import { responsibleFilterUsers } from '../../helpers/operationalUsers';
 import type { MyBusinessRow } from '../../helpers/myBusinesses';
 import { MINE_RESPONSIBLE, MOBILE_ROW_CHIPS, RUBRO_OPTIONS, SELLER_MOBILE_ROW_CHIPS, SELLER_RESPONSIBLE_OPTIONS, SORT_OPTIONS, chipCount, chipEmptyText, chipOptionsFor, defaultChipFor, hasNarrowingFilters, listSubtitle, nextStepView, readBasicListState, selectChip, serverChip, writeBasicListState, type BasicListState } from '../../helpers/myBusinessesView';
 import { useDebounce } from '../../helpers/useDebounce';
@@ -55,7 +56,7 @@ export function MyBusinessesBasic({ admin, modeSwitch }: MyBusinessesBasicProps)
     placeholderData: previous => previous,
   });
   const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: admin, staleTime: 300_000 });
-  const responsibles = !admin ? SELLER_RESPONSIBLE_OPTIONS : [{ value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }, ...(settings.data?.users ?? []).map(user => ({ value: user.email, label: user.displayName || user.email }))];
+  const responsibles = !admin ? SELLER_RESPONSIBLE_OPTIONS : [{ value: 'all', label: 'Todos' }, { value: 'none', label: 'Sin responsable' }, ...responsibleFilterUsers({ users: settings.data?.users ?? [], applied: [state.responsible] }).map(user => ({ value: user.email, label: user.displayName || user.email }))];
   const first = list.data?.pages[0], rows = list.data?.pages.flatMap(page => page.rows) ?? [], total = first?.total ?? 0, counts = first?.counts, cities = first?.cities ?? [];
   const today = localDay(), loading = list.isPending, stale = list.isPlaceholderData;
   // Smoke 3 M3: remember the filters and scroll, and restore them after browser Back or the record's «volver» link.

@@ -21,6 +21,11 @@
 .option{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
 .option:has(input:checked){border-color:var(--primary);background:var(--primary-soft)}
 .option input{margin-top:3px}
+.option>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.info{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:13px}
+.infoRow{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px}
+.infoRow>span:first-child{color:var(--muted-foreground)}
+.infoLink{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-top:4px;padding:4px 0;font-weight:500;color:var(--primary)}
 .business{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px dashed var(--border);border-radius:12px}
 .history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
 .history li{display:flex;flex-direction:column;gap:2px}

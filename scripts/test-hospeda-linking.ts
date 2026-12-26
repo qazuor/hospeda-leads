@@ -106,6 +106,12 @@ try{
  assert.equal(expectStatus(await call<DetailOutput&ApiError>(detailGET,{user:admin,path:`/_api/admin/hospeda/links/${l1.id}`}),200,'detail').account,null,'a suggestion shows no business until the admin picks one (the top candidate is not preselected)');
  const detail=expectStatus(await call<DetailOutput&ApiError>(detailGET,{user:admin,path:`/_api/admin/hospeda/links/${l1.id}`,query:{accountId:x}}),200,'detail with panel');
  assert.equal(detail.account?.id,x);
+ // The admin recognizes each candidate by its live contact data, main person first, without picking it.
+ await db.updateTable('crmAccounts').set({direccion:'San Martín 123',whatsapp:p1}).where('id','=',x).execute();
+ await db.insertInto('crmContacts').values([{accountId:x,name:'Beto Socio',isPrimary:false},{accountId:x,name:'Marta Dueña',position:'Dueña',phone:p1,isPrimary:true},{accountId:x,name:'Persona borrada',deletedAt:new Date()}]).execute();
+ const info=expectStatus(await call<DetailOutput&ApiError>(detailGET,{user:admin,path:`/_api/admin/hospeda/links/${l1.id}`}),200,'detail with contact data').businesses.find(b=>b.id===String(x));
+ assert.deepEqual([info?.phone,info?.whatsapp,info?.address,info?.city,info?.rubros],[p1,p1,'San Martín 123','Colón',['Alojamiento']]);
+ assert.deepEqual(info?.people.map(p=>p.name),['Marta Dueña','Beto Socio']);
  assert.deepEqual([detail.account?.responsible?.email,detail.account?.pendingSale?.sellerEmail],[ana.email,ana.email]);
  assert.ok(detail.sellers.some(s=>s.email===ana.email));
  assert.equal(detail.hospeda.user?.email,`${u1}@example.com`);

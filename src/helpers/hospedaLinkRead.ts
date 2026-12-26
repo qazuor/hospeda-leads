@@ -7,7 +7,7 @@ import {accountFamily} from './accountIdentity';
 import {businessTimeline} from './businessHistoryServer';
 import {acceptedInvitation} from './operationalUsersSql';
 import type {LinkCandidate} from './hospedaLinkRules';
-import type {AccountPanel,DetailOutput,HospedaClientData,HospedaLinkRow,HospedaLinkStatus,ListOutput} from '../endpoints/admin_hospeda_links.schema';
+import type {AccountPanel,DetailOutput,HospedaClientData,HospedaLinkRow,HospedaLinkStatus,LinkBusinessInfo,ListOutput} from '../endpoints/admin_hospeda_links.schema';
 
 /**
  * Spec 113 phase 1b: reads of «Clientes de Hospeda» (admin only; the endpoints check the role). Rows join the link with the Hospeda
@@ -124,15 +124,35 @@ export async function hospedaAccountPanel(database:Kysely<DB>,{accountId,viewer}
  };
 }
 
-/** Detail of a link: the row, the Hospeda data, the panel of `accountId` (default: the linked business; none for a suggestion until the admin picks one) and the sellers. */
+/** Contact data of the given businesses (trashed and merged ones are left out). */
+async function linkBusinesses(database:Kysely<DB>,ids:readonly string[]):Promise<LinkBusinessInfo[]> {
+ if(!ids.length)return [];
+ const [accounts,contacts,classifications]=await Promise.all([
+  database.selectFrom('crmAccounts as a').leftJoin('users as u','u.email','a.assignedUserEmail')
+   .select(['a.id','a.status','a.archivedAt','a.tipo','a.ciudad','a.direccion','a.telefono','a.whatsapp','a.email','a.assignedUserEmail','u.displayName'])
+   .where('a.id','in',ids).where('a.deletedAt','is',null).where('a.mergedIntoId','is',null).execute(),
+  database.selectFrom('crmContacts').select(['accountId','name','position','phone','email']).where('accountId','in',ids).where('deletedAt','is',null).orderBy('isPrimary','desc').orderBy('id').execute(),
+  database.selectFrom('crmAccountClassifications').select(['accountId','tipo']).where('accountId','in',ids).execute(),
+ ]);
+ return accounts.map(a=>{
+  const id=String(a.id),own=<T extends {accountId:unknown}>(rows:readonly T[])=>rows.filter(r=>String(r.accountId)===id);
+  const rubros=[...new Set(own(classifications).map(c=>c.tipo))];
+  return {id,status:a.status,archived:!!a.archivedAt,rubros:rubros.length?rubros:a.tipo?[a.tipo]:[],city:a.ciudad,address:a.direccion,phone:a.telefono,whatsapp:a.whatsapp,email:a.email,
+   people:own(contacts).map(c=>({name:c.name,position:c.position,phone:c.phone,email:c.email})),responsibleName:a.displayName??a.assignedUserEmail};
+ });
+}
+
+/** Detail of a link: the row, the Hospeda data, the contact data of the businesses to choose from, the panel of `accountId` (default: the linked business; none for a suggestion until the admin picks one) and the sellers. */
 export async function hospedaLinkDetail(database:Kysely<DB>,{linkId,accountId,viewer}:{linkId:string;accountId?:string;viewer:{email:string;role:'admin'|'user'}}):Promise<DetailOutput|null> {
  const link=await hospedaLinkRow(database,linkId);
  if(!link)return null;
  const panelId=accountId??link.account?.id;
- const [hospeda,account,sellers]=await Promise.all([
+ const businessIds=[...new Set([...link.candidates.map(c=>String(c.accountId)),link.account?.id,panelId].filter((id):id is string=>!!id))];
+ const [hospeda,account,businesses,sellers]=await Promise.all([
   clientData(database,{userId:link.userId,vertical:link.vertical}),
   panelId?hospedaAccountPanel(database,{accountId:panelId,viewer}):Promise.resolve(null),
+  linkBusinesses(database,businessIds),
   database.selectFrom('users').select(['email','displayName','role']).where('role','=','user').where('deactivatedAt','is',null).where(acceptedInvitation('users')).orderBy('displayName').execute(),
  ]);
- return {link,hospeda,account,sellers};
+ return {link,hospeda,account,businesses,sellers};
 }

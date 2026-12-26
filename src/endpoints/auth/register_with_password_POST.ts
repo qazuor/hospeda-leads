@@ -7,17 +7,6 @@ import { generatePasswordHash } from "../../helpers/generatePasswordHash";
 
 const INVITE_PREFIX="user_invitation:";
 
-const pendingInvitationForUser=async(userId:number)=>{
-  const rows=await db.selectFrom("appSettings").select(["key","value"]).where("key","like",INVITE_PREFIX+"%").execute();
-  for(const row of rows){
-    try{
-      const invitation=JSON.parse(row.value) as {userId:number;expiresAt:string};
-      if(invitation.userId===userId&&new Date(invitation.expiresAt).getTime()>Date.now())return true;
-    }catch{}
-  }
-  return false;
-};
-
 const deleteInvitationsForUser=async(userId:number)=>{
   const rows=await db.selectFrom("appSettings").select(["key","value"]).where("key","like",INVITE_PREFIX+"%").execute();
   const keys=rows.flatMap(row=>{
@@ -86,8 +75,9 @@ export async function handle(request:Request){
           status:403,headers:{"Content-Type":"application/json"}
         });
       }
-    }else if(existingUser&&await pendingInvitationForUser(existingUser.id)){
-      return new Response(superjson.stringify({message:"Usá el enlace de invitación que recibiste por email para completar tu usuario."}),{
+    }else if(existingUser){
+      // Never without the link, even when the invitation expired: anyone who knows the email could take the account and its role.
+      return new Response(superjson.stringify({message:"Usá el enlace de invitación que recibiste por email para completar tu usuario. Si venció, pedile a un administrador que te lo reenvíe."}),{
         status:403,headers:{"Content-Type":"application/json"}
       });
     }

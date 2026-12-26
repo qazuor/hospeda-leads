@@ -29,7 +29,7 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockImplementation(query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   api.mobile.value = false;
   api.list.mockResolvedValue({ rows: [base, never], total: 2, counts, cities: ['Colón', 'Paraná'] });
-  api.settings.mockResolvedValue({ users: [{ id: 2, email: 'ana@example.test', displayName: 'Ana', role: 'user' }] });
+  api.settings.mockResolvedValue({ users: [{ id: 2, email: 'ana@example.test', displayName: 'Ana', role: 'user' }, { id: 3, email: 'baja@example.test', displayName: 'Vendedora de baja', role: 'user', deactivatedAt: '2026-12-01T00:00:00.000Z' }] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -137,6 +137,7 @@ describe('MyBusinessesBasic (desktop)', () => {
     expect(screen.getByText('2 negocios')).toBeTruthy();
     const select = await screen.findByLabelText('Responsable');
     await waitFor(() => expect(within(select).getByText('Ana')).toBeTruthy());
+    expect(within(select).queryByText('Vendedora de baja')).toBeNull();
     fireEvent.change(select, { target: { value: 'none' } });
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ responsible: 'none' }), expect.anything()));
   });

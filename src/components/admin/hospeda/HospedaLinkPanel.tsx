@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { ExternalLink } from 'lucide-react';
 import { Button } from '../../Button';
 import { Input } from '../../Input';
 import { Textarea } from '../../Textarea';
@@ -12,7 +13,7 @@ import { BusinessStatusChip } from '../../BusinessStatusChip';
 import { CrmApiError } from '../../../helpers/apiClient';
 import { useGuardedMutation } from '../../../helpers/useGuardedMutation';
 import { searchCrm } from '../../../endpoints/search.schema';
-import { HOSPEDA_PENDING_QUERY_KEY, decideHospedaLink, getHospedaLink, type AccountPanel, type DecideInput, type DecideOutput, type DetailOutput } from '../../../endpoints/admin_hospeda_links.schema';
+import { HOSPEDA_PENDING_QUERY_KEY, decideHospedaLink, getHospedaLink, type AccountPanel, type DecideInput, type DecideOutput, type DetailOutput, type LinkBusinessInfo } from '../../../endpoints/admin_hospeda_links.schema';
 import { businessStatusLabels, salePreviousStatuses } from '../../../helpers/businessStatus';
 import { hospedaVerticalLabel, linkCandidateReasonLabels } from '../../../helpers/hospedaLinkRules';
 import { attributionText, clientStateText, confirmBody, decisionBlocker, defaultSellerEmail, initialDecisionForm, movesLink, planText, type LinkDecisionForm } from '../../../helpers/hospedaLinkView';
@@ -30,6 +31,21 @@ function successMessage({ input, result }: { input: DecideInput; result: DecideO
   if (input.action === 'restore') return 'Cliente recuperado: vuelve a «Por vincular».';
   const account = result.account ? `${result.account.code} quedó ${businessStatusLabels[result.account.status]}` : 'Vínculo guardado';
   return [`${result.created ? 'Negocio creado y vinculado' : 'Vínculo guardado'}. ${account}.`, result.task ? `Le dejamos la tarea «${result.task.title}».` : null].filter(Boolean).join(' ');
+}
+
+/** Contact data of a business, to recognize it before linking, and «Ver ficha» in a new tab (the decision stays on screen). */
+function BusinessInfo({ accountId, code, info }: { accountId: string; code: string; info: LinkBusinessInfo | undefined }) {
+  const rows: [string, string | null][] = info ? [
+    ['Teléfono', info.phone], ['WhatsApp', info.whatsapp], ['Email', info.email],
+    ['Dirección', [info.address, info.city].filter(Boolean).join(', ') || null],
+    [info.people.length > 1 ? 'Personas' : 'Persona', info.people.map(p => [p.position ? `${p.name} (${p.position})` : p.name, p.phone, p.email].filter(Boolean).join(' · ')).join('; ') || null],
+    ['Rubro', info.rubros.join(', ') || null], ['Responsable', info.responsibleName],
+  ] : [];
+  return <span className={styles.info}>
+    {info && <span className={styles.chips}><BusinessStatusChip status={info.status}/>{info.archived && <span className={styles.chip}>Archivado</span>}</span>}
+    {rows.map(([label, value]) => <span key={label} className={styles.infoRow}><span>{label}</span><span>{value ?? '—'}</span></span>)}
+    <Link className={styles.infoLink} to={`/accounts/${accountId}`} target="_blank" rel="noreferrer" aria-label={`Ver ficha de ${code} (pestaña nueva)`}>Ver ficha<ExternalLink size={14} aria-hidden="true"/></Link>
+  </span>;
 }
 
 /** CRM activity of the chosen business: responsible, status, pending sale, communications, tasks and responsible changes. */
@@ -102,6 +118,7 @@ export function HospedaLinkPanel({ linkId }: { linkId: string }) {
   const blocker = decisionBlocker({ form });
   const hospeda = data.hospeda;
   const candidateIds = new Set(link.candidates.map(c => c.accountId));
+  const infoOf = (id: string) => data.businesses.find(b => b.id === id);
   const chosenId = form.business?.kind === 'existing' ? form.business.accountId : null;
   const name = link.listingName ?? link.userName ?? 'Cliente sin nombre';
   const errorText = mutation.error?.message ?? null;
@@ -125,9 +142,9 @@ export function HospedaLinkPanel({ linkId }: { linkId: string }) {
       <h3>¿Qué negocio del CRM es?</h3>
       <div className={styles.options} role="radiogroup" aria-label="Negocio">
         {link.candidates.map(c => <label key={c.accountId} className={styles.option}><input type="radio" name={`business-${link.id}`} checked={chosenId === c.accountId} disabled={busy} onChange={() => pick(c.accountId)}/>
-          <span><b>{c.code} · {c.name}</b>{c.city ? ` · ${c.city}` : ''}<br/><span className={styles.meta}>{c.reasons.map(r => linkCandidateReasonLabels[r]).join(' · ')} · puntaje {c.score}</span></span></label>)}
-        {link.account && !candidateIds.has(link.account.id) && <label className={styles.option}><input type="radio" name={`business-${link.id}`} checked={chosenId === link.account.id} disabled={busy} onChange={() => pick(link.account!.id)}/><span><b>{link.account.code} · {link.account.name}</b> · vinculado ahora</span></label>}
-        {chosenId && !candidateIds.has(chosenId) && chosenId !== link.account?.id && account && <label className={styles.option}><input type="radio" name={`business-${link.id}`} checked readOnly/><span><b>{account.code} · {account.name}</b> · elegido por búsqueda</span></label>}
+          <span><b>{c.code} · {c.name}</b>{c.city ? ` · ${c.city}` : ''}<br/><span className={styles.meta}>{c.reasons.map(r => linkCandidateReasonLabels[r]).join(' · ')} · puntaje {c.score}</span><BusinessInfo accountId={c.accountId} code={c.code} info={infoOf(c.accountId)}/></span></label>)}
+        {link.account && !candidateIds.has(link.account.id) && <label className={styles.option}><input type="radio" name={`business-${link.id}`} checked={chosenId === link.account.id} disabled={busy} onChange={() => pick(link.account!.id)}/><span><b>{link.account.code} · {link.account.name}</b> · vinculado ahora<BusinessInfo accountId={link.account.id} code={link.account.code} info={infoOf(link.account.id)}/></span></label>}
+        {chosenId && !candidateIds.has(chosenId) && chosenId !== link.account?.id && account && <label className={styles.option}><input type="radio" name={`business-${link.id}`} checked readOnly/><span><b>{account.code} · {account.name}</b> · elegido por búsqueda<BusinessInfo accountId={account.id} code={account.code} info={infoOf(account.id)}/></span></label>}
         <label className={styles.option}><input type="radio" name={`business-${link.id}`} checked={form.business?.kind === 'create'} disabled={busy || !!hospeda.user?.closed} onChange={() => update({ business: { kind: 'create' } })}/><span><b>No está en el CRM</b><br/><span className={styles.meta}>Crear el negocio con los datos de Hospeda (se revisan duplicados como en «Agregar negocio»).</span></span></label>
       </div>
       {!link.candidates.length && <p className={styles.meta}>No encontramos negocios parecidos. Buscá otro o crealo.</p>}
