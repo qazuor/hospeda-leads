@@ -6,6 +6,10 @@ Rama `feat/hospeda-link-business-info`, PR a `staging`. Sin migración.
 - Lista de negocios (básica y avanzada): el filtro «Responsable» ofrece solo usuarios activos que aceptaron la invitación (`responsibleFilterUsers`). `/_api/settings` ahora informa también a los vendedores quién está inactivo (`deactivatedAt`) y no les manda los invitados pendientes. Un usuario inactivo sigue apareciendo solo si el filtro aplicado ya lo usa.
 - Validación local: typecheck, build, Vitest puntual y `test:hospeda-linking` y `test:user-admin` contra Postgres descartable. Suite completa: en CI.
 
+## Registro: un usuario invitado siempre necesita su enlace — 26/12/2026
+
+Rama `fix/register-requires-invite`, PR a `staging`. Sin migración. Con la invitación vencida, cualquiera que supiera el email podía registrarse sin el enlace y quedarse con la cuenta y su rol. Ahora `register_with_password` rechaza (403) a todo usuario existente que no traiga un enlace vigente; un administrador lo reenvía desde Ajustes. Validación local: typecheck y `test:user-admin` contra Postgres descartable. Suite completa: en CI.
+
 ## Audios de WhatsApp transcriptos al reproducirlos — 25/12/2026
 
 Rama `feat/whatsapp-audio-transcripts`, PR a `staging`. Script 2.4.0. Sin migración. Regla en `decisiones.md`.
