@@ -58,12 +58,13 @@ export async function handle(request:Request){
       cities:cities.map(x=>({...x,id:String(x.id)})),
       subtypes:subtypes.map(x=>({...x,id:String(x.id)})),
       authorizedEmails:authorizedEmails.map(x=>({...x,id:String(x.id)})),
-      users:users.map(user=>admin?({
+      // Sellers never learn who has a pending invitation (no credential state): those users are left out of their list.
+      users:users.filter(user=>admin||!!user.deactivatedAt||passwordUserIds.has(user.id)).map(user=>admin?({
         ...user,
         hasPassword:passwordUserIds.has(user.id),
         invitationPending:pendingInvitationUserIds.has(user.id),
         ...(deleteBlockers.has(user.id)?{deleteBlockers:deleteBlockers.get(user.id)}:{})
-      }):({id:user.id,email:user.email,displayName:user.displayName,role:user.role,deactivatedAt:user.deactivatedAt,hasPassword:passwordUserIds.has(user.id)})),
+      }):({id:user.id,email:user.email,displayName:user.displayName,role:user.role,deactivatedAt:user.deactivatedAt})),
       templates:templates.map(x=>({...x,id:String(x.id),materialRefs:materialRefs[String(x.id)]??[]})),
       ...(admin?{templateVersions}:{}),
       ...(admin?{messageVariables:withDefaultMessageVariables(variableSettings?.value?JSON.parse(variableSettings.value):null)}:{}),
