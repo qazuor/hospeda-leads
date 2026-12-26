@@ -1,3 +1,11 @@
+## Vincular clientes de Hospeda con más datos y responsables activos en el filtro — 26/12/2026
+
+Rama `feat/hospeda-link-business-info`, PR a `staging`. Sin migración.
+
+- «Clientes de Hospeda»: cada negocio candidato muestra estado, teléfono, WhatsApp, email, dirección, personas, rubro y responsable antes de elegirlo, y «Ver ficha» lo abre en otra pestaña. Los datos se leen en el momento (`businesses` en el detalle del vínculo), no de la sugerencia guardada.
+- Lista de negocios (básica y avanzada): el filtro «Responsable» ofrece solo usuarios activos que aceptaron la invitación (`responsibleFilterUsers`). `/_api/settings` ahora informa también a los vendedores si cada usuario está activo (`deactivatedAt`, `hasPassword`). Un usuario inactivo sigue apareciendo solo si el filtro aplicado ya lo usa.
+- Validación local: typecheck, build, Vitest puntual y `test:hospeda-linking` y `test:user-admin` contra Postgres descartable. Suite completa: en CI.
+
 ## Audios de WhatsApp transcriptos al reproducirlos — 25/12/2026
 
 Rama `feat/whatsapp-audio-transcripts`, PR a `staging`. Script 2.4.0. Sin migración. Regla en `decisiones.md`.
